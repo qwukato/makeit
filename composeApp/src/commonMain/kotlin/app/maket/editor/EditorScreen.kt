@@ -273,7 +273,7 @@ fun EditorScreen(
                         // Bottom controls
                         Column(
                             Modifier.align(Alignment.BottomCenter).then(if (showDock) Modifier else Modifier.navigationBarsPadding())
-                                .padding(bottom = 16.dp, start = 8.dp, end = 8.dp),
+                                .padding(bottom = 16.dp, start = 16.dp, end = 16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
