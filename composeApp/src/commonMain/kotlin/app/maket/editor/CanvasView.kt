@@ -624,11 +624,11 @@ private fun DrawScope.drawOverlays(
                     if (h.rotate) {
                         val anchor = hs.firstOrNull { !it.first.rotate && it.first.hx == 0 && it.first.hy == -1 }?.second
                         if (anchor != null) drawLine(primary, anchor, p, 1f * d)
-                        drawCircle(surface, 7f * d, p)
+                        drawCircle(Color.White, 7f * d, p)
                         drawCircle(primary, 7f * d, p, style = Stroke(1.5f * d))
                         drawCircle(primary, 2.5f * d, p)
                     } else {
-                        drawCircle(surface, 5f * d, p)
+                        drawCircle(Color.White, 5f * d, p)
                         drawCircle(primary, 5f * d, p, style = Stroke(1.5f * d))
                     }
                 }

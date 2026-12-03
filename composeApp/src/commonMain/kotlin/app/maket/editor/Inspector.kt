@@ -546,22 +546,25 @@ private fun SwatchStrip(state: EditorState, current: Long?, onPick: (Long) -> Un
     }
 }
 
+/** Figma-style paint field: the swatch sits inside the field, tap it for the full picker, type a hex next to it. */
 @Composable
-private fun HexField(color: Long, onColor: (Long) -> Unit, modifier: Modifier = Modifier) {
+private fun HexField(color: Long, onColor: (Long) -> Unit, onSwatch: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     var text by remember(color) { mutableStateOf(color.toColor().toHex()) }
     Surface(color = colors.surfaceContainerHighest, shape = MaterialTheme.shapes.medium, modifier = modifier.height(44.dp)) {
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("#", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            Spacer(Modifier.width(6.dp))
+        Row(Modifier.padding(start = 8.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(28.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onSwatch)) {
+                ColorSwatch(color.toColor(), size = 28.dp)
+            }
+            Spacer(Modifier.width(10.dp))
             BasicTextField(
                 value = text,
                 onValueChange = { t ->
-                    text = t.take(7).uppercase()
-                    parseHex(t, 1f)?.let { c -> onColor((c.toArgbLong() and 0x00FFFFFF) or (color and 0xFF000000.toLong())) }
+                    text = t.removePrefix("#").take(6).uppercase()
+                    parseHex(t, 1f)?.let { c -> onColor((c.toArgbLong() and 0x00FFFFFF) or (color and 0xFF000000)) }
                 },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {}),
@@ -582,20 +585,21 @@ private fun PaintEditor(
     onRemove: () -> Unit,
     onCustom: () -> Unit,
 ) {
-    FieldRow {
-        Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onCustom)) {
-            ColorSwatch(color.toColor(), size = 44.dp)
-        }
-        HexField(color, { onColor(it, "$keyPrefix-hex") }, Modifier.weight(1f))
-        NumberField("", alphaPercent(color), { a -> onColor(withAlpha(color, a), "$keyPrefix-alpha") }, Modifier.width(84.dp), min = 0f, max = 100f, suffix = "%")
-        IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = H, end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HexField(color, { onColor(it, "$keyPrefix-hex") }, onCustom, Modifier.weight(1f))
+        NumberField("", alphaPercent(color), { a -> onColor(withAlpha(color, a), "$keyPrefix-alpha") }, Modifier.width(72.dp), min = 0f, max = 100f, suffix = "%")
+        IconButton(onClick = onToggle, modifier = Modifier.size(36.dp)) {
             Icon(if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (visible) tr("Hide", "Скрыть") else tr("Show", "Показать"), Modifier.size(20.dp))
         }
-        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Outlined.Close, tr("Remove", "Убрать"), Modifier.size(20.dp))
         }
     }
-    SwatchStrip(state, color, onPick = { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000.toLong()).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-swatch") }, onCustom = onCustom)
+    SwatchStrip(state, color, onPick = { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-swatch") }, onCustom = onCustom)
 }
 
 @Composable

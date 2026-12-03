@@ -86,8 +86,9 @@ fun Node.textStyle(scale: Float = 1f): TextStyle = TextStyle(
 )
 
 fun TextMeasurer.layoutNode(node: Node, maxWidthOverride: Float? = null): TextLayoutResult {
+    // Fixed width boxes must lay out at exactly that width, otherwise centre/right alignment is lost
     val constraints = if (node.autoWidth && maxWidthOverride == null) Constraints()
-    else Constraints(maxWidth = max(1, ceil(maxWidthOverride ?: node.w).toInt()))
+    else Constraints.fixedWidth(max(1, ceil(maxWidthOverride ?: node.w).toInt()))
     return measure(
         text = node.text.ifEmpty { " " },
         style = node.textStyle(),

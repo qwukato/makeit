@@ -76,11 +76,11 @@ fun Tool.tooltip(): String = if (shortcut.isEmpty() || !isDesktopPlatform) label
 fun Tool.hint(): String = when (this) {
     Tool.SELECT -> tr("Tap to select, drag to move", "Нажмите, чтобы выбрать, тяните, чтобы двигать")
     Tool.HAND -> tr("Drag to move around the canvas", "Тяните, чтобы двигать холст")
-    Tool.FRAME -> tr("Drag to draw a frame — a screen of your app", "Протяните, чтобы нарисовать фрейм — экран приложения")
-    Tool.RECT, Tool.ELLIPSE, Tool.POLYGON, Tool.STAR -> tr("Drag to draw · tap for a 100×100 shape", "Протяните, чтобы нарисовать · нажатие — фигура 100×100")
+    Tool.FRAME -> tr("Drag to draw a frame (a screen)", "Протяните — фрейм (экран)")
+    Tool.RECT, Tool.ELLIPSE, Tool.POLYGON, Tool.STAR -> tr("Drag to draw · tap for 100×100", "Протяните — фигура, нажатие — 100×100")
     Tool.LINE, Tool.ARROW -> tr("Drag from start to end", "Протяните от начала до конца")
     Tool.TEXT -> tr("Tap where the text should go", "Нажмите, где должен быть текст")
-    Tool.PEN -> tr("Tap to add points · tap the first point to close", "Ставьте точки · нажмите на первую, чтобы замкнуть")
+    Tool.PEN -> tr("Tap to add points, tap the first to close", "Ставьте точки, первая — замкнуть")
     Tool.PENCIL -> tr("Draw freely with your finger", "Рисуйте пальцем")
 }
 
