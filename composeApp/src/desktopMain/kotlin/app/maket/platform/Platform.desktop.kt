@@ -1,0 +1,141 @@
+package app.maket.platform
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.FilterBlurMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.MaskFilter
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
+
+actual val isDesktopPlatform: Boolean = true
+
+actual val supportsDynamicColor: Boolean = false
+
+actual fun nowMillis(): Long = System.currentTimeMillis()
+
+actual val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+private val dataDir: File by lazy {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    val home = System.getProperty("user.home")
+    val base = when {
+        os.contains("win") -> File(System.getenv("APPDATA") ?: home, "Maket")
+        os.contains("mac") -> File(home, "Library/Application Support/Maket")
+        else -> File(home, ".local/share/maket")
+    }
+    base.apply { mkdirs() }
+}
+
+actual fun appDataDir(): String = dataDir.absolutePath
+
+actual fun readTextFile(path: String): String? = try {
+    val f = File(path)
+    if (f.exists()) f.readText() else null
+} catch (e: Exception) {
+    null
+}
+
+actual fun writeTextFile(path: String, text: String) {
+    val f = File(path)
+    f.parentFile?.mkdirs()
+    val tmp = File(path + ".tmp")
+    tmp.writeText(text)
+    if (!tmp.renameTo(f)) {
+        f.writeText(text)
+        tmp.delete()
+    }
+}
+
+actual fun deleteFile(path: String) {
+    File(path).delete()
+}
+
+actual fun listFileNames(dir: String): List<String> = File(dir).list()?.toList() ?: emptyList()
+
+actual fun decodeImage(bytes: ByteArray): ImageBitmap? = try {
+    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+} catch (e: Throwable) {
+    null
+}
+
+actual fun encodePng(bitmap: ImageBitmap): ByteArray {
+    val image = Image.makeFromBitmap(bitmap.asSkiaBitmap())
+    return image.encodeToData(EncodedImageFormat.PNG)?.bytes ?: ByteArray(0)
+}
+
+actual suspend fun pickImageBytes(): ByteArray? {
+    val path = withContext(Dispatchers.Main) {
+        val dialog = FileDialog(null as Frame?, "Выберите изображение", FileDialog.LOAD)
+        dialog.setFilenameFilter { _, name ->
+            val n = name.lowercase()
+            n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp") || n.endsWith(".gif") || n.endsWith(".bmp")
+        }
+        dialog.isVisible = true
+        val dir = dialog.directory
+        val file = dialog.file
+        if (dir != null && file != null) File(dir, file).absolutePath else null
+    } ?: return null
+    return withContext(Dispatchers.IO) {
+        try {
+            val f = File(path)
+            if (f.length() > 25_000_000) null else f.readBytes()
+        } catch (e: Throwable) {
+            null
+        }
+    }
+}
+
+actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String? = try {
+    val home = File(System.getProperty("user.home"))
+    val pictures = File(home, "Pictures")
+    val dir = File(if (pictures.exists()) pictures else home, "Maket").apply { mkdirs() }
+    val f = File(dir, fileName)
+    f.writeBytes(bytes)
+    f.absolutePath
+} catch (e: Throwable) {
+    null
+}
+
+actual fun applyBlur(paint: Paint, radius: Float) {
+    if (radius > 0.5f) {
+        paint.asFrameworkPaint().maskFilter = MaskFilter.makeBlur(FilterBlurMode.NORMAL, radius / 2f)
+    }
+}
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    // Desktop uses Esc, handled by the screens' key handlers.
+}
+
+@Composable
+actual fun dynamicColorScheme(dark: Boolean): ColorScheme? = null
+
+private val roboto: FontFamily by lazy {
+    fun load(name: String, weight: FontWeight): androidx.compose.ui.text.font.Font? {
+        val bytes = Thread.currentThread().contextClassLoader?.getResourceAsStream("fonts/$name")?.use { it.readBytes() }
+            ?: object {}.javaClass.getResourceAsStream("/fonts/$name")?.use { it.readBytes() }
+            ?: return null
+        return Font(identity = "Maket-$name", data = bytes, weight = weight)
+    }
+    val fonts = listOfNotNull(
+        load("Roboto-Regular.ttf", FontWeight.Normal),
+        load("Roboto-Medium.ttf", FontWeight.Medium),
+        load("Roboto-Bold.ttf", FontWeight.Bold),
+    )
+    if (fonts.isEmpty()) FontFamily.Default else FontFamily(fonts)
+}
+
+actual fun appFontFamily(): FontFamily = roboto

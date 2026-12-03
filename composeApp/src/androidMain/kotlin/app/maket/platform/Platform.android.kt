@@ -1,0 +1,159 @@
+package app.maket.platform
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+
+/** Bridge between the Activity and common code. */
+object AndroidBridge {
+    lateinit var appContext: Context
+    var launchPicker: ((CompletableDeferred<Uri?>) -> Unit)? = null
+}
+
+actual val isDesktopPlatform: Boolean = false
+
+actual val supportsDynamicColor: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+actual fun nowMillis(): Long = System.currentTimeMillis()
+
+actual val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+actual fun appDataDir(): String = AndroidBridge.appContext.filesDir.absolutePath
+
+actual fun readTextFile(path: String): String? = try {
+    val f = File(path)
+    if (f.exists()) f.readText() else null
+} catch (e: Exception) {
+    null
+}
+
+actual fun writeTextFile(path: String, text: String) {
+    val f = File(path)
+    f.parentFile?.mkdirs()
+    val tmp = File(path + ".tmp")
+    tmp.writeText(text)
+    if (!tmp.renameTo(f)) {
+        f.writeText(text)
+        tmp.delete()
+    }
+}
+
+actual fun deleteFile(path: String) {
+    File(path).delete()
+}
+
+actual fun listFileNames(dir: String): List<String> = File(dir).list()?.toList() ?: emptyList()
+
+actual fun decodeImage(bytes: ByteArray): ImageBitmap? = try {
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+} catch (e: Throwable) {
+    null
+}
+
+actual fun encodePng(bitmap: ImageBitmap): ByteArray {
+    val out = ByteArrayOutputStream()
+    bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
+    return out.toByteArray()
+}
+
+actual suspend fun pickImageBytes(): ByteArray? {
+    val launcher = AndroidBridge.launchPicker ?: return null
+    val deferred = CompletableDeferred<Uri?>()
+    withContext(Dispatchers.Main) { launcher(deferred) }
+    val uri = deferred.await() ?: return null
+    return withContext(Dispatchers.IO) {
+        try {
+            val resolver = AndroidBridge.appContext.contentResolver
+            val raw = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
+            val maxSide = maxOf(opts.outWidth, opts.outHeight)
+            if (maxSide <= 2048 && raw.size < 3_000_000) return@withContext raw
+            var sample = 1
+            while (maxSide / (sample * 2) >= 2048) sample *= 2
+            val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: return@withContext null
+            val scale = minOf(1f, 2048f / maxOf(decoded.width, decoded.height))
+            val bmp = if (scale < 1f) {
+                Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true)
+            } else decoded
+            val out = ByteArrayOutputStream()
+            if (bmp.hasAlpha()) bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            else bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            out.toByteArray()
+        } catch (e: Throwable) {
+            null
+        }
+    }
+}
+
+actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String? {
+    val ctx = AndroidBridge.appContext
+    val isImage = mime.startsWith("image/png")
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (isImage) MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val relative = (if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/Maket"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+            }
+            val uri = ctx.contentResolver.insert(collection, values) ?: return null
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+            if (isImage) "Галерея › Pictures/Maket" else "Загрузки › Maket"
+        } else {
+            val dir = File(ctx.getExternalFilesDir(null), "Maket").apply { mkdirs() }
+            val f = File(dir, fileName)
+            FileOutputStream(f).use { it.write(bytes) }
+            f.absolutePath
+        }
+    } catch (e: Throwable) {
+        null
+    }
+}
+
+actual fun applyBlur(paint: Paint, radius: Float) {
+    if (radius > 0.5f) {
+        paint.asFrameworkPaint().maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
+    }
+}
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
+}
+
+@Composable
+actual fun dynamicColorScheme(dark: Boolean): ColorScheme? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val ctx = LocalContext.current
+    return if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+}
+
+actual fun appFontFamily(): FontFamily = FontFamily.Default

@@ -1,0 +1,1439 @@
+package app.maket.editor
+
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextMeasurer
+import app.maket.data.AppSettings
+import app.maket.model.AutoLayout
+import app.maket.model.Document
+import app.maket.model.Fill
+import app.maket.model.LayoutDirection
+import app.maket.model.Node
+import app.maket.model.NodeType
+import app.maket.model.Page
+import app.maket.model.Pt
+import app.maket.model.StrokeStyle
+import app.maket.model.ZOrder
+import app.maket.model.ancestors
+import app.maket.model.applyAutoLayout
+import app.maket.model.autoLayoutReorder
+import app.maket.model.bounds
+import app.maket.model.byId
+import app.maket.model.center
+import app.maket.model.copySubtrees
+import app.maket.model.depth
+import app.maket.model.descendantIds
+import app.maket.model.displayName
+import app.maket.model.flipped
+import app.maket.model.hitSelf
+import app.maket.model.isEffectivelyLocked
+import app.maket.model.isEffectivelyVisible
+import app.maket.model.newId
+import app.maket.model.normalizeAngle
+import app.maket.model.normalizeGroups
+import app.maket.model.normalized
+import app.maket.model.normalizedPath
+import app.maket.model.removeWithDescendants
+import app.maket.model.reorder
+import app.maket.model.rotatePoint
+import app.maket.model.rotateVector
+import app.maket.model.scaledInto
+import app.maket.model.topLevelOf
+import app.maket.model.translateSubtrees
+import app.maket.model.unionBounds
+import app.maket.model.withSize
+import app.maket.platform.decodeImage
+import app.maket.platform.nowMillis
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlin.io.encoding.Base64
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+enum class Tool(val label: String, val shortcut: String) {
+    SELECT("Выделение", "V"),
+    HAND("Рука", "H"),
+    FRAME("Фрейм", "F"),
+    RECT("Прямоугольник", "R"),
+    ELLIPSE("Эллипс", "O"),
+    LINE("Линия", "L"),
+    ARROW("Стрелка", "Shift+L"),
+    POLYGON("Многоугольник", ""),
+    STAR("Звезда", ""),
+    TEXT("Текст", "T"),
+    PEN("Перо", "P"),
+    PENCIL("Карандаш", "Shift+P"),
+}
+
+val ShapeTools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
+val DrawTools = listOf(Tool.PEN, Tool.PENCIL)
+
+data class Guide(val a: Offset, val b: Offset)
+
+/** A selection handle: hx/hy in -1..1 tell which edges move. */
+data class Handle(val rotate: Boolean, val hx: Int, val hy: Int)
+
+enum class AlignOp { LEFT, HCENTER, RIGHT, TOP, VCENTER, BOTTOM }
+
+object Clipboard {
+    var nodes: List<Node> = emptyList()
+    var roots: List<String> = emptyList()
+    var images: Map<String, String> = emptyMap()
+}
+
+const val MIN_SCALE = 0.02f
+const val MAX_SCALE = 64f
+
+class EditorState(initial: Document) {
+    var document by mutableStateOf(initial)
+    var pageId by mutableStateOf(initial.pages.first().id)
+    var selection by mutableStateOf<Set<String>>(emptySet())
+    var tool by mutableStateOf(Tool.SELECT)
+    var lastShapeTool by mutableStateOf(Tool.RECT)
+    var lastDrawTool by mutableStateOf(Tool.PEN)
+    var scale by mutableFloatStateOf(1f)
+    var offset by mutableStateOf(Offset.Zero)
+    var canvasSize by mutableStateOf(Size.Zero)
+    var density = 1f
+    var hoverId by mutableStateOf<String?>(null)
+    var editingTextId by mutableStateOf<String?>(null)
+    var guides by mutableStateOf<List<Guide>>(emptyList())
+    var marquee by mutableStateOf<Rect?>(null)
+    var penPoints by mutableStateOf<List<Offset>>(emptyList())
+    var penHover by mutableStateOf<Offset?>(null)
+    var pencilPoints by mutableStateOf<List<Offset>>(emptyList())
+    var presenting by mutableStateOf(false)
+    var spaceDown by mutableStateOf(false)
+    var multiSelect by mutableStateOf(false)
+    var contextMenuAt by mutableStateOf<Offset?>(null)
+    var activeOverlay by mutableStateOf<String?>(null) // live label (size / angle) shown while dragging
+    var settings by mutableStateOf(AppSettings())
+    var canUndo by mutableStateOf(false)
+    var canRedo by mutableStateOf(false)
+
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val imageCache = ImageCache()
+    var measurer: TextMeasurer? = null
+    var initialFitDone = false
+
+    private val undoStack = ArrayDeque<Document>()
+    private val redoStack = ArrayDeque<Document>()
+    private var coalesceKey: String? = null
+    private var coalesceTime = 0L
+
+    val page: Page get() = document.pages.firstOrNull { it.id == pageId } ?: document.pages.first()
+    val nodes: List<Node> get() = page.nodes
+    val nodeMap: Map<String, Node> by derivedStateOf { page.nodes.byId() }
+    val tree: Map<String?, List<Node>> by derivedStateOf { buildTree(page.nodes) }
+    val selectedNodes: List<Node> by derivedStateOf { page.nodes.filter { it.id in selection } }
+    val selectionBounds: Rect? by derivedStateOf { unionBounds(selectedNodes) }
+
+    fun toast(text: String) {
+        messages.tryEmit(text)
+    }
+
+    // ------------------------------------------------------------------ viewport
+
+    fun toWorld(screen: Offset): Offset = (screen - offset) / scale
+    fun toScreen(world: Offset): Offset = world * scale + offset
+
+    fun zoomAt(newScale: Float, focal: Offset) {
+        val s = newScale.coerceIn(MIN_SCALE, MAX_SCALE)
+        val w = toWorld(focal)
+        scale = s
+        offset = focal - w * s
+    }
+
+    fun zoomBy(factor: Float, focal: Offset = canvasCenter()) = zoomAt(scale * factor, focal)
+
+    fun canvasCenter() = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+
+    fun panBy(delta: Offset) {
+        offset += delta
+    }
+
+    fun zoomToRect(rect: Rect?, maxScale: Float = 2f) {
+        if (canvasSize.width <= 0f || canvasSize.height <= 0f) return
+        if (rect == null || rect.width <= 0f && rect.height <= 0f) {
+            scale = 1f
+            offset = canvasCenter() - (rect?.center ?: Offset.Zero)
+            return
+        }
+        val pad = 40f * density
+        val bottomPad = 96f * density
+        val aw = max(1f, canvasSize.width - pad * 2)
+        val ah = max(1f, canvasSize.height - pad - bottomPad)
+        val s = min(aw / max(rect.width, 1f), ah / max(rect.height, 1f)).coerceIn(MIN_SCALE, maxScale)
+        scale = s
+        offset = Offset(
+            canvasSize.width / 2f - rect.center.x * s,
+            pad + ah / 2f - rect.center.y * s,
+        )
+    }
+
+    fun zoomToFit() = zoomToRect(unionBounds(nodes.filter { it.parentId == null && it.visible }))
+    fun zoomToSelection() = selectionBounds?.let { zoomToRect(it, 8f) } ?: zoomToFit()
+    fun zoomTo100() = zoomAt(1f, canvasCenter())
+
+    // ------------------------------------------------------------------ history & mutation
+
+    private fun updateFlags() {
+        canUndo = undoStack.isNotEmpty()
+        canRedo = redoStack.isNotEmpty()
+    }
+
+    fun checkpoint() {
+        undoStack.addLast(document)
+        if (undoStack.size > 150) undoStack.removeFirst()
+        redoStack.clear()
+        coalesceKey = null
+        updateFlags()
+    }
+
+    fun undo() {
+        finishTextEditing()
+        val prev = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(document)
+        document = prev
+        fixState()
+        updateFlags()
+    }
+
+    fun redo() {
+        finishTextEditing()
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(document)
+        document = next
+        fixState()
+        updateFlags()
+    }
+
+    private fun fixState() {
+        if (document.pages.none { it.id == pageId }) pageId = document.pages.first().id
+        val ids = page.nodes.map { it.id }.toSet()
+        selection = selection.filter { it in ids }.toSet()
+        coalesceKey = null
+    }
+
+    /** Replaces nodes of the current page without touching history. */
+    fun setNodes(list: List<Node>) {
+        val pid = pageId
+        document = document.copy(
+            pages = document.pages.map { if (it.id == pid) it.copy(nodes = list) else it },
+            updatedAt = nowMillis(),
+        )
+    }
+
+    fun commit(list: List<Node>, record: Boolean = true) {
+        if (record) checkpoint()
+        setNodes(fitTexts(list).normalized())
+    }
+
+    /** Commit that merges rapid edits of the same property (sliders, typing) into one undo step. */
+    fun commitCoalesced(key: String, list: List<Node>) {
+        val now = nowMillis()
+        val record = !(key == coalesceKey && now - coalesceTime < 1200)
+        if (record) checkpoint()
+        coalesceKey = key
+        coalesceTime = now
+        setNodes(fitTexts(list).normalized())
+    }
+
+    fun updateSelected(key: String? = null, f: (Node) -> Node) {
+        if (selection.isEmpty()) return
+        val list = nodes.map { if (it.id in selection) f(it) else it }
+        if (key != null) commitCoalesced(key, list) else commit(list)
+    }
+
+    fun updateNode(id: String, key: String? = null, f: (Node) -> Node) {
+        val list = nodes.map { if (it.id == id) f(it) else it }
+        if (key != null) commitCoalesced(key, list) else commit(list)
+    }
+
+    fun updatePage(key: String, f: (Page) -> Page) {
+        val now = nowMillis()
+        if (!(key == coalesceKey && now - coalesceTime < 1200)) checkpoint()
+        coalesceKey = key
+        coalesceTime = now
+        val pid = pageId
+        document = document.copy(pages = document.pages.map { if (it.id == pid) f(it) else it }, updatedAt = now)
+    }
+
+    fun fitTexts(list: List<Node>): List<Node> {
+        val m = measurer ?: return list
+        return list.map { n ->
+            if (n.type != NodeType.TEXT) n
+            else {
+                val r = m.layoutNode(n)
+                val nw = if (n.autoWidth) r.size.width.toFloat() else n.w
+                val nh = r.size.height.toFloat()
+                if (nw != n.w || nh != n.h) n.copy(w = nw, h = nh) else n
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ hit testing
+
+    private fun hitTolerance(touch: Boolean) = (if (touch) 10f else 4f) * density / scale
+
+    fun frameLabelRect(frame: Node): Rect {
+        val h = 20f * density / scale
+        return Rect(frame.x, frame.y - h, frame.x + max(frame.w, 48f * density / scale), frame.y)
+    }
+
+    /** Deepest visible, unlocked node under [world]. */
+    fun hitTest(world: Offset, touch: Boolean): Node? {
+        val tol = hitTolerance(touch)
+        val map = nodeMap
+        val t = tree
+        if (settings.showFrameNames) {
+            t[null].orEmpty().asReversed().forEach { n ->
+                if (n.type == NodeType.FRAME && n.visible && !n.locked && n.rotation == 0f && frameLabelRect(n).contains(world)) return n
+            }
+        }
+        fun visit(children: List<Node>): Node? {
+            for (n in children.asReversed()) {
+                if (!n.visible || n.locked) continue
+                when (n.type) {
+                    NodeType.FRAME -> {
+                        val inside = n.hitSelf(world, 0f)
+                        if (!n.clip || inside) {
+                            val c = visit(t[n.id].orEmpty())
+                            if (c != null) return c
+                        }
+                        if (inside) {
+                            val kids = t[n.id].orEmpty()
+                            return if (n.parentId == null && kids.isNotEmpty()) null else n
+                        }
+                    }
+                    NodeType.GROUP -> {
+                        val c = visit(t[n.id].orEmpty())
+                        if (c != null) return c
+                    }
+                    else -> if (n.hitSelf(world, tol)) return n
+                }
+            }
+            return null
+        }
+        val hit = visit(t[null].orEmpty())
+        return hit?.takeIf { !map.isEffectivelyLocked(it) }
+    }
+
+    /** Maps a raw hit to what a click should select (outermost group unless deep). */
+    fun selectable(hit: Node, deep: Boolean): Node {
+        if (deep) return hit
+        val map = nodeMap
+        val chain = listOf(hit) + map.ancestors(hit)
+        // Clicking inside an already selected group selects its child on the way to the hit
+        val selIdx = chain.indexOfFirst { it.id in selection && it.type == NodeType.GROUP && it.id != hit.id }
+        if (selIdx > 0) return chain[selIdx - 1]
+        // Once inside a group, siblings stay directly selectable
+        for (n in chain) {
+            val pid = n.parentId ?: continue
+            if (map[pid]?.type == NodeType.GROUP && selection.any { s -> map[s]?.parentId == pid }) return n
+        }
+        var result = hit
+        for (n in chain.drop(1)) {
+            if (n.type == NodeType.FRAME) break
+            if (n.type == NodeType.GROUP) result = n
+        }
+        return result
+    }
+
+    fun frameAt(world: Offset, exclude: Set<String>): Node? {
+        val map = nodeMap
+        return nodes.filter {
+            it.type == NodeType.FRAME && it.id !in exclude && map.isEffectivelyVisible(it) &&
+                !map.isEffectivelyLocked(it) && it.hitSelf(world, 0f)
+        }.maxByOrNull { map.depth(it) * 100000 + nodes.indexOf(it) }
+    }
+
+    // ------------------------------------------------------------------ handles
+
+    fun handlePositions(): List<Pair<Handle, Offset>> {
+        val sel = selectedNodes
+        if (sel.isEmpty()) return emptyList()
+        val single = sel.singleOrNull()
+        val corners: List<Offset>
+        val rot: Float
+        if (single != null && single.type != NodeType.GROUP) {
+            corners = listOf(Offset(single.x, single.y), Offset(single.x + single.w, single.y), Offset(single.x + single.w, single.y + single.h), Offset(single.x, single.y + single.h))
+                .map { rotatePoint(it, single.center(), single.rotation) }
+            rot = single.rotation
+        } else {
+            val b = selectionBounds ?: return emptyList()
+            corners = listOf(b.topLeft, b.topRight, b.bottomRight, b.bottomLeft)
+            rot = 0f
+        }
+        val s = corners.map { toScreen(it) }
+        val mid = { a: Offset, b: Offset -> Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f) }
+        val list = mutableListOf(
+            Handle(false, -1, -1) to s[0], Handle(false, 1, -1) to s[1],
+            Handle(false, 1, 1) to s[2], Handle(false, -1, 1) to s[3],
+        )
+        val wS = hypot(s[1].x - s[0].x, s[1].y - s[0].y)
+        val hS = hypot(s[3].x - s[0].x, s[3].y - s[0].y)
+        val isLine = single != null && (single.type == NodeType.LINE)
+        if (wS > 40f * density && !isLine) {
+            list += Handle(false, 0, -1) to mid(s[0], s[1])
+            list += Handle(false, 0, 1) to mid(s[3], s[2])
+        }
+        if (hS > 40f * density && !isLine) {
+            list += Handle(false, -1, 0) to mid(s[0], s[3])
+            list += Handle(false, 1, 0) to mid(s[1], s[2])
+        }
+        // rotation handle above the top edge
+        val top = mid(s[0], s[1])
+        val up = rotateVector(Offset(0f, -28f * density), rot)
+        list += Handle(true, 0, -1) to (top + up)
+        return list
+    }
+
+    fun handleAt(screen: Offset, touch: Boolean): Handle? {
+        if (selection.isEmpty() || editingTextId != null) return null
+        if (selectedNodes.any { nodeMap.isEffectivelyLocked(it) }) return null
+        val r = (if (touch) 22f else 9f) * density
+        return handlePositions()
+            .map { it to (it.second - screen).getDistance() }
+            .filter { it.second <= r }
+            .minByOrNull { it.second }?.first?.first
+    }
+
+    // ------------------------------------------------------------------ snapping
+
+    private data class SnapResult(val dx: Float, val dy: Float, val guides: List<Guide>)
+
+    private fun snapCandidates(exclude: Set<String>, parentId: String?): List<Rect> {
+        val map = nodeMap
+        val parent = parentId?.let { map[it] }
+        val list = nodes.filter { it.parentId == parentId && it.id !in exclude && it.visible }.map { it.bounds() }.toMutableList()
+        if (parent != null && parent.type == NodeType.FRAME) list += parent.bounds()
+        return list
+    }
+
+    private fun computeSnap(moving: Rect, xs: List<Float>, ys: List<Float>, cands: List<Rect>): SnapResult {
+        if (!settings.smartGuides || cands.isEmpty()) return SnapResult(0f, 0f, emptyList())
+        val th = 6f * density / scale
+        var bestDx = 0f
+        var bestX = th
+        var bestDy = 0f
+        var bestY = th
+        for (c in cands) {
+            for (cx in floatArrayOf(c.left, c.center.x, c.right)) for (mx in xs) {
+                val d = cx - mx
+                if (abs(d) < bestX) { bestX = abs(d); bestDx = d }
+            }
+            for (cy in floatArrayOf(c.top, c.center.y, c.bottom)) for (my in ys) {
+                val d = cy - my
+                if (abs(d) < bestY) { bestY = abs(d); bestDy = d }
+            }
+        }
+        val snappedX = bestX < th
+        val snappedY = bestY < th
+        val dx = if (snappedX) bestDx else 0f
+        val dy = if (snappedY) bestDy else 0f
+        val m = moving.translate(dx, dy)
+        val guides = mutableListOf<Guide>()
+        val eps = 0.01f
+        if (snappedX) {
+            val mxs = xs.map { it + dx }
+            for (c in cands) for (cx in floatArrayOf(c.left, c.center.x, c.right)) {
+                if (mxs.any { abs(it - cx) < eps }) {
+                    guides += Guide(Offset(cx, min(m.top, c.top)), Offset(cx, max(m.bottom, c.bottom)))
+                }
+            }
+        }
+        if (snappedY) {
+            val mys = ys.map { it + dy }
+            for (c in cands) for (cy in floatArrayOf(c.top, c.center.y, c.bottom)) {
+                if (mys.any { abs(it - cy) < eps }) {
+                    guides += Guide(Offset(min(m.left, c.left), cy), Offset(max(m.right, c.right), cy))
+                }
+            }
+        }
+        return SnapResult(dx, dy, guides)
+    }
+
+    private fun pixel(v: Float) = if (settings.snapToPixels) v.roundToInt().toFloat() else v
+
+    fun snapPoint(world: Offset, parentId: String?): Offset {
+        val p = Offset(pixel(world.x), pixel(world.y))
+        val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), snapCandidates(emptySet(), parentId))
+        guides = r.guides
+        return Offset(p.x + r.dx, p.y + r.dy)
+    }
+
+    // ------------------------------------------------------------------ gestures: move
+
+    private var dragStartNodes: List<Node> = emptyList()
+    private var dragStartWorld = Offset.Zero
+    private var dragIds: List<String> = emptyList()
+    private var gestureActive = false
+
+    fun beginMove(world: Offset) {
+        val map = nodeMap
+        dragIds = map.topLevelOf(selection).filter { id -> map[id]?.let { !map.isEffectivelyLocked(it) } == true }
+        if (dragIds.isEmpty()) return
+        checkpoint()
+        gestureActive = true
+        dragStartNodes = nodes
+        dragStartWorld = world
+    }
+
+    fun updateMove(world: Offset, shift: Boolean) {
+        if (!gestureActive || dragIds.isEmpty()) return
+        var d = world - dragStartWorld
+        if (shift) d = if (abs(d.x) > abs(d.y)) Offset(d.x, 0f) else Offset(0f, d.y)
+        val startMap = dragStartNodes.byId()
+        val startSel = dragIds.mapNotNull { startMap[it] }
+        val b = unionBounds(startSel) ?: return
+        d = Offset(pixel(b.left + d.x) - b.left, pixel(b.top + d.y) - b.top)
+        val exclude = mutableSetOf<String>()
+        dragIds.forEach { exclude += it; exclude += dragStartNodes.descendantIds(it) }
+        val moved = b.translate(d)
+        val snap = computeSnap(
+            moved,
+            listOf(moved.left, moved.center.x, moved.right),
+            listOf(moved.top, moved.center.y, moved.bottom),
+            snapCandidates(exclude, startSel.first().parentId),
+        )
+        guides = snap.guides
+        d += Offset(snap.dx, snap.dy)
+        setNodes(dragStartNodes.translateSubtrees(dragIds, d.x, d.y).normalizeGroups())
+        activeOverlay = null
+    }
+
+    fun endMove(world: Offset) {
+        if (!gestureActive) return
+        gestureActive = false
+        guides = emptyList()
+        var list = nodes
+        val map = list.byId()
+        for (id in dragIds) {
+            val n = map[id] ?: continue
+            val parent = n.parentId?.let { map[it] }
+            if (parent != null && parent.type == NodeType.GROUP) continue
+            val exclude = list.descendantIds(id) + id
+            val target = frameAt(world, exclude)
+            if (target?.id != n.parentId) {
+                list = list.filterNot { it.id == id } + n.copy(parentId = target?.id)
+            }
+            list = list.autoLayoutReorder(id)
+        }
+        commit(list, record = false)
+    }
+
+    /** Restores the state from before the current drag (e.g. second finger landed). */
+    fun cancelGesture() {
+        if (gestureActive) {
+            setNodes(dragStartNodes)
+            undoStack.removeLastOrNull()
+            updateFlags()
+        }
+        gestureActive = false
+        creatingId = null
+        guides = emptyList()
+        marquee = null
+        pencilPoints = emptyList()
+        activeOverlay = null
+    }
+
+    // ------------------------------------------------------------------ gestures: resize
+
+    private var resizeHandle = Handle(false, 1, 1)
+    private var resizeBox = Rect.Zero
+    private var resizeSingle: Node? = null
+
+    fun beginResize(handle: Handle, world: Offset) {
+        val map = nodeMap
+        dragIds = map.topLevelOf(selection)
+        if (dragIds.isEmpty()) return
+        checkpoint()
+        gestureActive = true
+        dragStartNodes = nodes
+        dragStartWorld = world
+        resizeHandle = handle
+        val sel = dragIds.mapNotNull { map[it] }
+        resizeSingle = sel.singleOrNull()?.takeIf { it.type != NodeType.GROUP }
+        resizeBox = unionBounds(sel) ?: Rect.Zero
+    }
+
+    fun updateResize(world: Offset, shift: Boolean, alt: Boolean) {
+        if (!gestureActive) return
+        val d = world - dragStartWorld
+        val hx = resizeHandle.hx
+        val hy = resizeHandle.hy
+        val single = resizeSingle
+        val rot = single?.rotation ?: 0f
+        val w0 = single?.w ?: resizeBox.width
+        val h0 = single?.h ?: resizeBox.height
+        val origin = single?.let { Offset(it.x, it.y) } ?: resizeBox.topLeft
+        val dl = rotateVector(d, -rot)
+        var l = 0f
+        var t = 0f
+        var r = w0
+        var b = h0
+        if (hx == -1) l += dl.x
+        if (hx == 1) r += dl.x
+        if (hy == -1) t += dl.y
+        if (hy == 1) b += dl.y
+        if (alt) {
+            if (hx == -1) r -= dl.x
+            if (hx == 1) l -= dl.x
+            if (hy == -1) b -= dl.y
+            if (hy == 1) t -= dl.y
+        }
+        val keepAspect = shift
+        if (keepAspect && w0 > 0.01f && h0 > 0.01f) {
+            val aspect = w0 / h0
+            val nw = abs(r - l)
+            val nh = abs(b - t)
+            val sw = if (r - l >= 0f) 1f else -1f
+            val sh = if (b - t >= 0f) 1f else -1f
+            if (hx != 0 && hy != 0) {
+                if (nw / aspect > nh) {
+                    val th = nw / aspect
+                    if (hy == -1) t = b - th * sh else b = t + th * sh
+                } else {
+                    val tw = nh * aspect
+                    if (hx == -1) l = r - tw * sw else r = l + tw * sw
+                }
+            } else if (hx != 0) {
+                val th = nw / aspect
+                t = h0 / 2f - th / 2f
+                b = h0 / 2f + th / 2f
+            } else if (hy != 0) {
+                val tw = nh * aspect
+                l = w0 / 2f - tw / 2f
+                r = w0 / 2f + tw / 2f
+            }
+        }
+        // Snapping & pixel rounding for unrotated boxes
+        if (rot == 0f) {
+            val cands = snapCandidates(
+                dragIds.flatMap { dragStartNodes.descendantIds(it) + it }.toSet(),
+                dragStartNodes.firstOrNull { it.id == dragIds.firstOrNull() }?.parentId,
+            )
+            val xs = mutableListOf<Float>()
+            val ys = mutableListOf<Float>()
+            if (hx == -1) xs += origin.x + l
+            if (hx == 1) xs += origin.x + r
+            if (hy == -1) ys += origin.y + t
+            if (hy == 1) ys += origin.y + b
+            val cur = Rect(origin.x + min(l, r), origin.y + min(t, b), origin.x + max(l, r), origin.y + max(t, b))
+            val snap = if (keepAspect) SnapResult(0f, 0f, emptyList()) else computeSnap(cur, xs, ys, cands)
+            guides = snap.guides
+            if (hx == -1) l = pixel(origin.x + l + snap.dx) - origin.x
+            if (hx == 1) r = pixel(origin.x + r + snap.dx) - origin.x
+            if (hy == -1) t = pixel(origin.y + t + snap.dy) - origin.y
+            if (hy == 1) b = pixel(origin.y + b + snap.dy) - origin.y
+        }
+        val nl = min(l, r)
+        val nr = max(l, r)
+        val nt = min(t, b)
+        val nb = max(t, b)
+        val nw = max(nr - nl, if (single?.type == NodeType.LINE || single?.type == NodeType.PATH) 0f else 1f)
+        val nh = max(nb - nt, if (single?.type == NodeType.LINE || single?.type == NodeType.PATH) 0f else 1f)
+        activeOverlay = "${fmt(nw)} × ${fmt(nh)}"
+        if (single != null) {
+            val localCenter = Offset((nl + nr) / 2f - w0 / 2f, (nt + nb) / 2f - h0 / 2f)
+            val wc = single.center() + rotateVector(localCenter, rot)
+            var nn = single.withSize(nw, nh).copy(x = wc.x - nw / 2f, y = wc.y - nh / 2f)
+            if (single.type == NodeType.TEXT && hx != 0) nn = nn.copy(autoWidth = false)
+            var list = dragStartNodes.map { if (it.id == single.id) nn else it }
+            if (single.type == NodeType.TEXT) list = fitTexts(list)
+            setNodes(list.normalizeGroups())
+        } else {
+            val newBox = Rect(origin.x + nl, origin.y + nt, origin.x + nl + nw, origin.y + nt + nh)
+            val all = mutableSetOf<String>()
+            dragIds.forEach { all += it; all += dragStartNodes.descendantIds(it) }
+            val list = dragStartNodes.map { if (it.id in all && it.type != NodeType.GROUP) it.scaledInto(resizeBox, newBox) else it }
+            setNodes(list.normalizeGroups())
+        }
+    }
+
+    fun endResize() {
+        if (!gestureActive) return
+        gestureActive = false
+        guides = emptyList()
+        activeOverlay = null
+        commit(nodes, record = false)
+    }
+
+    // ------------------------------------------------------------------ gestures: rotate
+
+    private var rotatePivot = Offset.Zero
+    private var rotateStartAngle = 0f
+
+    fun beginRotate(world: Offset) {
+        val map = nodeMap
+        dragIds = map.topLevelOf(selection)
+        if (dragIds.isEmpty()) return
+        checkpoint()
+        gestureActive = true
+        dragStartNodes = nodes
+        val sel = dragIds.mapNotNull { map[it] }
+        rotatePivot = sel.singleOrNull()?.takeIf { it.type != NodeType.GROUP }?.center() ?: (unionBounds(sel)?.center ?: Offset.Zero)
+        rotateStartAngle = angleOf(world - rotatePivot)
+    }
+
+    private fun angleOf(v: Offset) = (atan2(v.y, v.x) * 180f / PI.toFloat())
+
+    fun updateRotate(world: Offset, shift: Boolean) {
+        if (!gestureActive) return
+        var delta = angleOf(world - rotatePivot) - rotateStartAngle
+        val startMap = dragStartNodes.byId()
+        val single = dragIds.singleOrNull()?.let { startMap[it] }?.takeIf { it.type != NodeType.GROUP }
+        if (single != null) {
+            var target = normalizeAngle(single.rotation + delta)
+            if (shift) target = (target / 15f).roundToInt() * 15f
+            delta = target - single.rotation
+            activeOverlay = "${fmt(normalizeAngle(target))}°"
+        } else {
+            if (shift) delta = (delta / 15f).roundToInt() * 15f
+            activeOverlay = "${fmt(normalizeAngle(delta))}°"
+        }
+        val all = mutableSetOf<String>()
+        dragIds.forEach { all += it; all += dragStartNodes.descendantIds(it) }
+        val list = dragStartNodes.map { n ->
+            if (n.id !in all || n.type == NodeType.GROUP) n
+            else {
+                val nc = rotatePoint(n.center(), rotatePivot, delta)
+                n.copy(x = nc.x - n.w / 2f, y = nc.y - n.h / 2f, rotation = normalizeAngle(n.rotation + delta))
+            }
+        }
+        setNodes(list.normalizeGroups())
+    }
+
+    fun endRotate() {
+        if (!gestureActive) return
+        gestureActive = false
+        activeOverlay = null
+        commit(nodes, record = false)
+    }
+
+    // ------------------------------------------------------------------ gestures: marquee
+
+    private var marqueeStart = Offset.Zero
+    private var marqueeBase: Set<String> = emptySet()
+    private var marqueeScope: String? = null
+
+    fun beginMarquee(world: Offset, additive: Boolean) {
+        marqueeStart = world
+        marqueeBase = if (additive) selection else emptySet()
+        marqueeScope = frameAt(world, emptySet())?.id
+        marquee = Rect(world, world)
+        if (!additive) selection = emptySet()
+    }
+
+    fun updateMarquee(world: Offset) {
+        val r = Rect(
+            min(marqueeStart.x, world.x), min(marqueeStart.y, world.y),
+            max(marqueeStart.x, world.x), max(marqueeStart.y, world.y),
+        )
+        marquee = r
+        val map = nodeMap
+        val cands = nodes.filter { it.parentId == marqueeScope && it.visible && !map.isEffectivelyLocked(it) }
+        val hits = cands.filter { n ->
+            val b = n.bounds()
+            if (n.type == NodeType.FRAME && n.parentId == null) r.contains(b.topLeft) && r.contains(b.bottomRight)
+            else b.overlaps(r) || r.contains(b.center)
+        }.map { it.id }
+        selection = marqueeBase + hits
+    }
+
+    fun endMarquee() {
+        marquee = null
+    }
+
+    // ------------------------------------------------------------------ creation
+
+    private var creatingId: String? = null
+    private var createTool = Tool.RECT
+
+    private fun countOf(type: NodeType) = document.pages.sumOf { p -> p.nodes.count { it.type == type } }
+
+    fun newNode(tool: Tool, x: Float, y: Float, w: Float, h: Float, parentId: String?): Node {
+        val type = when (tool) {
+            Tool.FRAME -> NodeType.FRAME
+            Tool.ELLIPSE -> NodeType.ELLIPSE
+            Tool.LINE, Tool.ARROW -> NodeType.LINE
+            Tool.POLYGON -> NodeType.POLYGON
+            Tool.STAR -> NodeType.STAR
+            Tool.TEXT -> NodeType.TEXT
+            else -> NodeType.RECT
+        }
+        val name = when (tool) {
+            Tool.ARROW -> "Стрелка ${countOf(NodeType.LINE) + 1}"
+            else -> "${type.displayName()} ${countOf(type) + 1}"
+        }
+        return Node(
+            id = newId(),
+            type = type,
+            name = name,
+            parentId = parentId,
+            x = x, y = y, w = w, h = h,
+            fills = when (type) {
+                NodeType.FRAME -> listOf(Fill(0xFFFFFFFF))
+                NodeType.LINE -> emptyList()
+                NodeType.TEXT -> listOf(Fill(0xFF1D1B20))
+                else -> listOf(Fill(0xFFD9D9D9))
+            },
+            strokes = if (type == NodeType.LINE) listOf(StrokeStyle(0xFF1D1B20, 2f)) else emptyList(),
+            arrowEnd = tool == Tool.ARROW,
+            sides = if (tool == Tool.STAR) 5 else 3,
+        )
+    }
+
+    fun beginCreate(world: Offset, t: Tool) {
+        checkpoint()
+        gestureActive = true
+        dragStartNodes = nodes
+        createTool = t
+        val parent = frameAt(world, emptySet())
+        dragStartWorld = snapPoint(world, parent?.id)
+        creatingId = null
+    }
+
+    fun updateCreate(world: Offset, shift: Boolean, alt: Boolean) {
+        if (!gestureActive) return
+        val p0 = dragStartWorld
+        val parent = frameAt(p0, emptySet())
+        var p1 = snapPoint(world, parent?.id)
+        val existing = creatingId?.let { id -> nodes.firstOrNull { it.id == id } }
+        val node: Node
+        if (createTool == Tool.LINE || createTool == Tool.ARROW) {
+            if (shift) {
+                val v = p1 - p0
+                val len = v.getDistance()
+                val ang = (atan2(v.y, v.x) / (PI.toFloat() / 4f)).roundToInt() * (PI.toFloat() / 4f)
+                p1 = Offset(p0.x + len * cos(ang), p0.y + len * sin(ang))
+            }
+            val base = existing ?: newNode(createTool, p0.x, p0.y, 0f, 0f, parent?.id)
+            node = base.copy(x = p0.x, y = p0.y, w = 0f, h = 0f, points = listOf(Pt(0f, 0f), Pt(p1.x - p0.x, p1.y - p0.y))).normalizedPath()
+            activeOverlay = "${fmt((p1 - p0).getDistance())}"
+        } else {
+            var dx = p1.x - p0.x
+            var dy = p1.y - p0.y
+            if (shift) {
+                val s = max(abs(dx), abs(dy))
+                dx = s * (if (dx < 0) -1f else 1f)
+                dy = s * (if (dy < 0) -1f else 1f)
+            }
+            val rect = if (alt) Rect(p0.x - abs(dx), p0.y - abs(dy), p0.x + abs(dx), p0.y + abs(dy))
+            else Rect(min(p0.x, p0.x + dx), min(p0.y, p0.y + dy), max(p0.x, p0.x + dx), max(p0.y, p0.y + dy))
+            val base = existing ?: newNode(createTool, rect.left, rect.top, rect.width, rect.height, parent?.id)
+            node = base.copy(x = rect.left, y = rect.top, w = max(1f, rect.width), h = max(1f, rect.height))
+            activeOverlay = "${fmt(node.w)} × ${fmt(node.h)}"
+        }
+        creatingId = node.id
+        setNodes(dragStartNodes + node)
+        selection = setOf(node.id)
+    }
+
+    fun endCreate() {
+        if (!gestureActive) return
+        gestureActive = false
+        guides = emptyList()
+        activeOverlay = null
+        val id = creatingId
+        creatingId = null
+        if (id == null) {
+            undoStack.removeLastOrNull()
+            updateFlags()
+            return
+        }
+        commit(nodes, record = false)
+        selection = setOf(id)
+        tool = Tool.SELECT
+    }
+
+    /** Tap with a shape tool: creates a default sized shape centered at the tap. */
+    fun createAt(world: Offset, t: Tool) {
+        val parent = frameAt(world, emptySet())
+        val p = snapPoint(world, parent?.id)
+        guides = emptyList()
+        val size = if (t == Tool.FRAME) 200f else 100f
+        val node = if (t == Tool.LINE || t == Tool.ARROW) {
+            newNode(t, p.x - 50f, p.y, 100f, 0f, parent?.id).copy(points = listOf(Pt(0f, 0f), Pt(100f, 0f)))
+        } else newNode(t, pixel(p.x - size / 2f), pixel(p.y - size / 2f), size, size, parent?.id)
+        commit(nodes + node)
+        selection = setOf(node.id)
+        tool = Tool.SELECT
+    }
+
+    // ------------------------------------------------------------------ text
+
+    fun createText(world: Offset) {
+        val parent = frameAt(world, emptySet())
+        val p = snapPoint(world, parent?.id)
+        guides = emptyList()
+        val n = newNode(Tool.TEXT, p.x, p.y, 10f, 24f, parent?.id).copy(fontSize = 20f, text = "")
+        commit(nodes + n)
+        selection = setOf(n.id)
+        tool = Tool.SELECT
+        editingTextId = n.id
+    }
+
+    fun startTextEditing(id: String) {
+        val n = nodeMap[id] ?: return
+        if (n.type != NodeType.TEXT) return
+        checkpoint()
+        selection = setOf(id)
+        editingTextId = id
+    }
+
+    fun updateEditingText(text: String) {
+        val id = editingTextId ?: return
+        setNodes(fitTexts(nodes.map { if (it.id == id) it.copy(text = text) else it }).normalized())
+    }
+
+    fun finishTextEditing() {
+        val id = editingTextId ?: return
+        editingTextId = null
+        val n = nodeMap[id]
+        if (n != null && n.text.isBlank()) {
+            setNodes(nodes.removeWithDescendants(listOf(id)).normalized())
+            selection = selection - id
+        }
+    }
+
+    // ------------------------------------------------------------------ pen & pencil
+
+    fun penTap(world: Offset) {
+        val p = snapPoint(world, null)
+        guides = emptyList()
+        val first = penPoints.firstOrNull()
+        if (first != null && penPoints.size >= 2 && (toScreen(first) - toScreen(p)).getDistance() < 14f * density) {
+            finishPen(close = true)
+            return
+        }
+        penPoints = penPoints + p
+    }
+
+    fun finishPen(close: Boolean) {
+        val pts = penPoints
+        penPoints = emptyList()
+        penHover = null
+        if (pts.size < 2) return
+        val parent = frameAt(pts.first(), emptySet())
+        val node = Node(
+            id = newId(),
+            type = NodeType.PATH,
+            name = "Вектор ${countOf(NodeType.PATH) + 1}",
+            parentId = parent?.id,
+            x = 0f, y = 0f,
+            points = pts.map { Pt(it.x, it.y) },
+            closed = close,
+            fills = if (close) listOf(Fill(0xFFD9D9D9)) else emptyList(),
+            strokes = listOf(StrokeStyle(0xFF1D1B20, 2f)),
+        ).normalizedPath()
+        commit(nodes + node)
+        selection = setOf(node.id)
+        tool = Tool.SELECT
+    }
+
+    fun beginPencil(world: Offset) {
+        pencilPoints = listOf(world)
+    }
+
+    fun updatePencil(world: Offset) {
+        val last = pencilPoints.lastOrNull() ?: return
+        if ((world - last).getDistance() * scale > 2f) pencilPoints = pencilPoints + world
+    }
+
+    fun endPencil() {
+        val pts = simplify(pencilPoints, 1.2f / scale)
+        pencilPoints = emptyList()
+        if (pts.size < 2) return
+        val parent = frameAt(pts.first(), emptySet())
+        val node = Node(
+            id = newId(),
+            type = NodeType.PATH,
+            name = "Рисунок ${countOf(NodeType.PATH) + 1}",
+            parentId = parent?.id,
+            points = pts.map { Pt(it.x, it.y) },
+            smooth = true,
+            strokes = listOf(StrokeStyle(0xFF1D1B20, 3f)),
+        ).normalizedPath()
+        commit(nodes + node)
+    }
+
+    private fun simplify(points: List<Offset>, eps: Float): List<Offset> {
+        if (points.size < 3) return points
+        var maxD = 0f
+        var idx = 0
+        val a = points.first()
+        val b = points.last()
+        for (i in 1 until points.size - 1) {
+            val d = app.maket.model.distToSegment(points[i], a, b)
+            if (d > maxD) { maxD = d; idx = i }
+        }
+        return if (maxD > eps) {
+            simplify(points.subList(0, idx + 1), eps).dropLast(1) + simplify(points.subList(idx, points.size), eps)
+        } else listOf(a, b)
+    }
+
+    // ------------------------------------------------------------------ selection
+
+    fun select(id: String, additive: Boolean) {
+        selection = if (additive) {
+            if (id in selection) selection - id else selection + id
+        } else setOf(id)
+    }
+
+    fun selectAll() {
+        val parent = selectedNodes.firstOrNull()?.parentId
+        selection = nodes.filter { it.parentId == parent && it.visible && !it.locked }.map { it.id }.toSet()
+    }
+
+    fun clearSelection() {
+        finishTextEditing()
+        selection = emptySet()
+    }
+
+    fun selectChildren() {
+        val kids = nodes.filter { it.parentId in selection }.map { it.id }.toSet()
+        if (kids.isNotEmpty()) selection = kids
+    }
+
+    fun selectParent() {
+        val parents = selectedNodes.mapNotNull { it.parentId }.toSet()
+        if (parents.isNotEmpty()) selection = parents
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    fun deleteSelection() {
+        if (selection.isEmpty()) return
+        val n = selection.size
+        commit(nodes.removeWithDescendants(selection))
+        selection = emptySet()
+        toast(if (n == 1) "Объект удалён" else "Удалено объектов: $n")
+    }
+
+    fun duplicate() {
+        val roots = nodeMap.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        val (copies, newRoots) = nodes.copySubtrees(roots, 16f, 16f)
+        val renamed = copies.map { if (it.id in newRoots) it else it }
+        commit(nodes + renamed)
+        selection = newRoots.toSet()
+    }
+
+    fun copy() {
+        val roots = nodeMap.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        val all = mutableSetOf<String>()
+        roots.forEach { all += it; all += nodes.descendantIds(it) }
+        Clipboard.nodes = nodes.filter { it.id in all }
+        Clipboard.roots = roots
+        val imgIds = Clipboard.nodes.mapNotNull { it.imageId }.toSet()
+        Clipboard.images = document.images.filterKeys { it in imgIds }
+        toast("Скопировано")
+    }
+
+    fun cut() {
+        copy()
+        if (selection.isEmpty()) return
+        commit(nodes.removeWithDescendants(selection))
+        selection = emptySet()
+    }
+
+    fun paste() {
+        if (Clipboard.nodes.isEmpty()) return
+        val src = Clipboard.nodes
+        val srcIds = src.map { it.id }.toSet()
+        val roots = Clipboard.roots.filter { it in srcIds }
+        // Paste into the selected frame if one is selected, keeping relative offsets
+        val target = selectedNodes.singleOrNull()?.takeIf { it.type == NodeType.FRAME && it.id !in srcIds }
+        val (copies, newRoots) = src.copySubtrees(roots)
+        var list = copies
+        if (target != null) {
+            list = list.map { if (it.id in newRoots) it.copy(parentId = target.id) else it }
+            val b = unionBounds(list.filter { it.id in newRoots })
+            if (b != null && !target.bounds().overlaps(b)) {
+                list = list.translateSubtrees(newRoots, target.x + 16f - b.left, target.y + 16f - b.top)
+            }
+        } else {
+            // keep original parent only if it still exists on this page
+            val ids = nodeMap.keys
+            list = list.map { if (it.id in newRoots && it.parentId != null && it.parentId !in ids) it.copy(parentId = null) else it }
+            val existsSamePlace = nodes.any { n -> src.any { it.id == n.id } }
+            if (existsSamePlace) list = list.translateSubtrees(newRoots, 16f, 16f)
+            else {
+                val b = unionBounds(list.filter { it.id in newRoots })
+                if (b != null) {
+                    val c = toWorld(canvasCenter())
+                    val visible = Rect(toWorld(Offset.Zero), toWorld(Offset(canvasSize.width, canvasSize.height)))
+                    if (!visible.overlaps(b)) list = list.translateSubtrees(newRoots, c.x - b.center.x, c.y - b.center.y)
+                }
+            }
+        }
+        if (Clipboard.images.isNotEmpty()) document = document.copy(images = document.images + Clipboard.images)
+        commit(nodes + list)
+        selection = newRoots.toSet()
+    }
+
+    fun group() {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        val sel = roots.mapNotNull { map[it] }
+        val parent = sel.map { it.parentId }.distinct().singleOrNull()
+        val gid = newId()
+        val g = Node(id = gid, type = NodeType.GROUP, name = "Группа ${countOf(NodeType.GROUP) + 1}", parentId = parent)
+        val topIdx = nodes.indexOfLast { it.id in roots }
+        val list = nodes.toMutableList()
+        list.add(topIdx + 1, g)
+        val result = list.map { if (it.id in roots) it.copy(parentId = gid) else it }
+        commit(result)
+        selection = setOf(gid)
+    }
+
+    fun ungroup() {
+        val groups = selectedNodes.filter { it.type == NodeType.GROUP || it.type == NodeType.FRAME }
+        if (groups.isEmpty()) return
+        val newSel = mutableSetOf<String>()
+        var list = nodes
+        groups.forEach { g ->
+            val kids = list.filter { it.parentId == g.id }
+            newSel += kids.map { it.id }
+            // children take the group's place in z-order
+            val m = list.toMutableList()
+            val kidsUpdated = kids.map { it.copy(parentId = g.parentId) }
+            m.removeAll { k -> kids.any { it.id == k.id } }
+            val gi = m.indexOfFirst { it.id == g.id }
+            m.removeAt(gi)
+            m.addAll(gi, kidsUpdated)
+            list = m
+        }
+        commit(list)
+        selection = newSel
+    }
+
+    fun wrapInFrame() {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection)
+        val sel = roots.mapNotNull { map[it] }
+        val b = unionBounds(sel) ?: return
+        val parent = sel.map { it.parentId }.distinct().singleOrNull()
+        val f = newNode(Tool.FRAME, b.left, b.top, b.width, b.height, parent)
+        val topIdx = nodes.indexOfLast { it.id in roots }
+        val list = nodes.toMutableList()
+        list.add(topIdx + 1, f)
+        commit(list.map { if (it.id in roots) it.copy(parentId = f.id) else it })
+        selection = setOf(f.id)
+    }
+
+    fun reorder(op: ZOrder) {
+        if (selection.isEmpty()) return
+        commit(nodes.reorder(selection, op))
+    }
+
+    fun align(op: AlignOp) {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection).mapNotNull { map[it] }
+        if (roots.isEmpty()) return
+        val ref: Rect = if (roots.size == 1) {
+            val p = roots[0].parentId?.let { map[it] } ?: return
+            p.bounds()
+        } else unionBounds(roots) ?: return
+        var list = nodes
+        roots.forEach { n ->
+            val b = n.bounds()
+            val dx = when (op) {
+                AlignOp.LEFT -> ref.left - b.left
+                AlignOp.HCENTER -> ref.center.x - b.center.x
+                AlignOp.RIGHT -> ref.right - b.right
+                else -> 0f
+            }
+            val dy = when (op) {
+                AlignOp.TOP -> ref.top - b.top
+                AlignOp.VCENTER -> ref.center.y - b.center.y
+                AlignOp.BOTTOM -> ref.bottom - b.bottom
+                else -> 0f
+            }
+            list = list.translateSubtrees(listOf(n.id), pixel(dx), pixel(dy))
+        }
+        commit(list)
+    }
+
+    fun distribute(horizontal: Boolean) {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection).mapNotNull { map[it] }
+        if (roots.size < 3) return
+        val sorted = roots.sortedBy { if (horizontal) it.bounds().left else it.bounds().top }
+        val total = sorted.sumOf { (if (horizontal) it.bounds().width else it.bounds().height).toDouble() }.toFloat()
+        val start = if (horizontal) sorted.first().bounds().left else sorted.first().bounds().top
+        val end = if (horizontal) sorted.last().bounds().right else sorted.last().bounds().bottom
+        val gap = (end - start - total) / (sorted.size - 1)
+        var cursor = start
+        var list = nodes
+        sorted.forEach { n ->
+            val b = n.bounds()
+            val d = cursor - (if (horizontal) b.left else b.top)
+            list = list.translateSubtrees(listOf(n.id), if (horizontal) d else 0f, if (horizontal) 0f else d)
+            cursor += (if (horizontal) b.width else b.height) + gap
+        }
+        commit(list)
+    }
+
+    fun flip(horizontal: Boolean) {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection)
+        val b = selectionBounds ?: return
+        val all = mutableSetOf<String>()
+        roots.forEach { all += it; all += nodes.descendantIds(it) }
+        commit(nodes.map { if (it.id in all) it.flipped(horizontal, b) else it })
+    }
+
+    fun nudge(dx: Float, dy: Float) {
+        val roots = nodeMap.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        commitCoalesced("nudge", nodes.translateSubtrees(roots, dx, dy))
+    }
+
+    fun toggleVisible(ids: Collection<String> = selection) {
+        if (ids.isEmpty()) return
+        val anyVisible = nodes.any { it.id in ids && it.visible }
+        commit(nodes.map { if (it.id in ids) it.copy(visible = !anyVisible) else it })
+    }
+
+    fun toggleLocked(ids: Collection<String> = selection) {
+        if (ids.isEmpty()) return
+        val anyUnlocked = nodes.any { it.id in ids && !it.locked }
+        commit(nodes.map { if (it.id in ids) it.copy(locked = anyUnlocked) else it })
+        if (anyUnlocked) selection = selection - ids.toSet()
+    }
+
+    fun rename(id: String, name: String) {
+        if (name.isBlank()) return
+        updateNode(id) { it.copy(name = name.trim()) }
+    }
+
+    fun setAutoLayout(enabled: Boolean) {
+        updateSelected { n ->
+            if (n.type != NodeType.FRAME) n
+            else n.copy(layout = if (enabled) (n.layout ?: AutoLayout()).copy(direction = (n.layout?.direction?.takeIf { it != LayoutDirection.NONE } ?: LayoutDirection.VERTICAL)) else null)
+        }
+    }
+
+    /** Adds auto layout: wraps non-frames into a new frame first. */
+    fun addAutoLayout() {
+        val sel = selectedNodes
+        if (sel.size == 1 && sel[0].type == NodeType.FRAME) {
+            setAutoLayout(true)
+            return
+        }
+        if (sel.isEmpty()) return
+        wrapInFrame()
+        val fid = selection.firstOrNull() ?: return
+        val horizontal = (selectionBounds?.width ?: 0f) > (selectionBounds?.height ?: 0f)
+        updateNode(fid) {
+            it.copy(
+                name = "Автолэйаут ${countOf(NodeType.FRAME)}",
+                fills = emptyList(),
+                layout = AutoLayout(direction = if (horizontal) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL),
+            )
+        }
+    }
+
+    fun insertImage(bytes: ByteArray) {
+        val bmp = decodeImage(bytes)
+        if (bmp == null) {
+            toast("Не удалось открыть изображение")
+            return
+        }
+        val imgId = newId()
+        val center = toWorld(canvasCenter())
+        val maxW = canvasSize.width / scale * 0.6f
+        val maxH = canvasSize.height / scale * 0.6f
+        val k = min(1f, min(maxW / bmp.width, maxH / bmp.height))
+        val w = (bmp.width * k).roundToInt().toFloat().coerceAtLeast(1f)
+        val h = (bmp.height * k).roundToInt().toFloat().coerceAtLeast(1f)
+        val parent = frameAt(center, emptySet())
+        val node = Node(
+            id = newId(),
+            type = NodeType.IMAGE,
+            name = "Изображение ${countOf(NodeType.IMAGE) + 1}",
+            parentId = parent?.id,
+            x = pixel(center.x - w / 2f),
+            y = pixel(center.y - h / 2f),
+            w = w,
+            h = h,
+            imageId = imgId,
+        )
+        checkpoint()
+        document = document.copy(images = document.images + (imgId to Base64.Default.encode(bytes)))
+        commit(nodes + node, record = false)
+        selection = setOf(node.id)
+        tool = Tool.SELECT
+    }
+
+    fun insertPresetFrame(w: Float, h: Float, name: String) {
+        val existing = nodes.filter { it.parentId == null }
+        val b = unionBounds(existing)
+        val x = if (b == null) 0f else b.right + 80f
+        val y = b?.top ?: 0f
+        val f = newNode(Tool.FRAME, x, y, w, h, null).copy(name = name)
+        commit(nodes + f)
+        selection = setOf(f.id)
+        zoomToRect(f.bounds())
+    }
+
+    /** Inspector geometry edits. For several nodes the selection box is moved / scaled. */
+    fun setGeometry(x: Float? = null, y: Float? = null, w: Float? = null, h: Float? = null) {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection)
+        val sel = roots.mapNotNull { map[it] }
+        if (sel.isEmpty()) return
+        val single = sel.singleOrNull()
+        var list = nodes
+        if (single != null && single.type != NodeType.GROUP) {
+            if (x != null || y != null) {
+                list = list.translateSubtrees(listOf(single.id), (x ?: single.x) - single.x, (y ?: single.y) - single.y)
+            }
+            if (w != null || h != null) {
+                val nw = max(if (single.type == NodeType.LINE || single.type == NodeType.PATH) 0f else 1f, w ?: single.w)
+                val nh = max(if (single.type == NodeType.LINE || single.type == NodeType.PATH) 0f else 1f, h ?: single.h)
+                list = list.map {
+                    if (it.id != single.id) it
+                    else {
+                        val cur = it
+                        var nn = cur.withSize(nw, nh)
+                        if (cur.type == NodeType.TEXT && w != null) nn = nn.copy(autoWidth = false)
+                        nn
+                    }
+                }
+            }
+        } else {
+            val b = unionBounds(sel) ?: return
+            if (x != null || y != null) list = list.translateSubtrees(roots, (x ?: b.left) - b.left, (y ?: b.top) - b.top)
+            if (w != null || h != null) {
+                val nb = Rect(b.left, b.top, b.left + max(1f, w ?: b.width), b.top + max(1f, h ?: b.height))
+                val all = mutableSetOf<String>()
+                roots.forEach { all += it; all += nodes.descendantIds(it) }
+                list = list.map { if (it.id in all && it.type != NodeType.GROUP) it.scaledInto(b, nb) else it }
+            }
+        }
+        commitCoalesced("geometry", list)
+    }
+
+    fun setRotation(deg: Float) {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection)
+        val sel = roots.mapNotNull { map[it] }
+        val single = sel.singleOrNull()?.takeIf { it.type != NodeType.GROUP } ?: return
+        val delta = normalizeAngle(deg) - single.rotation
+        val pivot = single.center()
+        val all = nodes.descendantIds(single.id) + single.id
+        commitCoalesced("rotation", nodes.map { n ->
+            if (n.id !in all || n.type == NodeType.GROUP) n
+            else {
+                val nc = rotatePoint(n.center(), pivot, delta)
+                n.copy(x = nc.x - n.w / 2f, y = nc.y - n.h / 2f, rotation = normalizeAngle(n.rotation + delta))
+            }
+        })
+    }
+
+    /** Layers panel drag & drop: puts [id] directly above/below [targetId] (z-order), in the target's parent. */
+    fun moveLayer(id: String, targetId: String, above: Boolean) {
+        if (id == targetId) return
+        val target = nodeMap[targetId] ?: return
+        if (targetId in nodes.descendantIds(id)) return
+        val m = nodes.toMutableList()
+        val node = m.firstOrNull { it.id == id } ?: return
+        m.removeAll { it.id == id }
+        val tIdx = m.indexOfFirst { it.id == targetId }
+        if (tIdx < 0) return
+        m.add(if (above) tIdx + 1 else tIdx, node.copy(parentId = target.parentId))
+        commit(m)
+    }
+
+    /** Moves a layer into a container (as its top-most child). */
+    fun moveIntoContainer(id: String, containerId: String) {
+        if (id == containerId || containerId in nodes.descendantIds(id)) return
+        val node = nodeMap[id] ?: return
+        commit(nodes.filterNot { it.id == id } + node.copy(parentId = containerId))
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    fun selectPage(id: String) {
+        if (id == pageId) return
+        finishTextEditing()
+        pageId = id
+        selection = emptySet()
+        zoomToFit()
+    }
+
+    fun addPage() {
+        checkpoint()
+        val p = Page(id = newId(), name = "Страница ${document.pages.size + 1}")
+        document = document.copy(pages = document.pages + p, updatedAt = nowMillis())
+        selectPage(p.id)
+    }
+
+    fun renamePage(id: String, name: String) {
+        if (name.isBlank()) return
+        checkpoint()
+        document = document.copy(pages = document.pages.map { if (it.id == id) it.copy(name = name.trim()) else it }, updatedAt = nowMillis())
+    }
+
+    fun duplicatePage(id: String) {
+        val src = document.pages.firstOrNull { it.id == id } ?: return
+        checkpoint()
+        val roots = src.nodes.filter { it.parentId == null }.map { it.id }
+        val (copies, _) = src.nodes.copySubtrees(roots)
+        val p = Page(id = newId(), name = src.name + " (копия)", nodes = copies, background = src.background)
+        val idx = document.pages.indexOfFirst { it.id == id }
+        val pages = document.pages.toMutableList().apply { add(idx + 1, p) }
+        document = document.copy(pages = pages, updatedAt = nowMillis())
+        selectPage(p.id)
+    }
+
+    fun deletePage(id: String) {
+        if (document.pages.size <= 1) {
+            toast("Нельзя удалить единственную страницу")
+            return
+        }
+        checkpoint()
+        val pages = document.pages.filterNot { it.id == id }
+        document = document.copy(pages = pages, updatedAt = nowMillis())
+        if (pageId == id) {
+            pageId = pages.first().id
+            selection = emptySet()
+            zoomToFit()
+        }
+    }
+
+    fun renameDocument(name: String) {
+        if (name.isBlank()) return
+        document = document.copy(name = name.trim(), updatedAt = nowMillis())
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    fun topFrames(): List<Node> = nodes.filter { it.parentId == null && it.type == NodeType.FRAME && it.visible }
+}
+
+fun fmt(v: Float): String {
+    val r = (v * 100).roundToInt() / 100f
+    return if (r == r.toInt().toFloat()) r.toInt().toString() else {
+        val s = r.toString()
+        if (s.contains('.')) s.trimEnd('0').trimEnd('.') else s
+    }
+}

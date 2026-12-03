@@ -1,0 +1,391 @@
+package app.maket.model
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+// ---------- Geometry ----------
+
+fun Node.center(): Offset = Offset(x + w / 2f, y + h / 2f)
+
+fun rotatePoint(p: Offset, pivot: Offset, degrees: Float): Offset {
+    if (degrees == 0f) return p
+    val r = degrees * PI.toFloat() / 180f
+    val c = cos(r)
+    val s = sin(r)
+    val dx = p.x - pivot.x
+    val dy = p.y - pivot.y
+    return Offset(pivot.x + dx * c - dy * s, pivot.y + dx * s + dy * c)
+}
+
+fun rotateVector(v: Offset, degrees: Float): Offset = rotatePoint(v, Offset.Zero, degrees)
+
+/** World-space corners of the node (clockwise from top-left). */
+fun Node.corners(): List<Offset> {
+    val c = center()
+    return listOf(
+        Offset(x, y), Offset(x + w, y), Offset(x + w, y + h), Offset(x, y + h),
+    ).map { rotatePoint(it, c, rotation) }
+}
+
+/** Axis-aligned bounds in world space (rotation aware). */
+fun Node.bounds(): Rect {
+    if (rotation == 0f) return Rect(x, y, x + w, y + h)
+    val cs = corners()
+    return Rect(cs.minOf { it.x }, cs.minOf { it.y }, cs.maxOf { it.x }, cs.maxOf { it.y })
+}
+
+fun unionBounds(nodes: Collection<Node>): Rect? {
+    if (nodes.isEmpty()) return null
+    var l = Float.MAX_VALUE
+    var t = Float.MAX_VALUE
+    var r = -Float.MAX_VALUE
+    var b = -Float.MAX_VALUE
+    nodes.forEach {
+        val bb = it.bounds()
+        l = min(l, bb.left); t = min(t, bb.top); r = max(r, bb.right); b = max(b, bb.bottom)
+    }
+    return Rect(l, t, r, b)
+}
+
+/** Converts a world point into the node's local, unrotated coordinates (0..w, 0..h). */
+fun Node.toLocal(p: Offset): Offset {
+    val q = rotatePoint(p, center(), -rotation)
+    return Offset(q.x - x, q.y - y)
+}
+
+fun distToSegment(p: Offset, a: Offset, b: Offset): Float {
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    val len2 = dx * dx + dy * dy
+    if (len2 == 0f) return hypot(p.x - a.x, p.y - a.y)
+    val t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).coerceIn(0f, 1f)
+    return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
+/** Geometry-only hit test of one node (no children). [tol] is in world units. */
+fun Node.hitSelf(p: Offset, tol: Float): Boolean {
+    val l = toLocal(p)
+    return when (type) {
+        NodeType.LINE, NodeType.PATH -> {
+            if (points.size < 2) return false
+            val sw = (strokes.firstOrNull()?.width ?: 1f) / 2f
+            val hasFill = type == NodeType.PATH && closed && fills.any { it.visible }
+            if (hasFill && l.x in 0f..w && l.y in 0f..h) return true
+            val pts = if (closed) points + points.first() else points
+            pts.zipWithNext().any { (a, b) -> distToSegment(l, Offset(a.x, a.y), Offset(b.x, b.y)) <= tol + sw }
+        }
+        NodeType.ELLIPSE -> {
+            val rx = w / 2f + tol
+            val ry = h / 2f + tol
+            if (rx <= 0f || ry <= 0f) return false
+            val dx = l.x - w / 2f
+            val dy = l.y - h / 2f
+            (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1f
+        }
+        else -> l.x >= -tol && l.y >= -tol && l.x <= w + tol && l.y <= h + tol
+    }
+}
+
+// ---------- Tree helpers ----------
+
+fun List<Node>.byId(): Map<String, Node> = associateBy { it.id }
+
+fun List<Node>.children(parentId: String?): List<Node> = filter { it.parentId == parentId }
+
+fun List<Node>.descendantIds(id: String): Set<String> {
+    val byParent = groupBy { it.parentId }
+    val out = mutableSetOf<String>()
+    fun walk(pid: String) {
+        byParent[pid]?.forEach { if (out.add(it.id)) walk(it.id) }
+    }
+    walk(id)
+    return out
+}
+
+fun Map<String, Node>.ancestors(node: Node): List<Node> {
+    val out = mutableListOf<Node>()
+    var p = node.parentId?.let { this[it] }
+    var guard = 0
+    while (p != null && guard++ < 200) {
+        out += p
+        p = p.parentId?.let { this[it] }
+    }
+    return out
+}
+
+fun Map<String, Node>.depth(node: Node): Int = ancestors(node).size
+
+fun Map<String, Node>.isEffectivelyVisible(node: Node): Boolean =
+    node.visible && ancestors(node).all { it.visible }
+
+fun Map<String, Node>.isEffectivelyLocked(node: Node): Boolean =
+    node.locked || ancestors(node).any { it.locked }
+
+/** Removes the selected roots so that only top-most selected nodes remain. */
+fun Map<String, Node>.topLevelOf(ids: Collection<String>): List<String> {
+    val set = ids.toSet()
+    return ids.filter { id -> val n = this[id]; n != null && ancestors(n).none { it.id in set } }
+}
+
+fun List<Node>.translateSubtrees(ids: Collection<String>, dx: Float, dy: Float): List<Node> {
+    if (dx == 0f && dy == 0f) return this
+    val all = mutableSetOf<String>()
+    ids.forEach { all += it; all += descendantIds(it) }
+    return map { if (it.id in all) it.copy(x = it.x + dx, y = it.y + dy) else it }
+}
+
+fun List<Node>.removeWithDescendants(ids: Collection<String>): List<Node> {
+    val all = mutableSetOf<String>()
+    ids.forEach { all += it; all += descendantIds(it) }
+    return filterNot { it.id in all }
+}
+
+/** Copies subtrees with fresh ids. Returned list keeps original relative order. */
+fun List<Node>.copySubtrees(rootIds: Collection<String>, dx: Float = 0f, dy: Float = 0f): Pair<List<Node>, List<String>> {
+    val all = mutableSetOf<String>()
+    rootIds.forEach { all += it; all += descendantIds(it) }
+    val mapping = all.associateWith { newId() }
+    val copies = filter { it.id in all }.map { n ->
+        n.copy(
+            id = mapping.getValue(n.id),
+            parentId = n.parentId?.let { mapping[it] ?: it },
+            x = n.x + dx,
+            y = n.y + dy,
+        )
+    }
+    return copies to rootIds.mapNotNull { mapping[it] }
+}
+
+fun List<Node>.replace(updated: Map<String, Node>): List<Node> =
+    if (updated.isEmpty()) this else map { updated[it.id] ?: it }
+
+// ---------- Z-order ----------
+
+enum class ZOrder { FRONT, FORWARD, BACKWARD, BACK }
+
+fun List<Node>.reorder(ids: Collection<String>, op: ZOrder): List<Node> {
+    var list = this
+    val ordered = list.filter { it.id in ids }
+    val seq = if (op == ZOrder.FRONT || op == ZOrder.FORWARD) ordered.reversed() else ordered
+    seq.forEach { n -> list = list.reorderOne(n.id, op) }
+    return list
+}
+
+private fun List<Node>.reorderOne(id: String, op: ZOrder): List<Node> {
+    val idx = indexOfFirst { it.id == id }
+    if (idx < 0) return this
+    val node = this[idx]
+    val siblings = withIndex().filter { it.value.parentId == node.parentId }
+    val pos = siblings.indexOfFirst { it.value.id == id }
+    val m = toMutableList()
+    when (op) {
+        ZOrder.FRONT -> { m.removeAt(idx); m.add(node) }
+        ZOrder.BACK -> { m.removeAt(idx); m.add(0, node) }
+        ZOrder.FORWARD -> {
+            val next = siblings.getOrNull(pos + 1) ?: return this
+            m.removeAt(idx)
+            val nextIdx = m.indexOfFirst { it.id == next.value.id }
+            m.add(nextIdx + 1, node)
+        }
+        ZOrder.BACKWARD -> {
+            val prev = siblings.getOrNull(pos - 1) ?: return this
+            m.removeAt(idx)
+            val prevIdx = m.indexOfFirst { it.id == prev.value.id }
+            m.add(prevIdx, node)
+        }
+    }
+    return m
+}
+
+/** Moves [id] so it sits directly above (in z-order) or below [targetId], adopting the target's parent. */
+fun List<Node>.moveNextTo(id: String, targetId: String, above: Boolean, newParent: String?): List<Node> {
+    if (id == targetId) return this
+    val node = firstOrNull { it.id == id } ?: return this
+    val m = toMutableList()
+    m.removeAll { it.id == id }
+    val tIdx = m.indexOfFirst { it.id == targetId }
+    if (tIdx < 0) return this
+    m.add(if (above) tIdx + 1 else tIdx, node.copy(parentId = newParent))
+    return m
+}
+
+// ---------- Transform helpers ----------
+
+/** Scales a node from an old box into a new box (used for group/multi-selection resize). */
+fun Node.scaledInto(old: Rect, new: Rect): Node {
+    val sx = if (old.width > 0.0001f) new.width / old.width else 1f
+    val sy = if (old.height > 0.0001f) new.height / old.height else 1f
+    val c = center()
+    val nc = Offset(new.left + (c.x - old.left) * sx, new.top + (c.y - old.top) * sy)
+    val nw = max(0f, w * abs(sx))
+    val nh = max(0f, h * abs(sy))
+    return copy(
+        x = nc.x - nw / 2f,
+        y = nc.y - nh / 2f,
+        w = nw,
+        h = nh,
+        points = points.map { Pt(it.x * abs(sx), it.y * abs(sy)) },
+        autoWidth = if (type == NodeType.TEXT && sx != 1f) false else autoWidth,
+    )
+}
+
+/** Resizes a node to the given size, keeping vector points proportional. */
+fun Node.withSize(nw: Float, nh: Float): Node {
+    val sx = if (w > 0.0001f) nw / w else 1f
+    val sy = if (h > 0.0001f) nh / h else 1f
+    return copy(w = nw, h = nh, points = points.map { Pt(it.x * sx, it.y * sy) })
+}
+
+/** Rebuilds the bounding box of a vector node from its points (world positions preserved). */
+fun Node.normalizedPath(): Node {
+    if (points.isEmpty()) return this
+    val minX = points.minOf { it.x }
+    val minY = points.minOf { it.y }
+    val maxX = points.maxOf { it.x }
+    val maxY = points.maxOf { it.y }
+    return copy(
+        x = x + minX,
+        y = y + minY,
+        w = maxX - minX,
+        h = maxY - minY,
+        points = points.map { Pt(it.x - minX, it.y - minY) },
+    )
+}
+
+fun Node.flipped(horizontal: Boolean, around: Rect): Node {
+    val c = center()
+    val nc = if (horizontal) Offset(around.left + around.right - c.x, c.y) else Offset(c.x, around.top + around.bottom - c.y)
+    val pts = points.map { if (horizontal) Pt(w - it.x, it.y) else Pt(it.x, h - it.y) }
+    return copy(
+        x = nc.x - w / 2f,
+        y = nc.y - h / 2f,
+        points = pts,
+        rotation = if (rotation == 0f) 0f else normalizeAngle(-rotation),
+    )
+}
+
+fun normalizeAngle(a: Float): Float {
+    var r = a % 360f
+    if (r > 180f) r -= 360f
+    if (r <= -180f) r += 360f
+    return r
+}
+
+// ---------- Groups & auto layout ----------
+
+/** Keeps every group's box equal to the union of its children; removes empty groups. */
+fun List<Node>.normalizeGroups(): List<Node> {
+    if (none { it.type == NodeType.GROUP }) return this
+    var list = this
+    repeat(8) {
+        val map = list.byId()
+        val groups = list.filter { it.type == NodeType.GROUP }
+        if (groups.isEmpty()) return list
+        val byParent = list.groupBy { it.parentId }
+        val empty = groups.filter { byParent[it.id].isNullOrEmpty() }.map { it.id }.toSet()
+        if (empty.isNotEmpty()) {
+            list = list.filterNot { it.id in empty }
+            return@repeat
+        }
+        val sorted = groups.sortedByDescending { map.depth(it) }
+        val updated = mutableMapOf<String, Node>()
+        sorted.forEach { g ->
+            val kids = byParent[g.id].orEmpty().map { updated[it.id] ?: it }
+            val b = unionBounds(kids) ?: return@forEach
+            val ng = g.copy(x = b.left, y = b.top, w = b.width, h = b.height, rotation = 0f)
+            if (ng != g) updated[g.id] = ng
+        }
+        if (updated.isEmpty()) return list
+        list = list.replace(updated)
+        return list
+    }
+    return list
+}
+
+/** Applies auto layout to every frame that has it (deepest first). */
+fun List<Node>.applyAutoLayout(): List<Node> {
+    if (none { it.layout != null && it.layout.direction != LayoutDirection.NONE }) return this
+    var list = this
+    val depthMap = list.byId()
+    val frames = list.filter { it.type == NodeType.FRAME && it.layout != null && it.layout.direction != LayoutDirection.NONE }
+        .sortedByDescending { depthMap.depth(it) }
+    frames.forEach { f0 ->
+        val f = list.firstOrNull { it.id == f0.id } ?: return@forEach
+        val lay = f.layout ?: return@forEach
+        val kids = list.filter { it.parentId == f.id && it.visible }
+        val horizontal = lay.direction == LayoutDirection.HORIZONTAL
+        val contentMain = kids.sumOf { (if (horizontal) it.bounds().width else it.bounds().height).toDouble() }.toFloat() +
+            lay.gap * max(0, kids.size - 1)
+        val contentCross = kids.maxOfOrNull { if (horizontal) it.bounds().height else it.bounds().width } ?: 0f
+        var fw = f.w
+        var fh = f.h
+        if (lay.hug) {
+            if (horizontal) {
+                fw = contentMain + lay.paddingH * 2
+                fh = contentCross + lay.paddingV * 2
+            } else {
+                fw = contentCross + lay.paddingH * 2
+                fh = contentMain + lay.paddingV * 2
+            }
+            fw = max(fw, 1f)
+            fh = max(fh, 1f)
+        }
+        var cursor = if (horizontal) f.x + lay.paddingH else f.y + lay.paddingV
+        val moves = mutableListOf<Triple<String, Float, Float>>()
+        kids.forEach { k ->
+            val b = k.bounds()
+            val crossAvail = if (horizontal) fh - lay.paddingV * 2 else fw - lay.paddingH * 2
+            val crossSize = if (horizontal) b.height else b.width
+            val crossOffset = when (lay.align) {
+                LayoutAlign.START -> 0f
+                LayoutAlign.CENTER -> (crossAvail - crossSize) / 2f
+                LayoutAlign.END -> crossAvail - crossSize
+            }
+            val targetLeft: Float
+            val targetTop: Float
+            if (horizontal) {
+                targetLeft = cursor
+                targetTop = f.y + lay.paddingV + crossOffset
+                cursor += b.width + lay.gap
+            } else {
+                targetTop = cursor
+                targetLeft = f.x + lay.paddingH + crossOffset
+                cursor += b.height + lay.gap
+            }
+            moves += Triple(k.id, targetLeft - b.left, targetTop - b.top)
+        }
+        moves.forEach { (id, dx, dy) -> list = list.translateSubtrees(listOf(id), dx, dy) }
+        if (fw != f.w || fh != f.h) list = list.map { if (it.id == f.id) it.copy(w = fw, h = fh) else it }
+    }
+    return list
+}
+
+/** Index a dropped child should take inside an auto-layout parent based on its position. */
+fun List<Node>.autoLayoutReorder(childId: String): List<Node> {
+    val child = firstOrNull { it.id == childId } ?: return this
+    val parent = child.parentId?.let { pid -> firstOrNull { it.id == pid } } ?: return this
+    val lay = parent.layout ?: return this
+    if (lay.direction == LayoutDirection.NONE) return this
+    val horizontal = lay.direction == LayoutDirection.HORIZONTAL
+    val siblings = filter { it.parentId == parent.id && it.id != childId }
+    val cc = child.center()
+    val target = siblings.firstOrNull { s -> if (horizontal) cc.x < s.center().x else cc.y < s.center().y }
+    val m = toMutableList()
+    m.removeAll { it.id == childId }
+    if (target == null) {
+        val lastIdx = m.indexOfLast { it.parentId == parent.id }
+        m.add(if (lastIdx < 0) m.size else lastIdx + 1, child)
+    } else {
+        m.add(m.indexOfFirst { it.id == target.id }, child)
+    }
+    return m
+}
+
+fun List<Node>.normalized(): List<Node> = applyAutoLayout().normalizeGroups()

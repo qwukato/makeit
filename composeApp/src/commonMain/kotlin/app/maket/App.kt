@@ -1,0 +1,130 @@
+package app.maket
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import app.maket.data.AppLifecycle
+import app.maket.data.AppSettings
+import app.maket.data.Repository
+import app.maket.editor.EditorScreen
+import app.maket.model.Document
+import app.maket.model.DocumentMeta
+import app.maket.model.createDocument
+import app.maket.model.newId
+import app.maket.platform.nowMillis
+import app.maket.ui.home.HomeScreen
+import app.maket.ui.settings.SettingsScreen
+import app.maket.ui.theme.MaketTheme
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Settings : Screen
+    data class Editor(val doc: Document) : Screen
+}
+
+@Composable
+fun App() {
+    var settings by remember { mutableStateOf(Repository.loadSettings()) }
+    val scope = rememberCoroutineScope()
+    val updateSettings: (AppSettings) -> Unit = { s ->
+        settings = s
+        scope.launch { Repository.saveSettings(s) }
+    }
+
+    MaketTheme(mode = settings.theme, dynamic = settings.dynamicColor) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+            var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+            var docs by remember { mutableStateOf<List<DocumentMeta>>(emptyList()) }
+            var loaded by remember { mutableStateOf(false) }
+
+            suspend fun refresh() {
+                docs = Repository.listDocuments()
+                loaded = true
+            }
+            LaunchedEffect(Unit) { refresh() }
+
+            AnimatedContent(
+                targetState = screen,
+                contentKey = { s -> if (s is Screen.Editor) "editor-" + s.doc.id else s.toString() },
+                transitionSpec = {
+                    (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.96f))
+                        .togetherWith(fadeOut(tween(90)))
+                },
+                label = "screens",
+            ) { s ->
+                when (s) {
+                    Screen.Home -> HomeScreen(
+                        docs = docs,
+                        loaded = loaded,
+                        onOpen = { id ->
+                            scope.launch {
+                                val d = Repository.load(id)
+                                if (d != null) screen = Screen.Editor(d)
+                            }
+                        },
+                        onCreate = { t ->
+                            val n = docs.size + 1
+                            val doc = createDocument(if (t.preset == null) "Без названия $n" else "${t.title} $n", t, nowMillis())
+                            scope.launch {
+                                Repository.save(doc)
+                                refresh()
+                            }
+                            screen = Screen.Editor(doc)
+                        },
+                        onRename = { id, name ->
+                            scope.launch {
+                                Repository.load(id)?.let { Repository.save(it.copy(name = name.trim(), updatedAt = nowMillis())) }
+                                refresh()
+                            }
+                        },
+                        onDuplicate = { id ->
+                            scope.launch {
+                                Repository.load(id)?.let {
+                                    Repository.save(it.copy(id = newId(), name = it.name + " (копия)", createdAt = nowMillis(), updatedAt = nowMillis()))
+                                }
+                                refresh()
+                            }
+                        },
+                        onDelete = { id ->
+                            scope.launch {
+                                Repository.delete(id)
+                                refresh()
+                            }
+                        },
+                        onSettings = { screen = Screen.Settings },
+                    )
+                    Screen.Settings -> SettingsScreen(settings, updateSettings) { screen = Screen.Home }
+                    is Screen.Editor -> EditorScreen(
+                        initial = s.doc,
+                        settings = settings,
+                        onSettingsChange = updateSettings,
+                        onSave = { d -> scope.launch { Repository.save(d) } },
+                        onExit = { d ->
+                            AppLifecycle.pending = null
+                            scope.launch {
+                                Repository.save(d)
+                                refresh()
+                            }
+                            screen = Screen.Home
+                        },
+                    )
+                }
+            }
+        }
+    }
+}

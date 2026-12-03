@@ -1,0 +1,53 @@
+package app.maket.platform
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.CoroutineDispatcher
+
+/** True on PC (Windows / macOS / Linux). */
+expect val isDesktopPlatform: Boolean
+
+/** Dynamic (wallpaper) color is only available on Android 12+. */
+expect val supportsDynamicColor: Boolean
+
+expect fun nowMillis(): Long
+
+expect val ioDispatcher: CoroutineDispatcher
+
+/** Directory where documents and settings are stored. */
+expect fun appDataDir(): String
+
+expect fun readTextFile(path: String): String?
+
+expect fun writeTextFile(path: String, text: String)
+
+expect fun deleteFile(path: String)
+
+/** File names (not paths) inside [dir]. */
+expect fun listFileNames(dir: String): List<String>
+
+expect fun decodeImage(bytes: ByteArray): ImageBitmap?
+
+expect fun encodePng(bitmap: ImageBitmap): ByteArray
+
+/** Lets the user choose an image. Returns encoded image bytes, already downscaled if needed. */
+expect suspend fun pickImageBytes(): ByteArray?
+
+/** Saves an exported file somewhere the user can find it. Returns a human readable location or null on failure. */
+expect fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
+
+/** Adds a gaussian blur to the paint (used for drop shadows). */
+expect fun applyBlur(paint: Paint, radius: Float)
+
+@Composable
+expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
+
+/** Wallpaper based scheme on Android 12+, null elsewhere. */
+@Composable
+expect fun dynamicColorScheme(dark: Boolean): ColorScheme?
+
+/** App UI font family (bundled Roboto on desktop, system Roboto on Android). */
+expect fun appFontFamily(): FontFamily

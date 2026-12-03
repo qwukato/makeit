@@ -1,0 +1,639 @@
+package app.maket.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
+import app.maket.model.Node
+import app.maket.model.NodeType
+import app.maket.model.ancestors
+import app.maket.model.corners
+import app.maket.model.hitSelf
+import app.maket.model.isEffectivelyLocked
+import app.maket.model.rotatePoint
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+private class TapTracker {
+    var lastTime = 0L
+    var lastPos = Offset.Zero
+}
+
+private sealed interface Phase1 {
+    data object Tap : Phase1
+    data object Drag : Phase1
+    data object Multi : Phase1
+    data object LongPress : Phase1
+}
+
+private enum class Intent { PAN, MOVE, RESIZE, ROTATE, MARQUEE, CREATE, PENCIL, NONE }
+
+@Composable
+fun canvasBackground(state: EditorState): Color {
+    val bg = state.page.background
+    if (bg != 0L) return bg.toColor()
+    return if (MaterialTheme.colorScheme.surface.luminanceApprox() < 0.5f) Color(0xFF1E1E1E) else Color(0xFFF0F0F0)
+}
+
+fun Color.luminanceApprox(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+
+@Composable
+fun EditorCanvas(
+    state: EditorState,
+    modifier: Modifier = Modifier,
+    onCanvasFocus: () -> Unit,
+    contextMenu: @Composable (Offset) -> Unit,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 256)
+    state.measurer = measurer
+    val density = LocalDensity.current
+    state.density = density.density
+    val colors = MaterialTheme.colorScheme
+    val bg = canvasBackground(state)
+    val tapTracker = remember { TapTracker() }
+    val labelStyle = MaterialTheme.typography.labelSmall
+
+    val cursor = when {
+        state.tool == Tool.HAND || state.spaceDown -> PointerIcon.Hand
+        state.tool == Tool.TEXT -> PointerIcon.Text
+        state.tool != Tool.SELECT -> PointerIcon.Crosshair
+        else -> PointerIcon.Default
+    }
+
+    Box(
+        modifier
+            .clipToBounds()
+            .onSizeChanged {
+                val first = state.canvasSize == Size.Zero
+                state.canvasSize = it.toSize()
+                if (first && !state.initialFitDone && it.width > 0) {
+                    state.initialFitDone = true
+                    state.zoomToFit()
+                }
+            }
+    ) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerHoverIcon(cursor)
+                .pointerInput(state) { hoverAndScroll(state) }
+                .pointerInput(state) { gestures(state, tapTracker, onCanvasFocus) }
+        ) {
+            drawRect(bg)
+            if (state.scale >= 8f) drawPixelGrid(state, if (bg.luminanceApprox() < 0.5f) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f))
+            val env = RenderEnv(measurer, state.document.images, state.imageCache, hiddenTextId = state.editingTextId)
+            val tree = state.tree
+            withTransform({
+                translate(state.offset.x, state.offset.y)
+                scale(state.scale, state.scale, Offset.Zero)
+            }) {
+                tree[null]?.forEach { drawNode(it, tree, env) }
+            }
+            drawOverlays(state, measurer, colors.primary, colors.onPrimary, colors.tertiary, colors.onSurfaceVariant, colors.surface, labelStyle)
+        }
+
+        // Inline text editor
+        val editing = state.editingTextId?.let { state.nodeMap[it] }
+        if (editing != null && editing.type == NodeType.TEXT) {
+            InlineTextEditor(state, editing)
+        }
+
+        state.contextMenuAt?.let { contextMenu(it) }
+    }
+}
+
+@Composable
+private fun InlineTextEditor(state: EditorState, node: Node) {
+    val density = LocalDensity.current
+    var value by remember(node.id) { mutableStateOf(TextFieldValue(node.text, TextRange(0, node.text.length))) }
+    val fr = remember(node.id) { FocusRequester() }
+    LaunchedEffect(node.id) {
+        try {
+            fr.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+    val k = state.scale / (density.density * density.fontScale)
+    val style = node.textStyle(k)
+    val topLeft = state.toScreen(Offset(node.x, node.y))
+    val slack = if (node.autoWidth) node.fontSize * state.scale * 0.6f else 0f
+    val widthPx = max(node.w, 1f) * state.scale + slack + 2f
+    BasicTextField(
+        value = value,
+        onValueChange = {
+            value = it
+            state.updateEditingText(it.text)
+        },
+        textStyle = style,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier
+            .offset { IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()) }
+            .graphicsLayer {
+                rotationZ = node.rotation
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                    (node.w * state.scale / 2f) / widthPx, 0.5f,
+                )
+            }
+            .width(with(density) { widthPx.toDp() })
+            .focusRequester(fr)
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                    state.finishTextEditing()
+                    true
+                } else false
+            },
+    )
+}
+
+// ---------------------------------------------------------------- pointer handling
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.hoverAndScroll(state: EditorState) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent()
+            val ch = e.changes.firstOrNull() ?: continue
+            when (e.type) {
+                PointerEventType.Scroll -> {
+                    val d = ch.scrollDelta
+                    val ctrl = e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed
+                    if (ctrl) {
+                        val factor = 1.12f.pow(-d.y)
+                        state.zoomAt(state.scale * factor, ch.position)
+                    } else if (e.keyboardModifiers.isShiftPressed) {
+                        state.panBy(Offset(-d.y * 48f, -d.x * 48f))
+                    } else {
+                        state.panBy(Offset(-d.x * 48f, -d.y * 48f))
+                    }
+                    ch.consume()
+                }
+                PointerEventType.Move -> {
+                    if (ch.type == PointerType.Mouse && !e.buttons.isPrimaryPressed) {
+                        val w = state.toWorld(ch.position)
+                        if (state.tool == Tool.PEN) state.penHover = w
+                        state.hoverId = if (state.tool == Tool.SELECT) state.hitTest(w, false)?.let { state.selectable(it, e.keyboardModifiers.isCtrlPressed) }?.id else null
+                    }
+                }
+                PointerEventType.Exit -> state.hoverId = null
+                else -> {}
+            }
+        }
+    }
+}
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures(
+    state: EditorState,
+    taps: TapTracker,
+    onCanvasFocus: () -> Unit,
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val ev0 = currentEvent
+        onCanvasFocus()
+        state.contextMenuAt = null
+        val touch = down.type == PointerType.Touch
+        val mods = ev0.keyboardModifiers
+        val shift = mods.isShiftPressed || state.multiSelect
+        val ctrl = mods.isCtrlPressed || mods.isMetaPressed
+        val alt = mods.isAltPressed
+        val startPos = down.position
+        val startWorld = state.toWorld(startPos)
+
+        if (state.editingTextId != null) {
+            val editing = state.nodeMap[state.editingTextId!!]
+            if (editing != null && editing.hitSelf(startWorld, 4f / state.scale)) return@awaitEachGesture
+            state.finishTextEditing()
+        }
+
+        if (ev0.buttons.isSecondaryPressed) {
+            val hit = state.hitTest(startWorld, false)?.let { state.selectable(it, ctrl) }
+            if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
+            state.contextMenuAt = startPos
+            down.consume()
+            return@awaitEachGesture
+        }
+
+        // Decide what a drag would do
+        var intent = Intent.NONE
+        var handle: Handle? = null
+        var target: Node? = null
+        var selectedOnDown = false
+        val tool = state.tool
+        if (ev0.buttons.isTertiaryPressed || tool == Tool.HAND || state.spaceDown) {
+            intent = Intent.PAN
+        } else when (tool) {
+            Tool.SELECT -> {
+                handle = state.handleAt(startPos, touch)
+                if (handle != null) {
+                    intent = if (handle.rotate) Intent.ROTATE else Intent.RESIZE
+                } else {
+                    target = state.hitTest(startWorld, touch)?.let { state.selectable(it, ctrl) }
+                    val inSelBox = state.selection.isNotEmpty() && state.selectionBounds?.contains(startWorld) == true
+                    if (target != null) {
+                        if (target.id !in state.selection) {
+                            if (shift) state.selection = state.selection + target.id else state.selection = setOf(target.id)
+                            selectedOnDown = true
+                        }
+                        intent = Intent.MOVE
+                    } else if (inSelBox && !shift) {
+                        intent = Intent.MOVE
+                    } else {
+                        intent = if (touch && !state.multiSelect) Intent.PAN else Intent.MARQUEE
+                    }
+                }
+            }
+            Tool.PENCIL -> intent = Intent.PENCIL
+            Tool.PEN -> intent = Intent.PAN
+            Tool.TEXT -> intent = Intent.PAN
+            else -> intent = Intent.CREATE
+        }
+
+        // ---- phase 1: tap, drag, long press or multi-touch?
+        val slop = if (touch) viewConfiguration.touchSlop else 3f
+        val longPressMs = if (touch) viewConfiguration.longPressTimeoutMillis else 60_000L
+        var lastPos = startPos
+        val phase: Phase1 = withTimeoutOrNull(longPressMs) {
+            var result: Phase1? = null
+            while (result == null) {
+                val ev = awaitPointerEvent()
+                if (ev.changes.count { it.pressed } >= 2) {
+                    result = Phase1.Multi
+                } else {
+                    val ch = ev.changes.firstOrNull { it.id == down.id }
+                    if (ch == null || !ch.pressed) {
+                        result = Phase1.Tap
+                    } else if ((ch.position - startPos).getDistance() > slop) {
+                        lastPos = ch.position
+                        result = Phase1.Drag
+                    }
+                }
+            }
+            result
+        } ?: Phase1.LongPress
+
+        when (phase) {
+            Phase1.Multi -> {
+                transformLoop(state)
+                return@awaitEachGesture
+            }
+            Phase1.LongPress -> {
+                // Long press = context menu (touch)
+                val hit = state.hitTest(startWorld, true)?.let { state.selectable(it, false) }
+                if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
+                state.contextMenuAt = startPos
+                // swallow the rest of the gesture
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    ev.changes.forEach { it.consume() }
+                    if (ev.changes.none { it.pressed }) break
+                }
+                return@awaitEachGesture
+            }
+            Phase1.Tap -> {
+                val now = down.uptimeMillis
+                val isDouble = now - taps.lastTime < 350 && (startPos - taps.lastPos).getDistance() < 32f * state.density
+                taps.lastTime = if (isDouble) 0L else now
+                taps.lastPos = startPos
+                handleTap(state, tool, startWorld, target, selectedOnDown, shift, ctrl, isDouble, touch)
+                return@awaitEachGesture
+            }
+            Phase1.Drag -> {}
+        }
+
+        // ---- phase 2: dragging
+        when (intent) {
+            Intent.MOVE -> state.beginMove(startWorld)
+            Intent.RESIZE -> state.beginResize(handle!!, startWorld)
+            Intent.ROTATE -> state.beginRotate(startWorld)
+            Intent.MARQUEE -> state.beginMarquee(startWorld, shift)
+            Intent.CREATE -> state.beginCreate(startWorld, tool)
+            Intent.PENCIL -> state.beginPencil(startWorld)
+            else -> {}
+        }
+        if (intent == Intent.PAN) state.panBy(lastPos - startPos)
+        var prev = lastPos
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.changes.count { it.pressed } >= 2 && touch) {
+                state.cancelGesture()
+                transformLoop(state)
+                return@awaitEachGesture
+            }
+            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+            val m = ev.keyboardModifiers
+            val sh = m.isShiftPressed
+            val al = m.isAltPressed
+            val w = state.toWorld(ch.position)
+            if (!ch.pressed) {
+                when (intent) {
+                    Intent.MOVE -> state.endMove(w)
+                    Intent.RESIZE -> state.endResize()
+                    Intent.ROTATE -> state.endRotate()
+                    Intent.MARQUEE -> state.endMarquee()
+                    Intent.CREATE -> state.endCreate()
+                    Intent.PENCIL -> state.endPencil()
+                    else -> {}
+                }
+                ch.consume()
+                break
+            }
+            when (intent) {
+                Intent.PAN -> state.panBy(ch.position - prev)
+                Intent.MOVE -> state.updateMove(w, sh)
+                Intent.RESIZE -> state.updateResize(w, sh, al)
+                Intent.ROTATE -> state.updateRotate(w, sh)
+                Intent.MARQUEE -> state.updateMarquee(w)
+                Intent.CREATE -> state.updateCreate(w, sh, al)
+                Intent.PENCIL -> state.updatePencil(w)
+                else -> {}
+            }
+            prev = ch.position
+            ch.consume()
+        }
+    }
+}
+
+
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.transformLoop(state: EditorState) {
+    while (true) {
+        val ev = awaitPointerEvent()
+        if (ev.changes.none { it.pressed }) break
+        val zoom = ev.calculateZoom()
+        val pan = ev.calculatePan()
+        val c = ev.calculateCentroid(useCurrent = true)
+        state.panBy(pan)
+        if (c != Offset.Unspecified && zoom != 1f && zoom.isFinite() && zoom > 0f) state.zoomAt(state.scale * zoom, c)
+        ev.changes.forEach { it.consume() }
+    }
+}
+
+private fun handleTap(
+    state: EditorState,
+    tool: Tool,
+    world: Offset,
+    target: Node?,
+    selectedOnDown: Boolean,
+    shift: Boolean,
+    ctrl: Boolean,
+    isDouble: Boolean,
+    touch: Boolean,
+) {
+    when (tool) {
+        Tool.SELECT -> {
+            if (target == null) {
+                if (!shift) state.clearSelection()
+                return
+            }
+            if (isDouble) {
+                if (target.type == NodeType.TEXT) {
+                    state.startTextEditing(target.id)
+                    return
+                }
+                if (target.isContainer) {
+                    val raw = state.hitTest(world, touch)
+                    if (raw != null) {
+                        val chain = listOf(raw) + state.nodeMap.ancestors(raw)
+                        val child = chain.firstOrNull { it.parentId == target.id }
+                        if (child != null) {
+                            state.selection = setOf(child.id)
+                            if (child.type == NodeType.TEXT) state.startTextEditing(child.id)
+                            return
+                        }
+                    }
+                }
+            }
+            if (!selectedOnDown) {
+                if (shift) state.selection = state.selection - target.id else state.selection = setOf(target.id)
+            }
+        }
+        Tool.HAND -> {}
+        Tool.TEXT -> {
+            val hit = state.hitTest(world, touch)
+            if (hit != null && hit.type == NodeType.TEXT) {
+                state.tool = Tool.SELECT
+                state.startTextEditing(hit.id)
+            } else state.createText(world)
+        }
+        Tool.PEN -> state.penTap(world)
+        Tool.PENCIL -> {}
+        else -> state.createAt(world, tool)
+    }
+}
+
+// ---------------------------------------------------------------- overlays
+
+private fun DrawScope.drawPixelGrid(state: EditorState, color: Color) {
+    val s = state.scale
+    val left = floor(-state.offset.x / s)
+    val top = floor(-state.offset.y / s)
+    val right = ceil((size.width - state.offset.x) / s)
+    val bottom = ceil((size.height - state.offset.y) / s)
+    var x = left
+    while (x <= right) {
+        val sx = x * s + state.offset.x
+        drawLine(color, Offset(sx, 0f), Offset(sx, size.height), 1f)
+        x += 1f
+    }
+    var y = top
+    while (y <= bottom) {
+        val sy = y * s + state.offset.y
+        drawLine(color, Offset(0f, sy), Offset(size.width, sy), 1f)
+        y += 1f
+    }
+}
+
+private fun DrawScope.polygon(points: List<Offset>, color: Color, width: Float, closed: Boolean = true) {
+    if (points.size < 2) return
+    val p = Path()
+    p.moveTo(points[0].x, points[0].y)
+    for (i in 1 until points.size) p.lineTo(points[i].x, points[i].y)
+    if (closed) p.close()
+    drawPath(p, color, style = Stroke(width))
+}
+
+private fun DrawScope.drawOverlays(
+    state: EditorState,
+    measurer: TextMeasurer,
+    primary: Color,
+    onPrimary: Color,
+    guideColor: Color,
+    labelColor: Color,
+    surface: Color,
+    labelStyle: TextStyle,
+) {
+    val d = state.density
+    val map = state.nodeMap
+
+    // Frame names
+    if (state.settings.showFrameNames) {
+        state.tree[null]?.forEach { f ->
+            if (f.type != NodeType.FRAME || !f.visible || f.rotation != 0f) return@forEach
+            val p = state.toScreen(Offset(f.x, f.y))
+            val maxW = max(1, (f.w * state.scale).roundToInt())
+            val selected = f.id in state.selection
+            val layout = measurer.measure(
+                f.name,
+                labelStyle.copy(color = if (selected) primary else labelColor),
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+                constraints = Constraints(maxWidth = max(maxW, (48 * d).roundToInt())),
+            )
+            drawText(layout, topLeft = Offset(p.x, p.y - layout.size.height - 4f * d))
+        }
+    }
+
+    // Hover outline
+    val hover = state.hoverId?.let { map[it] }
+    if (hover != null && hover.id !in state.selection && state.editingTextId == null) {
+        polygon(hover.corners().map { state.toScreen(it) }, primary, 1.5f * d)
+    }
+
+    // Selection
+    val sel = state.selectedNodes
+    if (sel.isNotEmpty()) {
+        val single = sel.singleOrNull()
+        if (single == null) {
+            sel.forEach { polygon(it.corners().map { c -> state.toScreen(c) }, primary, 1f * d) }
+            state.selectionBounds?.let { b ->
+                polygon(listOf(b.topLeft, b.topRight, b.bottomRight, b.bottomLeft).map { state.toScreen(it) }, primary, 1.5f * d)
+            }
+        } else if (single.type == NodeType.LINE && single.points.size >= 2) {
+            val pts = single.points.map { state.toScreen(rotatePoint(Offset(single.x + it.x, single.y + it.y), Offset(single.x + single.w / 2f, single.y + single.h / 2f), single.rotation)) }
+            polygon(pts, primary, 1.5f * d, closed = false)
+        } else {
+            polygon(single.corners().map { state.toScreen(it) }, primary, 1.5f * d)
+        }
+        if (state.editingTextId == null) {
+            val locked = sel.any { map.isEffectivelyLocked(it) }
+            if (!locked) {
+                val hs = state.handlePositions()
+                hs.forEach { (h, p) ->
+                    if (h.rotate) {
+                        val anchor = hs.firstOrNull { !it.first.rotate && it.first.hx == 0 && it.first.hy == -1 }?.second
+                        if (anchor != null) drawLine(primary, anchor, p, 1f * d)
+                        drawCircle(surface, 7f * d, p)
+                        drawCircle(primary, 7f * d, p, style = Stroke(1.5f * d))
+                        drawCircle(primary, 2.5f * d, p)
+                    } else {
+                        drawCircle(surface, 5f * d, p)
+                        drawCircle(primary, 5f * d, p, style = Stroke(1.5f * d))
+                    }
+                }
+            }
+            // Size label
+            val b = state.selectionBounds
+            if (b != null) {
+                val text = state.activeOverlay ?: "${fmt(if (single != null) single.w else b.width)} × ${fmt(if (single != null) single.h else b.height)}"
+                val layout = measurer.measure(text, labelStyle.copy(color = onPrimary))
+                val bottomCenter = state.toScreen(Offset(b.center.x, b.bottom))
+                val padH = 6f * d
+                val padV = 2f * d
+                val w = layout.size.width + padH * 2
+                val h = layout.size.height + padV * 2
+                val tl = Offset(bottomCenter.x - w / 2f, bottomCenter.y + 10f * d)
+                drawRoundRect(primary, tl, Size(w, h), CornerRadius(h / 2f, h / 2f))
+                drawText(layout, topLeft = Offset(tl.x + padH, tl.y + padV))
+            }
+        }
+    }
+
+    // Smart guides
+    state.guides.forEach { g ->
+        drawLine(guideColor, state.toScreen(g.a), state.toScreen(g.b), 1f * d)
+    }
+
+    // Marquee
+    state.marquee?.let { r ->
+        val a = state.toScreen(r.topLeft)
+        val b = state.toScreen(r.bottomRight)
+        drawRect(primary.copy(alpha = 0.08f), a, Size(b.x - a.x, b.y - a.y))
+        drawRect(primary, a, Size(b.x - a.x, b.y - a.y), style = Stroke(1f * d))
+    }
+
+    // Pen preview
+    if (state.penPoints.isNotEmpty()) {
+        val pts = state.penPoints.map { state.toScreen(it) }
+        polygon(pts + listOfNotNull(state.penHover?.let { state.toScreen(it) }), primary, 1.5f * d, closed = false)
+        pts.forEachIndexed { i, p ->
+            drawCircle(surface, (if (i == 0) 6f else 4f) * d, p)
+            drawCircle(primary, (if (i == 0) 6f else 4f) * d, p, style = Stroke(1.5f * d))
+        }
+    }
+
+    // Pencil preview
+    if (state.pencilPoints.size > 1) {
+        val p = Path()
+        val pts = state.pencilPoints.map { state.toScreen(it) }
+        p.moveTo(pts[0].x, pts[0].y)
+        pts.drop(1).forEach { p.lineTo(it.x, it.y) }
+        drawPath(p, Color(0xFF1D1B20), style = Stroke(3f * state.scale, cap = StrokeCap.Round))
+    }
+
+    // Dashed outline for the text being edited
+    state.editingTextId?.let { map[it] }?.let { n ->
+        polygon(n.corners().map { state.toScreen(it) }, primary, 1f * d)
+    }
+}
+

@@ -1,0 +1,363 @@
+package app.maket.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.maket.editor.fmt
+
+/** Icon button with a plain M3 tooltip (shown on hover or long press). */
+@Composable
+fun TipIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color? = null,
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+            Icon(icon, contentDescription = label, tint = tint ?: androidx.compose.material3.LocalContentColor.current)
+        }
+    }
+}
+
+/** Toggle icon button that shows its selected state with a secondary-container fill (M3 toggle). */
+@Composable
+fun TipToggleButton(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconToggleButton(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier.size(size),
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+        ) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().height(40.dp).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        actions()
+    }
+}
+
+/**
+ * Compact numeric field used in the design panel.
+ * Drag horizontally on the label to scrub the value (like Figma).
+ */
+@Composable
+fun NumberField(
+    label: String,
+    value: Float,
+    onValue: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    min: Float = -100000f,
+    max: Float = 100000f,
+    step: Float = 1f,
+    suffix: String = "",
+    enabled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf(TextFieldValue(fmt(value))) }
+    LaunchedEffect(value, focused) {
+        if (!focused) text = TextFieldValue(fmt(value))
+    }
+    val current by rememberUpdatedState(value)
+    val onValueLatest by rememberUpdatedState(onValue)
+    fun commit() {
+        val parsed = evalNumber(text.text)
+        if (parsed != null) {
+            val v = parsed.coerceIn(min, max)
+            if (v != current) onValueLatest(v)
+            text = TextFieldValue(fmt(v))
+        } else text = TextFieldValue(fmt(current))
+    }
+    Row(
+        modifier
+            .height(40.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(colors.surfaceContainerHighest)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) colors.primary else Color.Transparent,
+                shape = MaterialTheme.shapes.small,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        var scrubStart by remember { mutableFloatStateOf(0f) }
+        var scrubAcc by remember { mutableFloatStateOf(0f) }
+        Box(
+            Modifier
+                .width(30.dp)
+                .fillMaxHeight()
+                .pointerHoverIcon(PointerIcon.Hand)
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { scrubStart = current; scrubAcc = 0f },
+                        onHorizontalDrag = { change, dx ->
+                            change.consume()
+                            scrubAcc += dx / density
+                            val v = (scrubStart + (scrubAcc / 2f).toInt() * step).coerceIn(min, max)
+                            if (v != current) onValueLatest(v)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+        }
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)),
+            cursorBrush = SolidColor(colors.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { commit(); focusManager.clearFocus() }),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+                .onFocusChanged {
+                    if (focused && !it.isFocused) commit()
+                    if (!focused && it.isFocused) text = text.copy(selection = TextRange(0, text.text.length))
+                    focused = it.isFocused
+                }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.Enter, Key.NumPadEnter -> { commit(); focusManager.clearFocus(); true }
+                        Key.DirectionUp -> { onValueLatest((current + step).coerceIn(min, max)); true }
+                        Key.DirectionDown -> { onValueLatest((current - step).coerceIn(min, max)); true }
+                        Key.Escape -> { text = TextFieldValue(fmt(current)); focusManager.clearFocus(); true }
+                        else -> false
+                    }
+                },
+        )
+        if (suffix.isNotEmpty()) {
+            Text(suffix, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
+        }
+    }
+}
+
+/** Parses numbers and simple arithmetic like "100+20", "50*2", "1,5". */
+fun evalNumber(raw: String): Float? {
+    val s = raw.replace(',', '.').replace(" ", "").replace("%", "").replace("°", "")
+    if (s.isEmpty()) return null
+    s.toFloatOrNull()?.let { return it }
+    val ops = listOf('+', '-', '*', '/')
+    val idx = s.indexOfLast { it in ops }
+    if (idx <= 0) return null
+    val a = evalNumber(s.substring(0, idx)) ?: return null
+    val b = s.substring(idx + 1).toFloatOrNull() ?: return null
+    return when (s[idx]) {
+        '+' -> a + b
+        '-' -> a - b
+        '*' -> a * b
+        '/' -> if (b == 0f) null else a / b
+        else -> null
+    }
+}
+
+/** Color swatch with a checkerboard behind transparent colors. */
+@Composable
+fun ColorSwatch(color: Color, modifier: Modifier = Modifier, size: Dp = 24.dp, onClick: (() -> Unit)? = null) {
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    Canvas(
+        modifier
+            .size(size)
+            .clip(MaterialTheme.shapes.extraSmall)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        if (color.alpha < 1f) {
+            val cell = this.size.width / 4f
+            for (i in 0 until 4) for (j in 0 until 4) {
+                drawRect(
+                    if ((i + j) % 2 == 0) Color(0xFFFFFFFF) else Color(0xFFDDDDDD),
+                    Offset(i * cell, j * cell), Size(cell, cell),
+                )
+            }
+        }
+        drawRect(color)
+        drawRect(outline, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+    }
+}
+
+@Composable
+fun RenameDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            fr.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                singleLine = true,
+                label = { Text("Название") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (value.text.isNotBlank()) onConfirm(value.text) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(fr),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+fun LabeledRow(label: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        content()
+    }
+}
+
+@Composable
+fun HintText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+fun Dot(color: Color, modifier: Modifier = Modifier) {
+    Box(modifier.size(8.dp).clip(CircleShape).background(color))
+}
+
+@Composable
+fun SpacedColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
