@@ -13,6 +13,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
@@ -757,8 +759,8 @@ private fun GradientEditor(state: EditorState, f: Fill, key: String, update: (St
             Modifier
                 .fillMaxSize()
                 .pointerInput(stops.size) {
-                    androidx.compose.foundation.gestures.awaitEachGesture {
-                        val down = androidx.compose.foundation.gestures.awaitFirstDown()
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
                         val w = size.width - 28.dp.toPx()
                         fun posOf(x: Float) = ((x - 14.dp.toPx()) / w).coerceIn(0f, 1f)
                         val near = current.indices.minByOrNull { kotlin.math.abs(current[it].pos - posOf(down.position.x)) } ?: 0
