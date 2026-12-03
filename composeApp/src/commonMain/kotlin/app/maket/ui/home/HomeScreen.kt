@@ -78,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -270,7 +271,18 @@ private fun TemplateCarousel(onPick: (DocTemplate) -> Unit) {
             Box(Modifier.fillMaxSize().padding(bottom = 56.dp), contentAlignment = Alignment.Center) {
                 TemplatePreview(t.kind)
             }
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 12.dp, bottom = 14.dp)) {
+            // M3 carousel pattern: the label follows the visible mask edge and fades out as the item shrinks
+            val info = carouselItemInfo
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .graphicsLayer {
+                        translationX = info.maskRect.left
+                        val range = (info.maxSize - info.minSize).coerceAtLeast(1f)
+                        alpha = ((info.size - info.minSize) / range * 1.6f - 0.6f).coerceIn(0f, 1f)
+                    }
+                    .padding(start = 16.dp, end = 12.dp, bottom = 14.dp),
+            ) {
                 Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
                 Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
