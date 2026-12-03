@@ -122,7 +122,7 @@ fun EditorCanvas(
     val labelStyle = MaterialTheme.typography.labelSmall
 
     val cursor = when {
-        state.tool == Tool.HAND || state.spaceDown -> PointerIcon.Hand
+        state.tool == Tool.HAND || state.spaceDown || state.panning -> PointerIcon.Hand
         state.tool == Tool.TEXT -> PointerIcon.Text
         state.tool != Tool.SELECT -> PointerIcon.Crosshair
         else -> PointerIcon.Default
@@ -238,6 +238,22 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.hoverAnd
         while (true) {
             val e = awaitPointerEvent()
             val ch = e.changes.firstOrNull() ?: continue
+            if (ch.type == PointerType.Mouse && e.buttons.isTertiaryPressed && e.type == PointerEventType.Press) {
+                state.panning = true
+                state.viewTarget = null
+                var last = ch.position
+                ch.consume()
+                while (true) {
+                    val m = awaitPointerEvent()
+                    val c = m.changes.firstOrNull() ?: continue
+                    if (!m.buttons.isTertiaryPressed) break
+                    state.panBy(c.position - last)
+                    last = c.position
+                    c.consume()
+                }
+                state.panning = false
+                continue
+            }
             when (e.type) {
                 PointerEventType.Scroll -> {
                     val d = ch.scrollDelta
@@ -289,6 +305,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
             val editing = state.nodeMap[state.editingTextId!!]
             if (editing != null && editing.hitSelf(startWorld, 4f / state.scale)) return@awaitEachGesture
             state.finishTextEditing()
+        }
+
+        if (ev0.buttons.isTertiaryPressed && down.type == PointerType.Mouse) {
+            // Middle button panning is handled by the hover loop (Figma style)
+            while (true) {
+                val ev = awaitPointerEvent()
+                if (ev.changes.none { it.pressed }) break
+            }
+            return@awaitEachGesture
         }
 
         if (ev0.buttons.isSecondaryPressed) {
@@ -389,6 +414,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         }
 
         // ---- phase 2: dragging
+        state.interacting = true
+        try {
         when (intent) {
             Intent.MOVE -> state.beginMove(startWorld)
             Intent.RESIZE -> state.beginResize(handle!!, startWorld)
@@ -437,6 +464,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
             }
             prev = ch.position
             ch.consume()
+        }
+        } finally {
+            state.interacting = false
         }
     }
 }

@@ -185,7 +185,7 @@ fun HomeScreen(
             }
             itemsIndexed(filtered, key = { _, m -> m.id }) { index, meta ->
                 LaunchedEffect(meta.id, meta.updatedAt) { thumbs[meta.id] = Repository.load(meta.id) }
-                Appear(index) {
+                Box(Modifier.animateItem()) {
                     DocCard(
                         meta = meta,
                         doc = thumbs[meta.id],
@@ -222,23 +222,6 @@ fun HomeScreen(
             onDismiss = { deleting = null },
         )
     }
-}
-
-/** Items rise and fade in with a short stagger. */
-@Composable
-private fun Appear(index: Int, content: @Composable () -> Unit) {
-    val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay((index.coerceAtMost(8) * 40).toLong())
-        a.animateTo(1f, Motion.spatial())
-    }
-    Box(Modifier.graphicsLayer {
-        alpha = a.value.coerceIn(0f, 1f)
-        translationY = (1f - a.value) * 32.dp.toPx()
-        val s = 0.94f + 0.06f * a.value
-        scaleX = s
-        scaleY = s
-    }) { content() }
 }
 
 @Composable

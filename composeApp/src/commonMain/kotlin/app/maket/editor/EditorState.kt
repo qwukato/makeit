@@ -139,6 +139,10 @@ class EditorState(initial: Document) {
     var presenting by mutableStateOf(false)
     var spaceDown by mutableStateOf(false)
     var multiSelect by mutableStateOf(false)
+    /** True while a finger / mouse is dragging on the canvas — floating panels step aside. */
+    var interacting by mutableStateOf(false)
+    /** True while the canvas is being panned with the middle mouse button. */
+    var panning by mutableStateOf(false)
     var contextMenuAt by mutableStateOf<Offset?>(null)
     var activeOverlay by mutableStateOf<String?>(null) // live label (size / angle) shown while dragging
     var settings by mutableStateOf(AppSettings())

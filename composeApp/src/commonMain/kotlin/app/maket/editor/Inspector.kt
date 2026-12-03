@@ -210,7 +210,7 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
     val n = sel.firstOrNull() ?: return
     val sections = sectionsFor(sel)
     var current by remember { mutableStateOf<Section?>(null) }
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(false) }
     var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
     LaunchedEffect(n.type, sel.size) {
         if (current == null || current !in sections) current = sections.first()

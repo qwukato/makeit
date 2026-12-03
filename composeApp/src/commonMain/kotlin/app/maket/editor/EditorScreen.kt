@@ -124,6 +124,7 @@ fun EditorScreen(
     var renamingDoc by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(true) }
+    var inserting by remember { mutableStateOf(false) }
 
     LaunchedEffect(state) {
         snapshotFlow { state.document }.drop(1).collect { AppLifecycle.pending = it }
@@ -200,14 +201,6 @@ fun EditorScreen(
             }
         }
         val showDock = !expanded && state.selection.isNotEmpty() && state.editingTextId == null && state.penPoints.isEmpty()
-        if (!expanded) {
-            LaunchedEffect(state.selection, showDock) {
-                if (showDock) {
-                    kotlinx.coroutines.delay(320)
-                    state.ensureSelectionVisible()
-                }
-            }
-        }
 
         val content: @Composable () -> Unit = {
             Column(Modifier.fillMaxSize().imePadding()) {
@@ -232,12 +225,19 @@ fun EditorScreen(
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
 
-                        // Hints at the top
+                        // Navigation strip + hints at the top
                         Column(
                             Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp).widthIn(max = 520.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            AnimatedVisibility(
+                                !state.interacting && state.editingTextId == null,
+                                enter = fadeIn(Motion.effects()),
+                                exit = fadeOut(Motion.effects()),
+                            ) {
+                                NavigatorStrip(state)
+                            }
                             AnimatedVisibility(
                                 settings.showHints,
                                 enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { -it / 2 },
@@ -288,10 +288,20 @@ fun EditorScreen(
                                 enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { it },
                                 exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { it },
                             ) {
-                                FloatingToolbar(state, expanded, onInsertImage = ::insertImage)
+                                FloatingToolbar(state, expanded, onInsertImage = ::insertImage, onInsert = { inserting = true })
                             }
                         }
-                        if (expanded) ZoomChip(state, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                        // Property dock floats over the canvas, so the canvas never resizes or jumps.
+                        // It steps aside while you drag and comes back when you let go.
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showDock && !state.interacting,
+                            enter = slideInVertically(Motion.intOffsetSpatial) { it } + fadeIn(Motion.effects()),
+                            exit = slideOutVertically(Motion.intOffsetSmooth) { it } + fadeOut(Motion.effects()),
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        ) {
+                            PropertyDock(state)
+                        }
+
                     }
                     if (expanded) {
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -299,13 +309,6 @@ fun EditorScreen(
                             DesignPanel(state, compact = false, modifier = Modifier.fillMaxSize())
                         }
                     }
-                }
-                AnimatedVisibility(
-                    visible = showDock,
-                    enter = slideInVertically(Motion.intOffsetSpatial) { it } + fadeIn(Motion.effects()),
-                    exit = slideOutVertically(Motion.intOffsetSmooth) { it } + fadeOut(Motion.effects()),
-                ) {
-                    PropertyDock(state)
                 }
             }
         }
@@ -333,6 +336,7 @@ fun EditorScreen(
         RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
+    if (inserting) InsertSheet(state, onInsertImage = ::insertImage) { inserting = false }
 }
 
 @Composable
@@ -513,7 +517,7 @@ private fun EmptyCanvas(state: EditorState) {
 }
 
 @Composable
-private fun ZoomChip(state: EditorState, modifier: Modifier) {
+internal fun ZoomChip(state: EditorState, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Surface(onClick = { open = true }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
