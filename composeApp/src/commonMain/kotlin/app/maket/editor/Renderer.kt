@@ -168,12 +168,24 @@ fun DrawScope.drawShadow(node: Node, alpha: Float) {
     val s = node.shadow ?: return
     if (!s.visible) return
     val path = node.outline(s.x, s.y)
+    val color = s.color.toColor()
+    var blurred = false
     drawIntoCanvas { canvas ->
         val paint = Paint()
-        paint.color = s.color.toColor()
+        paint.color = color
         paint.alpha = paint.alpha * alpha
-        applyBlur(paint, s.blur)
-        canvas.drawPath(path, paint)
+        blurred = applyBlur(paint, s.blur)
+        if (blurred) canvas.drawPath(path, paint)
+    }
+    if (!blurred) {
+        // Soft shadow approximation: stacked strokes give a linear fall-off over the blur distance.
+        val steps = 8
+        val base = color.alpha * alpha
+        drawPath(path, color.copy(alpha = base * 0.5f))
+        for (i in 1..steps) {
+            val w = s.blur * i / steps
+            drawPath(path, color.copy(alpha = base / steps), style = Stroke(width = w, join = StrokeJoin.Round))
+        }
     }
 }
 

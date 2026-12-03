@@ -39,8 +39,8 @@ expect suspend fun pickImageBytes(): ByteArray?
 /** Saves an exported file somewhere the user can find it. Returns a human readable location or null on failure. */
 expect fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
 
-/** Adds a gaussian blur to the paint (used for drop shadows). */
-expect fun applyBlur(paint: Paint, radius: Float)
+/** Adds a gaussian blur to the paint (used for drop shadows). Returns false if the platform canvas can't blur. */
+expect fun applyBlur(paint: Paint, radius: Float): Boolean
 
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)

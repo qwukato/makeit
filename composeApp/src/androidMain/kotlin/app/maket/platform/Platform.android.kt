@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.BlurMaskFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -138,11 +137,8 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
     }
 }
 
-actual fun applyBlur(paint: Paint, radius: Float) {
-    if (radius > 0.5f) {
-        paint.asFrameworkPaint().maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
-    }
-}
+// BlurMaskFilter is ignored by the hardware accelerated canvas, so shadows are approximated in common code.
+actual fun applyBlur(paint: Paint, radius: Float): Boolean = radius <= 0.5f
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {

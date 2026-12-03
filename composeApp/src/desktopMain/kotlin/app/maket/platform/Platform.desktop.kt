@@ -109,10 +109,11 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
     null
 }
 
-actual fun applyBlur(paint: Paint, radius: Float) {
+actual fun applyBlur(paint: Paint, radius: Float): Boolean {
     if (radius > 0.5f) {
         paint.asFrameworkPaint().maskFilter = MaskFilter.makeBlur(FilterBlurMode.NORMAL, radius / 2f)
     }
+    return true
 }
 
 @Composable
