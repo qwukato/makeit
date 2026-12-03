@@ -53,6 +53,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -157,12 +160,19 @@ fun NumberField(
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(TextFieldValue(fmt(value))) }
+    var dirty by remember { mutableStateOf(false) }
     LaunchedEffect(value, focused) {
         if (!focused) text = TextFieldValue(fmt(value))
     }
     val current by rememberUpdatedState(value)
     val onValueLatest by rememberUpdatedState(onValue)
     fun commit() {
+        // Only apply what the user actually typed — never re-apply a stale value on focus loss
+        if (!dirty) {
+            text = TextFieldValue(fmt(current))
+            return
+        }
+        dirty = false
         val parsed = evalNumber(text.text)
         if (parsed != null) {
             val v = parsed.coerceIn(min, max)
@@ -207,7 +217,10 @@ fun NumberField(
         }
         BasicTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = {
+                if (it.text != text.text) dirty = true
+                text = it
+            },
             enabled = enabled,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)),
@@ -361,4 +374,68 @@ fun Dot(color: Color, modifier: Modifier = Modifier) {
 @Composable
 fun SpacedColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
+
+/**
+ * M3 Expressive connected button group: joined segments with tight inner corners and fully
+ * rounded outer ends. The pressed segment rounds its inner corners (shape morph).
+ */
+@Composable
+fun ConnectedActions(
+    items: List<Triple<ImageVector, String, () -> Unit>>,
+    modifier: Modifier = Modifier,
+    rotations: Map<Int, Float> = emptyMap(),
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEachIndexed { i, (icon, label, action) ->
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val inner by androidx.compose.animation.core.animateDpAsState(
+                if (pressed) 20.dp else 6.dp,
+                androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 800f),
+                label = "inner",
+            )
+            val outer = 20.dp
+            val first = i == 0
+            val last = i == items.lastIndex
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                topStart = if (first) outer else inner,
+                bottomStart = if (first) outer else inner,
+                topEnd = if (last) outer else inner,
+                bottomEnd = if (last) outer else inner,
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .height(68.dp)
+                    .clip(shape)
+                    .background(colors.surfaceContainerHighest)
+                    .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) {
+                        app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+                        action()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    icon, null,
+                    Modifier.size(22.dp).then(rotations[i]?.let { r -> Modifier.graphicsLayer { rotationZ = r } } ?: Modifier),
+                    tint = colors.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
+    )
 }

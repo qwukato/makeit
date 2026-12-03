@@ -31,11 +31,15 @@ actual val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 private val dataDir: File by lazy {
     val os = System.getProperty("os.name").orEmpty().lowercase()
     val home = System.getProperty("user.home")
-    val base = when {
-        os.contains("win") -> File(System.getenv("APPDATA") ?: home, "Maket")
-        os.contains("mac") -> File(home, "Library/Application Support/Maket")
-        else -> File(home, ".local/share/maket")
+    fun dirFor(name: String) = when {
+        os.contains("win") -> File(System.getenv("APPDATA") ?: home, name)
+        os.contains("mac") -> File(home, "Library/Application Support/$name")
+        else -> File(home, ".local/share/${name.lowercase()}")
     }
+    val base = dirFor("Makeit")
+    // Carry over designs saved under the old name
+    val old = dirFor("Maket")
+    if (!base.exists() && old.exists()) old.renameTo(base)
     base.apply { mkdirs() }
 }
 
@@ -101,7 +105,7 @@ actual suspend fun pickImageBytes(): ByteArray? {
 actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String? = try {
     val home = File(System.getProperty("user.home"))
     val pictures = File(home, "Pictures")
-    val dir = File(if (pictures.exists()) pictures else home, "Maket").apply { mkdirs() }
+    val dir = File(if (pictures.exists()) pictures else home, "Makeit").apply { mkdirs() }
     val f = File(dir, fileName)
     f.writeBytes(bytes)
     f.absolutePath
@@ -129,7 +133,7 @@ private val roboto: FontFamily by lazy {
         val bytes = Thread.currentThread().contextClassLoader?.getResourceAsStream("fonts/$name")?.use { it.readBytes() }
             ?: object {}.javaClass.getResourceAsStream("/fonts/$name")?.use { it.readBytes() }
             ?: return null
-        return Font(identity = "Maket-$name", data = bytes, weight = weight)
+        return Font(identity = "Makeit-$name", data = bytes, weight = weight)
     }
     val fonts = listOfNotNull(
         load("GoogleSans-Regular.ttf", FontWeight.Normal),

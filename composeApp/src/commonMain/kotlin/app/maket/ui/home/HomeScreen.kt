@@ -154,7 +154,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             MaketLogo(40.dp)
                             Spacer(Modifier.width(14.dp))
-                            Text("Maket", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+                            Text("Makeit", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
                         }
                     },
                     actions = {

@@ -1,4 +1,4 @@
-name: Build Maket
+name: Build Makeit
 
 on:
   push:
@@ -34,23 +34,23 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp composeApp/build/outputs/apk/release/composeApp-release.apk out/Maket.apk
+          cp composeApp/build/outputs/apk/release/composeApp-release.apk out/Makeit.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Maket-android
-          path: out/Maket.apk
+          name: Makeit-android
+          path: out/Makeit.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Maket · сборка ${{ github.run_number }}
+          name: Makeit · сборка ${{ github.run_number }}
           body: |
             Автоматическая сборка из коммита ${{ github.sha }}.
-            **Maket.apk** — установить на Android 8.0+.
-            **Maket-*.msi** — установщик для Windows (появится через несколько минут после APK).
-          files: out/Maket.apk
+            **Makeit.apk** — установить на Android 8.0+.
+            **Makeit-*.msi** — установщик для Windows (появится через несколько минут после APK).
+          files: out/Makeit.apk
           make_latest: true
 
   checks:
@@ -114,15 +114,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          cp composeApp/build/compose/binaries/main/msi/*.msi out/Maket-windows.msi
+          cp composeApp/build/compose/binaries/main/msi/*.msi out/Makeit-windows.msi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Maket-windows
-          path: out/Maket-windows.msi
+          name: Makeit-windows
+          path: out/Makeit-windows.msi
 
       - name: Attach to release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: out/Maket-windows.msi
+          files: out/Makeit-windows.msi

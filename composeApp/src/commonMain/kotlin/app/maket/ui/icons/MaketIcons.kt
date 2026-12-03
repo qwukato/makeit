@@ -229,6 +229,13 @@ object MaketIcons {
         }
         fill { circle(5f, 18f, 1.6f); circle(19f, 6f, 1.6f) }
     }
+    val ShapeBuilder = icon("ShapeBuilder") {
+        stroke {
+            roundRect(4.25f, 6.25f, 15.75f, 17.75f, 1.75f)
+            moveTo(3f, 21f); lineTo(21f, 3f)
+        }
+        fill { moveTo(15.75f, 8.25f); lineTo(15.75f, 15.75f); lineTo(8.25f, 15.75f); close() }
+    }
     val BoolUnion = icon("BoolUnion") {
         fill { roundRect(4f, 4f, 15f, 15f, 2f); roundRect(9f, 9f, 20f, 20f, 2f) }
     }

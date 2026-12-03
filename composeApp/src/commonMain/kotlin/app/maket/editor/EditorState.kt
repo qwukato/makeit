@@ -147,6 +147,10 @@ class EditorState(initial: Document) {
     /** Phone property dock: open only when the user asks for it. */
     var dockOpen by mutableStateOf(false)
     var dockSection by mutableStateOf<Section?>(null)
+    /** Vector point editing (double tap a path). */
+    var editingPathId by mutableStateOf<String?>(null)
+    /** Shape builder session (regions made by overlapping shapes and lines). */
+    var shapeBuilder by mutableStateOf<ShapeBuilderSession?>(null)
     /** Space covered by floating chrome, in px — used when fitting content to the screen. */
     var insetTop = 0f
     var insetBottom = 0f
@@ -784,6 +788,11 @@ class EditorState(initial: Document) {
             val localCenter = Offset((nl + nr) / 2f - w0 / 2f, (nt + nb) / 2f - h0 / 2f)
             val wc = single.center() + rotateVector(localCenter, rot)
             var nn = single.withSize(nw, nh).copy(x = wc.x - nw / 2f, y = wc.y - nh / 2f)
+            if (single.type == NodeType.IMAGE && single.imageScale == app.maket.model.ImageScale.CROP) {
+                // The picture stays where it is; the layer only changes the visible window
+                val d = rotateVector(Offset(nn.x - single.x, nn.y - single.y), -rot)
+                nn = nn.copy(imgX = single.imgX - d.x, imgY = single.imgY - d.y)
+            }
             if (single.type == NodeType.TEXT && hx != 0) nn = nn.copy(autoWidth = false)
             var list = dragStartNodes.map { if (it.id == single.id) nn else it }
             if (single.type == NodeType.TEXT) list = fitTexts(list)
@@ -808,6 +817,7 @@ class EditorState(initial: Document) {
     // ------------------------------------------------------------------ gestures: rotate
 
     private var rotatePivot = Offset.Zero
+    private var rotateSnapped = false
     private var rotateStartAngle = 0f
 
     fun beginRotate(world: Offset) {
@@ -820,6 +830,7 @@ class EditorState(initial: Document) {
         val sel = dragIds.mapNotNull { map[it] }
         rotatePivot = sel.singleOrNull()?.takeIf { it.type != NodeType.GROUP }?.center() ?: (unionBounds(sel)?.center ?: Offset.Zero)
         rotateStartAngle = angleOf(world - rotatePivot)
+        rotateSnapped = false
     }
 
     private fun angleOf(v: Offset) = (atan2(v.y, v.x) * 180f / PI.toFloat())
@@ -832,6 +843,16 @@ class EditorState(initial: Document) {
         if (single != null) {
             var target = normalizeAngle(single.rotation + delta)
             if (shift) target = (target / 15f).roundToInt() * 15f
+            else {
+                // Magnet: 0°, 45°, 90°… pull the angle in when close
+                val nearest = (target / 45f).roundToInt() * 45f
+                val snapped = abs(target - nearest) < 4f
+                if (snapped) target = nearest
+                if (snapped != rotateSnapped) {
+                    rotateSnapped = snapped
+                    if (snapped) Haptics.play(Haptic.TICK)
+                }
+            }
             delta = target - single.rotation
             activeOverlay = "${fmt(normalizeAngle(target))}°"
         } else {
@@ -1144,6 +1165,7 @@ class EditorState(initial: Document) {
 
     fun clearSelection() {
         finishTextEditing()
+        editingPathId = null
         selection = emptySet()
         dockOpen = false
     }

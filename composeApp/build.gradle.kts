@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val appVersion = "1.0.0"
+val appVersion = "1.2.0"
 
 kotlin {
     androidTarget {
@@ -108,10 +108,10 @@ compose.desktop {
         mainClass = "app.maket.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
-            packageName = "Maket"
+            packageName = "Makeit"
             packageVersion = appVersion
-            description = "Maket UI design editor"
-            vendor = "Maket"
+            description = "Makeit UI design editor"
+            vendor = "Makeit"
             windows {
                 menu = true
                 shortcut = true

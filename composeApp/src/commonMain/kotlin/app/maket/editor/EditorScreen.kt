@@ -69,6 +69,7 @@ import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -130,6 +131,8 @@ import app.maket.platform.isDesktopPlatform
 import app.maket.platform.pickImageBytes
 import app.maket.ui.Motion
 import app.maket.ui.components.RenameDialog
+import app.maket.ui.components.ConnectedActions
+import app.maket.ui.components.GroupLabel
 import app.maket.ui.components.TipIconButton
 import app.maket.ui.icons.MaketIcons
 import app.maket.ui.tr
@@ -202,6 +205,8 @@ fun EditorScreen(
             drawer.isOpen -> scope.launch { drawer.close() }
             state.editingTextId != null -> state.finishTextEditing()
             state.contextMenuAt != null -> state.contextMenuAt = null
+            state.shapeBuilder != null -> state.shapeBuilderCancel()
+            state.editingPathId != null -> state.editingPathId = null
             state.penPoints.isNotEmpty() -> state.finishPen(close = false)
             state.tool != Tool.SELECT -> state.tool = Tool.SELECT
             state.dockOpen -> state.dockOpen = false
@@ -233,10 +238,8 @@ fun EditorScreen(
             Unit
         }
         val menu: @Composable (Offset) -> Unit = { pos ->
-            if (!expanded) {
-                ActionSheet(state, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
-            } else Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
-                DropdownMenu(expanded = true, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.large) {
+            Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
+                DropdownMenu(expanded = true, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.extraLarge, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     ActionMenu(state, compact = !expanded, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
                 }
             }
@@ -329,6 +332,18 @@ fun EditorScreen(
                             exit = fadeOut(Motion.effects()),
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) { PenBar(state) }
+                        AnimatedVisibility(
+                            state.shapeBuilder != null,
+                            enter = fadeIn(Motion.effects()),
+                            exit = fadeOut(Motion.effects()),
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) { ShapeBuilderBar(state) }
+                        AnimatedVisibility(
+                            state.editingPathId != null,
+                            enter = fadeIn(Motion.effects()),
+                            exit = fadeOut(Motion.effects()),
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) { PointEditBar(state) }
                         // Fixed-height slot: layers + zoom, or shape variants — swapping never moves the bar below
                         Box(Modifier.fillMaxWidth().height(52.dp)) {
                             val variants = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools)
@@ -373,7 +388,7 @@ fun EditorScreen(
                             showSelection = hasSelection && !expanded,
                             onInsertImage = ::insertImage,
                             onInsert = { inserting = true },
-                            onMore = { actionSheet = true },
+                            moreMenu = { dismiss -> ActionMenu(state, compact = true, onDismiss = dismiss, onInsertImage = ::insertImage) },
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
                     }
@@ -473,7 +488,7 @@ private fun FloatingTopBar(
             if (expanded) TipIconButton(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), { state.finishTextEditing(); state.presenting = true })
             Box {
                 TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
-                AdaptiveMenu(expanded = more, compact = !expanded, onDismiss = { more = false }) {
+                AdaptiveMenu(expanded = more, compact = false, onDismiss = { more = false }) {
                     MenuHeader(tr("File", "Файл"))
                     if (!expanded) {
                         DropdownMenuItem(text = { Text(tr("Present", "Презентация")) }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) }, onClick = { more = false; state.finishTextEditing(); state.presenting = true })
@@ -546,83 +561,114 @@ private fun Shortcut(text: String) {
     if (isDesktopPlatform) Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Long-press / "more" menu, grouped: quick actions as tiles, then structure, order and visibility rows. */
+/**
+ * Long-press / "more" menu built from M3 Expressive connected button groups:
+ * each row is one family of actions, so the menu reads as a compact grid, not a long list.
+ */
 @Composable
 fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
     val hasSel = state.selection.isNotEmpty()
-    fun act(a: () -> Unit) { onDismiss(); a() }
-    if (!hasSel) {
-        DropdownMenuItem(text = { Text(tr("Paste", "Вставить")) }, leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) }, enabled = Clipboard.nodes.isNotEmpty(), trailingIcon = { Shortcut("Ctrl+V") }, onClick = { act { state.paste() } })
-        DropdownMenuItem(text = { Text(tr("Select all", "Выделить всё")) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, trailingIcon = { Shortcut("Ctrl+A") }, onClick = { act { state.selectAll() } })
-        DropdownMenuItem(text = { Text(tr("Place image", "Вставить изображение")) }, leadingIcon = { Icon(MaketIcons.Image, null) }, onClick = { act { onInsertImage() } })
-        DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, leadingIcon = { Icon(MaketIcons.Size, null) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { act { state.zoomToFit() } })
-        return
-    }
-    val sel = state.selectedNodes
-    // Quick actions
-    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-        MenuTile(Icons.Outlined.ContentCopy, tr("Copy", "Копир.")) { act { state.copy() } }
-        MenuTile(Icons.Outlined.ContentPaste, tr("Paste", "Вставить")) { act { state.paste() } }
-        MenuTile(MaketIcons.Group, tr("Duplicate", "Дубль")) { act { state.duplicate() } }
-        MenuTile(Icons.Outlined.Delete, tr("Delete", "Удалить")) { act { state.deleteSelection() } }
-    }
-    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-    if (compact) {
-        DropdownMenuItem(text = { Text(tr("Properties", "Свойства")) }, leadingIcon = { Icon(Icons.Outlined.Tune, null) }, onClick = { act { state.openDock() } })
-    }
-    DropdownMenuItem(text = { Text(tr("Group", "Сгруппировать")) }, leadingIcon = { Icon(MaketIcons.Group, null) }, trailingIcon = { Shortcut("Ctrl+G") }, onClick = { act { state.group() } })
-    val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
-    if (canUngroup) DropdownMenuItem(text = { Text(tr("Ungroup", "Разгруппировать")) }, leadingIcon = { Icon(Icons.Outlined.LayersClear, null) }, trailingIcon = { Shortcut("Ctrl+Shift+G") }, onClick = { act { state.ungroup() } })
-    DropdownMenuItem(text = { Text(tr("Frame selection", "Обернуть во фрейм")) }, leadingIcon = { Icon(MaketIcons.Frame, null) }, trailingIcon = { Shortcut("Ctrl+Alt+G") }, onClick = { act { state.wrapInFrame() } })
-    DropdownMenuItem(text = { Text(tr("Add auto layout", "Автолэйаут")) }, leadingIcon = { Icon(MaketIcons.AutoLayout, null) }, trailingIcon = { Shortcut("Shift+A") }, onClick = { act { state.addAutoLayout() } })
-    if (sel.size >= 2) {
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuHeader(tr("Boolean", "Булевы операции"))
-        Row(Modifier.padding(horizontal = 8.dp)) {
-            MenuTile(MaketIcons.BoolUnion, tr("Union", "Объединить")) { act { state.booleanOp(app.maket.model.BoolOp.UNION) } }
-            MenuTile(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть")) { act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) } }
-            MenuTile(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь")) { act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) } }
-            MenuTile(MaketIcons.BoolExclude, tr("Exclude", "Исключить")) { act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) } }
+    fun act(a: () -> Unit): () -> Unit = { onDismiss(); a() }
+    Column(Modifier.widthIn(min = 320.dp, max = 420.dp).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!hasSel) {
+            ConnectedActions(listOf(
+                Triple(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), act { state.paste() }),
+                Triple(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), act { state.selectAll() }),
+                Triple(MaketIcons.Image, tr("Image", "Картинка"), act { onInsertImage() }),
+                Triple(MaketIcons.Size, tr("Fit all", "Показать всё"), act { state.zoomToFit() }),
+            ))
+            return@Column
         }
-    }
-    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-    MenuHeader(tr("Order", "Порядок"))
-    Row(Modifier.padding(horizontal = 8.dp)) {
-        MenuTile(Icons.Outlined.FlipToFront, tr("Front", "Наверх")) { act { state.reorder(ZOrder.FRONT) } }
-        MenuTile(Icons.Outlined.ArrowUpward, tr("Forward", "Выше")) { act { state.reorder(ZOrder.FORWARD) } }
-        MenuTile(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже")) { act { state.reorder(ZOrder.BACKWARD) } }
-        MenuTile(Icons.Outlined.FlipToBack, tr("Back", "Вниз")) { act { state.reorder(ZOrder.BACK) } }
-    }
-    MenuHeader(tr("Layer", "Слой"))
-    Row(Modifier.padding(horizontal = 8.dp, vertical = 0.dp)) {
+        val sel = state.selectedNodes
+        GroupLabel(tr("Edit", "Правка"))
+        ConnectedActions(listOf(
+            Triple(Icons.Outlined.ContentCopy, tr("Copy", "Копир."), act { state.copy() }),
+            Triple(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), act { state.paste() }),
+            Triple(MaketIcons.Group, tr("Duplicate", "Дубль"), act { state.duplicate() }),
+            Triple(Icons.Outlined.Delete, tr("Delete", "Удалить"), act { state.deleteSelection() }),
+        ))
+        GroupLabel(tr("Structure", "Структура"))
+        val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
+        ConnectedActions(buildList {
+            add(Triple(MaketIcons.Group, tr("Group", "Группа"), act { state.group() }))
+            if (canUngroup) add(Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруп."), act { state.ungroup() }))
+            add(Triple(MaketIcons.Frame, tr("Frame", "Фрейм"), act { state.wrapInFrame() }))
+            add(Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут"), act { state.addAutoLayout() }))
+        })
+        if (sel.size >= 2) {
+            GroupLabel(tr("Combine", "Объединение"))
+            ConnectedActions(listOf(
+                Triple(MaketIcons.BoolUnion, tr("Union", "Объед."), act { state.booleanOp(app.maket.model.BoolOp.UNION) }),
+                Triple(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть"), act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) }),
+                Triple(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь"), act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) }),
+                Triple(MaketIcons.BoolExclude, tr("Exclude", "Исключить"), act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) }),
+                Triple(MaketIcons.ShapeBuilder, tr("Builder", "Конструктор"), act { state.startShapeBuilder() }),
+            ))
+        }
+        GroupLabel(tr("Order", "Порядок"))
+        ConnectedActions(listOf(
+            Triple(Icons.Outlined.FlipToFront, tr("Front", "Наверх"), act { state.reorder(ZOrder.FRONT) }),
+            Triple(Icons.Outlined.ArrowUpward, tr("Forward", "Выше"), act { state.reorder(ZOrder.FORWARD) }),
+            Triple(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже"), act { state.reorder(ZOrder.BACKWARD) }),
+            Triple(Icons.Outlined.FlipToBack, tr("Back", "Вниз"), act { state.reorder(ZOrder.BACK) }),
+        ))
+        GroupLabel(tr("Layer", "Слой"))
         val hidden = sel.all { !it.visible }
         val locked = sel.all { it.locked }
-        MenuTile(Icons.Outlined.Flip, tr("Flip H", "Отразить")) { act { state.flip(true) } }
-        MenuTile(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть")) { act { state.toggleVisible() } }
-        MenuTile(if (locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить")) { act { state.toggleLocked() } }
-        MenuTile(MaketIcons.Size, tr("Zoom to", "Показать")) { act { state.zoomToSelection() } }
+        val single = sel.singleOrNull()
+        ConnectedActions(buildList {
+            if (compact) add(Triple(Icons.Outlined.Tune, tr("Properties", "Свойства"), act { state.openDock() }))
+            if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
+                add(Triple(MaketIcons.Vector, tr("Points", "Точки"), act { state.startPointEditing(single.id) }))
+            }
+            add(Triple(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), act { state.toggleVisible() }))
+            add(Triple(if (locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить"), act { state.toggleLocked() }))
+            add(Triple(MaketIcons.Size, tr("Zoom to", "Показать"), act { state.zoomToSelection() }))
+        })
     }
-    Spacer(Modifier.height(4.dp))
 }
 
+/** Floating bar for the shape builder session. */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.MenuTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        Modifier
-            .weight(1f)
-            .widthIn(min = 68.dp)
-            .pressScale(interaction, 0.9f)
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) { Haptics.play(Haptic.TICK); onClick() }
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(44.dp, 36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(20.dp))
+private fun ShapeBuilderBar(state: EditorState) {
+    val sb = state.shapeBuilder
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh, shadowElevation = 4.dp) {
+        Column(Modifier.padding(vertical = 12.dp).widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                when {
+                    sb == null -> ""
+                    sb.selected.isEmpty() -> tr("Tap pieces to select them", "Нажимайте на части, чтобы выбрать")
+                    else -> tr("Selected: ${sb.selected.size}", "Выбрано: ${sb.selected.size}")
+                },
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            ConnectedActions(listOf(
+                Triple(MaketIcons.BoolUnion, tr("Merge", "Слить")) { state.shapeBuilderMerge() },
+                Triple(Icons.Outlined.Delete, tr("Remove", "Убрать")) { state.shapeBuilderRemove() },
+                Triple(Icons.Outlined.Close, tr("Cancel", "Отмена")) { state.shapeBuilderCancel() },
+                Triple(Icons.Outlined.Check, tr("Apply", "Готово")) { state.shapeBuilderApply() },
+            ))
         }
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** Floating bar while editing vector points. */
+@Composable
+private fun PointEditBar(state: EditorState) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = CircleShape, color = colors.inverseSurface, shadowElevation = 4.dp) {
+        Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tr("Drag points · tap a midpoint to add · hold to delete", "Тяните точки · середина — добавить · удерж. — удалить"),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.inverseOnSurface,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(12.dp))
+            androidx.compose.material3.FilledTonalButton(onClick = { state.editingPathId = null }) { Text(tr("Done", "Готово")) }
+        }
     }
 }
 
@@ -797,6 +843,8 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
     when (e.key) {
         Key.Delete, Key.Backspace -> state.deleteSelection()
         Key.Escape -> when {
+            state.shapeBuilder != null -> state.shapeBuilderCancel()
+            state.editingPathId != null -> state.editingPathId = null
             state.contextMenuAt != null -> state.contextMenuAt = null
             state.penPoints.isNotEmpty() -> state.finishPen(close = false)
             state.tool != Tool.SELECT -> state.tool = Tool.SELECT

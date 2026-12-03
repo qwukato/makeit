@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Size
 import app.maket.editor.EditorState
 import app.maket.editor.Handle
 import app.maket.editor.Tool
+import app.maket.editor.*
 import app.maket.model.NodeType
 import app.maket.model.ZOrder
 import app.maket.model.createDocument
@@ -178,5 +179,38 @@ class EditorLogicTest {
         val d = createDocument("Тест", app.maket.model.DocTemplates[1], 0L)
         assertEquals(1, d.pages.single().nodes.size)
         assertEquals(NodeType.FRAME, d.pages.single().nodes.single().type)
+    }
+
+    @Test
+    fun shapeBuilderSplitsRectByLine() {
+        val s = state()
+        val rect = app.maket.model.Node("sbR", NodeType.RECT, "R", null, 2000f, 2000f, 200f, 100f, fills = listOf(app.maket.model.Fill(0xFF6750A4)))
+        val line = app.maket.model.Node("sbL", NodeType.LINE, "L", null, 2100f, 1950f, 0f, 200f, points = listOf(app.maket.model.Pt(0f, 0f), app.maket.model.Pt(0f, 200f)))
+        s.commit(s.nodes + rect + line)
+        s.selection = setOf("sbR", "sbL")
+        s.startShapeBuilderForTest()
+        val sb = assertNotNull(s.shapeBuilder)
+        assertEquals(2, sb.regions.size)
+        s.shapeBuilderTapForTest(Offset(2050f, 2050f))
+        s.shapeBuilderRemove()
+        s.shapeBuilderApply()
+        assertNull(s.nodeMap["sbR"])
+        assertNull(s.nodeMap["sbL"])
+        val made = s.selection.map { s.nodeMap.getValue(it) }
+        assertEquals(1, made.size)
+        assertEquals(NodeType.PATH, made[0].type)
+        assertTrue(made[0].x > 2095f && made[0].w < 105f)
+    }
+
+    @Test
+    fun editPathPoint() {
+        val s = state()
+        val p = app.maket.model.Node("pp", NodeType.PATH, "P", null, 100f, 100f, 100f, 100f, points = listOf(app.maket.model.Pt(0f, 0f), app.maket.model.Pt(100f, 100f)))
+        s.commit(s.nodes + p)
+        s.startPointEditingForTest("pp")
+        s.movePathPoint(1, Offset(300f, 150f), record = true)
+        val n = s.nodeMap.getValue("pp")
+        assertEquals(200f, n.w)
+        assertEquals(50f, n.h)
     }
 }

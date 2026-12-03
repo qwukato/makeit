@@ -13,6 +13,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -134,6 +136,12 @@ import app.maket.ui.Haptic
 import app.maket.ui.Haptics
 import app.maket.ui.Motion
 import app.maket.ui.components.ColorSwatch
+import app.maket.ui.components.ConnectedActions
+import app.maket.ui.components.GroupLabel
+import app.maket.model.FillType
+import app.maket.model.GradientStop
+import app.maket.model.ImageScale
+import androidx.compose.ui.input.pointer.pointerInput
 import app.maket.ui.components.NumberField
 import app.maket.ui.components.TipIconButton
 import app.maket.ui.components.TipToggleButton
@@ -148,16 +156,20 @@ import kotlin.math.roundToInt
 
 // ======================================================================= sections
 
-enum class Section { TEXT, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
+enum class Section { TEXT, IMAGE, VECTOR, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
 
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
     val out = mutableListOf<Section>()
     if (n.type == NodeType.TEXT) out += Section.TEXT
-    if (n.type != NodeType.GROUP) out += Section.FILL
-    if (n.type != NodeType.GROUP && n.type != NodeType.TEXT) out += Section.STROKE
+    if (n.type == NodeType.IMAGE) out += Section.IMAGE
+    if (n.type != NodeType.GROUP && n.type != NodeType.IMAGE) out += Section.FILL
+    if (n.type != NodeType.GROUP) out += Section.STROKE
+    if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.segs.isEmpty()) out += Section.VECTOR
     out += Section.LAYOUT
-    if (n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE) out += Section.CORNERS
+    val roundable = n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE ||
+        n.type == NodeType.POLYGON || n.type == NodeType.STAR || (n.type == NodeType.PATH && n.segs.isEmpty() && !n.smooth)
+    if (roundable) out += Section.CORNERS
     out += Section.OPACITY
     if (n.type != NodeType.GROUP) out += Section.EFFECTS
     out += Section.AUTO_LAYOUT
@@ -168,6 +180,8 @@ fun sectionsFor(sel: List<Node>): List<Section> {
 
 fun Section.title(n: Node?): String = when (this) {
     Section.TEXT -> tr("Text", "Текст")
+    Section.IMAGE -> tr("Image", "Изображение")
+    Section.VECTOR -> tr("Points", "Точки")
     Section.FILL -> if (n?.type == NodeType.TEXT) tr("Color", "Цвет") else tr("Fill", "Заливка")
     Section.STROKE -> tr("Stroke", "Обводка")
     Section.LAYOUT -> tr("Size", "Размер")
@@ -181,6 +195,8 @@ fun Section.title(n: Node?): String = when (this) {
 
 fun Section.icon(): ImageVector = when (this) {
     Section.TEXT -> MaketIcons.Text
+    Section.IMAGE -> MaketIcons.Image
+    Section.VECTOR -> MaketIcons.Vector
     Section.FILL -> MaketIcons.Fill
     Section.STROKE -> MaketIcons.Stroke
     Section.LAYOUT -> MaketIcons.Size
@@ -213,32 +229,54 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
     var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
     val active = state.dockSection?.takeIf { it in sections } ?: sections.first()
     val colors = MaterialTheme.colorScheme
+    // Pull-down to dismiss: the sheet follows the finger and closes past a threshold
+    var dragY by remember { mutableStateOf(0f) }
+    val settle = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dragScope = rememberCoroutineScope()
+    val dismissPx = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val dragState = rememberDraggableState { d -> dragY = (dragY + d).coerceAtLeast(0f) }
+    val dragMod = Modifier.draggable(
+        dragState,
+        Orientation.Vertical,
+        onDragStarted = { settle.snapTo(0f) },
+        onDragStopped = { v ->
+            if (dragY > dismissPx || v > 900f) {
+                Haptics.play(Haptic.CLICK)
+                state.dockOpen = false
+            } else {
+                val from = dragY
+                dragScope.launch {
+                    settle.snapTo(from)
+                    settle.animateTo(0f, Motion.smooth()) { dragY = value }
+                }
+            }
+        },
+    )
 
     Surface(
-        modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .graphicsLayer { translationY = dragY; alpha = 1f - (dragY / (dismissPx * 4f)).coerceIn(0f, 0.4f) },
         shape = RoundedCornerShape(32.dp),
         color = colors.surfaceContainerLow,
         shadowElevation = 8.dp,
     ) {
         Column {
             // Drag handle — tap or swipe to collapse / expand
-            val dragState = rememberDraggableState { }
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(24.dp)
-                    .draggable(
-                        dragState,
-                        Orientation.Vertical,
-                        onDragStopped = { v -> if (v > 0f) state.dockOpen = false },
-                    )
+                    .height(28.dp)
+                    .then(dragMod)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { state.dockOpen = false },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(32.dp, 4.dp).clip(CircleShape).background(colors.onSurfaceVariant.copy(alpha = 0.4f)))
             }
             // Header
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().then(dragMod).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
                     Icon(if (sel.size > 1) MaketIcons.Group else n.icon(), null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
                 }
@@ -423,6 +461,18 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
+private fun ChipRow(options: List<Pair<Float, String>>, value: Float, onPick: (Float) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = H),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (v, label) ->
+            FilterChip(selected = kotlin.math.abs(value - v) < 0.5f, onClick = { Haptics.play(Haptic.TICK); onPick(v) }, label = { Text(label) })
+        }
+    }
+}
+
+@Composable
 private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, suffix: String = "", onChange: (Float) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = H)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -453,6 +503,8 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
     val n = sel.firstOrNull() ?: return
     when (section) {
         Section.TEXT -> TextBody(state, n)
+        Section.IMAGE -> ImageBody(state, n)
+        Section.VECTOR -> VectorBody(state, n)
         Section.FILL -> FillBody(state, n, onPickColor)
         Section.STROKE -> StrokeBody(state, n, onPickColor)
         Section.LAYOUT -> LayoutBody(state, n, sel.size)
@@ -615,13 +667,39 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
         return
     }
     n.fills.forEachIndexed { i, f ->
-        PaintEditor(
-            state, f.color, f.visible, "fill$i",
-            onColor = { c, key -> state.updateSelected(key) { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) ff.copy(color = c) else ff }.ifEmpty { listOf(Fill(c)) }) } },
-            onToggle = { state.updateSelected { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) ff.copy(visible = !ff.visible) else ff }) } },
-            onRemove = { state.updateSelected { nn -> nn.copy(fills = nn.fills.filterIndexed { j, _ -> j != i }) } },
-            onCustom = { pick(ColorTarget.FillAt(i)) },
-        )
+        fun updFill(key: String?, g: (Fill) -> Fill) {
+            val upd: (Node) -> Node = { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) g(ff) else ff }) }
+            if (key != null) state.updateSelected(key, upd) else state.updateSelected(f = upd)
+        }
+        FieldRow {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val opts = listOf(FillType.SOLID to tr("Solid", "Цвет"), FillType.LINEAR to tr("Linear", "Линейный"), FillType.RADIAL to tr("Radial", "Радиальный"))
+                opts.forEachIndexed { k, (t, label) ->
+                    SegmentedButton(
+                        selected = f.type == t,
+                        onClick = {
+                            updFill(null) { ff ->
+                                val stops = ff.stops.ifEmpty { listOf(GradientStop(0f, ff.color or 0xFF000000), GradientStop(1f, 0xFFD0BCFF)) }
+                                ff.copy(type = t, stops = stops)
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(k, opts.size),
+                        icon = {},
+                    ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        }
+        if (f.type == FillType.SOLID) {
+            PaintEditor(
+                state, f.color, f.visible, "fill$i",
+                onColor = { c, key -> updFill(key) { it.copy(color = c) } },
+                onToggle = { updFill(null) { it.copy(visible = !it.visible) } },
+                onRemove = { state.updateSelected { nn -> nn.copy(fills = nn.fills.filterIndexed { j, _ -> j != i }) } },
+                onCustom = { pick(ColorTarget.FillAt(i)) },
+            )
+        } else {
+            GradientEditor(state, f, "fill$i") { key, g -> updFill(key, g) }
+        }
     }
     if (n.type != NodeType.TEXT && n.type != NodeType.IMAGE) {
         Row(Modifier.padding(horizontal = 8.dp)) {
@@ -654,6 +732,140 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
         }
     }
     if (n.type == NodeType.LINE) SwitchRow(tr("Arrow at the end", "Стрелка на конце"), n.arrowEnd) { v -> state.updateSelected { it.copy(arrowEnd = v) } }
+}
+
+/** Gradient editor: preview bar with draggable stops, color of the selected stop, angle. */
+@Composable
+private fun GradientEditor(state: EditorState, f: Fill, key: String, update: (String?, (Fill) -> Fill) -> Unit) {
+    var selected by remember { mutableStateOf(0) }
+    val stops = f.stops.ifEmpty { listOf(GradientStop(0f, f.color), GradientStop(1f, 0xFFD0BCFF)) }
+    val sel = selected.coerceIn(0, stops.lastIndex)
+    val colors = MaterialTheme.colorScheme
+    val current by androidx.compose.runtime.rememberUpdatedState(stops)
+    Box(Modifier.fillMaxWidth().padding(horizontal = H).height(56.dp)) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .padding(vertical = 10.dp, horizontal = 14.dp)
+                .clip(MaterialTheme.shapes.medium)
+        ) {
+            val sorted = stops.sortedBy { it.pos }
+            drawRect(Brush.horizontalGradient(*sorted.map { it.pos to it.color.toColor() }.toTypedArray()))
+        }
+        // Stop handles
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(stops.size) {
+                    androidx.compose.foundation.gestures.awaitEachGesture {
+                        val down = androidx.compose.foundation.gestures.awaitFirstDown()
+                        val w = size.width - 28.dp.toPx()
+                        fun posOf(x: Float) = ((x - 14.dp.toPx()) / w).coerceIn(0f, 1f)
+                        val near = current.indices.minByOrNull { kotlin.math.abs(current[it].pos - posOf(down.position.x)) } ?: 0
+                        val tapPos = posOf(down.position.x)
+                        val onHandle = kotlin.math.abs(current[near].pos - tapPos) * w < 20.dp.toPx()
+                        if (onHandle) selected = near else {
+                            // Tap on the bar adds a stop there
+                            update(null) { ff -> ff.copy(stops = (ff.stops.ifEmpty { current } + GradientStop(tapPos, current[near].color))) }
+                            selected = current.size
+                        }
+                        Haptics.play(Haptic.TICK)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val p = posOf(ch.position.x)
+                            val idx = selected
+                            update("$key-stop") { ff -> ff.copy(stops = ff.stops.ifEmpty { current }.mapIndexed { j, s -> if (j == idx) s.copy(pos = p) else s }) }
+                            ch.consume()
+                        }
+                    }
+                }
+        ) {
+            val w = size.width - 28.dp.toPx()
+            stops.forEachIndexed { j, st ->
+                val x = 14.dp.toPx() + st.pos * w
+                val c = Offset(x, size.height / 2f)
+                drawCircle(Color.White, 11.dp.toPx(), c)
+                drawCircle(st.color.toColor(), 8.dp.toPx(), c)
+                drawCircle(if (j == sel) colors.primary else colors.outline, 11.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(if (j == sel) 2.5.dp.toPx() else 1.dp.toPx()))
+            }
+        }
+    }
+    val st = stops[sel]
+    PaintEditor(
+        state, st.color, f.visible, "$key-stopcolor",
+        onColor = { c, k -> update(k) { ff -> ff.copy(stops = ff.stops.ifEmpty { stops }.mapIndexed { j, s -> if (j == sel) s.copy(color = c) else s }) } },
+        onToggle = { update(null) { it.copy(visible = !it.visible) } },
+        onRemove = {
+            if (stops.size > 2) {
+                update(null) { ff -> ff.copy(stops = ff.stops.ifEmpty { stops }.filterIndexed { j, _ -> j != sel }) }
+                selected = 0
+            } else Haptics.play(Haptic.REJECT)
+        },
+        onCustom = {},
+    )
+    if (f.type == FillType.LINEAR) {
+        SliderRow(tr("Angle", "Угол"), f.angle, 0f..360f, "°") { v -> update("$key-angle") { it.copy(angle = v) } }
+        ChipRow(listOf(0f, 45f, 90f, 135f, 180f).map { it to "${it.toInt()}°" }, f.angle) { v -> update(null) { it.copy(angle = v) } }
+    }
+    Text(
+        tr("Tap the bar to add a stop, drag a stop to move it.", "Нажмите на полосу, чтобы добавить точку; тяните точку, чтобы сдвинуть."),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = H),
+    )
+}
+
+@Composable
+private fun ImageBody(state: EditorState, n: Node) {
+    FieldRow {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val opts = listOf(
+                ImageScale.FILL to tr("Fill", "Заполнить"),
+                ImageScale.FIT to tr("Fit", "Вписать"),
+                ImageScale.STRETCH to tr("Stretch", "Растянуть"),
+                ImageScale.CROP to tr("Crop", "Обрезка"),
+            )
+            opts.forEachIndexed { i, (m, label) ->
+                SegmentedButton(
+                    selected = n.imageScale == m,
+                    onClick = { state.setImageScale(m) },
+                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                    icon = {},
+                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
+    }
+    Hint(
+        when (n.imageScale) {
+            ImageScale.FILL -> tr("Covers the layer, cropping the longer side.", "Заполняет слой, обрезая длинную сторону.")
+            ImageScale.FIT -> tr("Whole picture is visible, never cropped.", "Картинка видна целиком и не обрезается.")
+            ImageScale.STRETCH -> tr("Squeezes the picture to exactly the layer size.", "Сжимает картинку точно под размер слоя.")
+            ImageScale.CROP -> tr("Works like a mask: resizing only changes the visible window, the picture stays put.", "Работает как маска: размер меняет только видимую область, картинка остаётся на месте.")
+        }
+    )
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { state.resetImageSize() }) { Text(tr("Original proportions", "Исходные пропорции")) }
+    }
+}
+
+@Composable
+private fun VectorBody(state: EditorState, n: Node) {
+    Row(Modifier.padding(horizontal = H)) {
+        FilledTonalButton(onClick = { state.startPointEditing(n.id) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(MaketIcons.Vector, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Edit points", "Редактировать точки"))
+        }
+    }
+    Hint(tr("Drag points to move them, tap a midpoint to add one, long press a point to delete it.", "Тяните точки, нажмите на середину отрезка — новая точка, долгое нажатие — удалить."))
+    if (n.type == NodeType.PATH) {
+        SwitchRow(tr("Smooth curve", "Плавная кривая"), n.smooth) { v -> state.updateSelected { it.copy(smooth = v) } }
+        SwitchRow(tr("Closed shape", "Замкнутый контур"), n.closed) { v ->
+            state.updateSelected { it.copy(closed = v, fills = if (v && it.fills.isEmpty()) listOf(Fill(0xFFD9D9D9)) else it.fills) }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- text
@@ -883,55 +1095,60 @@ private fun TileGroup(title: String, tiles: List<Triple<ImageVector, String, () 
 
 @Composable
 private fun ArrangeBody(state: EditorState, count: Int) {
-    TileGroup(
-        tr("Align", "Выровнять"),
-        listOf(
-            Triple(Icons.AutoMirrored.Outlined.AlignHorizontalLeft, tr("Left", "Слева")) { state.align(AlignOp.LEFT) },
-            Triple(Icons.Outlined.AlignHorizontalCenter, tr("Center", "Центр")) { state.align(AlignOp.HCENTER) },
-            Triple(Icons.AutoMirrored.Outlined.AlignHorizontalRight, tr("Right", "Справа")) { state.align(AlignOp.RIGHT) },
-            Triple(Icons.Outlined.AlignVerticalTop, tr("Top", "Сверху")) { state.align(AlignOp.TOP) },
-            Triple(Icons.Outlined.AlignVerticalCenter, tr("Middle", "Середина")) { state.align(AlignOp.VCENTER) },
-            Triple(Icons.Outlined.AlignVerticalBottom, tr("Bottom", "Снизу")) { state.align(AlignOp.BOTTOM) },
-        ) + if (count >= 3) listOf(
-            Triple(Icons.Outlined.SwapHoriz, tr("Spread H", "Распред. ↔")) { state.distribute(true) },
-            Triple(Icons.Outlined.SwapVert, tr("Spread V", "Распред. ↕")) { state.distribute(false) },
-        ) else emptyList(),
-    )
-    if (count >= 2) {
-        TileGroup(
-            tr("Boolean", "Булевы операции"),
-            listOf(
-                Triple(MaketIcons.BoolUnion, tr("Union", "Объединить")) { state.booleanOp(app.maket.model.BoolOp.UNION) },
-                Triple(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть")) { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) },
-                Triple(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь")) { state.booleanOp(app.maket.model.BoolOp.INTERSECT) },
-                Triple(MaketIcons.BoolExclude, tr("Exclude", "Исключить")) { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) },
-            ),
-        )
-    }
-    TileGroup(
-        tr("Layer order", "Порядок слоёв"),
-        listOf(
-            Triple(Icons.Outlined.FlipToFront, tr("To front", "Наверх")) { state.reorder(ZOrder.FRONT) },
-            Triple(Icons.Outlined.ArrowUpward, tr("Forward", "Выше")) { state.reorder(ZOrder.FORWARD) },
-            Triple(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже")) { state.reorder(ZOrder.BACKWARD) },
-            Triple(Icons.Outlined.FlipToBack, tr("To back", "Вниз")) { state.reorder(ZOrder.BACK) },
-        ),
-    )
     val sel = state.selectedNodes
+    GroupLabel(tr("Align", "Выровнять"))
+    ConnectedActions(listOf(
+        Triple(Icons.AutoMirrored.Outlined.AlignHorizontalLeft, tr("Left", "Слева")) { state.align(AlignOp.LEFT) },
+        Triple(Icons.Outlined.AlignHorizontalCenter, tr("Center", "Центр")) { state.align(AlignOp.HCENTER) },
+        Triple(Icons.AutoMirrored.Outlined.AlignHorizontalRight, tr("Right", "Справа")) { state.align(AlignOp.RIGHT) },
+    ))
+    ConnectedActions(listOf(
+        Triple(Icons.Outlined.AlignVerticalTop, tr("Top", "Сверху")) { state.align(AlignOp.TOP) },
+        Triple(Icons.Outlined.AlignVerticalCenter, tr("Middle", "Середина")) { state.align(AlignOp.VCENTER) },
+        Triple(Icons.Outlined.AlignVerticalBottom, tr("Bottom", "Снизу")) { state.align(AlignOp.BOTTOM) },
+    ))
+    if (count >= 3) {
+        ConnectedActions(listOf(
+            Triple(Icons.Outlined.SwapHoriz, tr("Spread horizontally", "Распределить ↔")) { state.distribute(true) },
+            Triple(Icons.Outlined.SwapVert, tr("Spread vertically", "Распределить ↕")) { state.distribute(false) },
+        ))
+    }
+    if (count >= 2) {
+        GroupLabel(tr("Boolean", "Булевы операции"))
+        ConnectedActions(listOf(
+            Triple(MaketIcons.BoolUnion, tr("Union", "Объединить")) { state.booleanOp(app.maket.model.BoolOp.UNION) },
+            Triple(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть")) { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) },
+            Triple(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь")) { state.booleanOp(app.maket.model.BoolOp.INTERSECT) },
+            Triple(MaketIcons.BoolExclude, tr("Exclude", "Исключить")) { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) },
+        ))
+        ConnectedActions(listOf(
+            Triple(MaketIcons.ShapeBuilder, tr("Shape builder — split by lines and overlaps", "Конструктор фигур — деление линиями")) { state.startShapeBuilder() },
+        ))
+    }
+    GroupLabel(tr("Layer order", "Порядок слоёв"))
+    ConnectedActions(listOf(
+        Triple(Icons.Outlined.FlipToFront, tr("To front", "Наверх")) { state.reorder(ZOrder.FRONT) },
+        Triple(Icons.Outlined.ArrowUpward, tr("Forward", "Выше")) { state.reorder(ZOrder.FORWARD) },
+        Triple(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже")) { state.reorder(ZOrder.BACKWARD) },
+        Triple(Icons.Outlined.FlipToBack, tr("To back", "Вниз")) { state.reorder(ZOrder.BACK) },
+    ))
+    GroupLabel(tr("Structure", "Структура"))
+    ConnectedActions(listOf(
+        Triple(MaketIcons.Group, tr("Group", "Группа")) { state.group() },
+        Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппир.")) { state.ungroup() },
+        Triple(MaketIcons.Frame, tr("Frame it", "Во фрейм")) { state.wrapInFrame() },
+        Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут")) { state.addAutoLayout() },
+    ))
     val hidden = sel.all { !it.visible }
     val locked = sel.all { it.locked }
-    TileGroup(
-        tr("Structure", "Структура"),
+    ConnectedActions(
         listOf(
-            Triple(MaketIcons.Group, tr("Group", "Группа")) { state.group() },
-            Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппир.")) { state.ungroup() },
-            Triple(MaketIcons.Frame, tr("Frame it", "Во фрейм")) { state.wrapInFrame() },
+            Triple(Icons.Outlined.Flip, tr("Flip H", "Отразить ↔")) { state.flip(true) },
+            Triple(Icons.Outlined.Flip, tr("Flip V", "Отразить ↕")) { state.flip(false) },
             Triple(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть")) { state.toggleVisible() },
             Triple(if (locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить")) { state.toggleLocked() },
-            Triple(Icons.Outlined.ContentCopy, tr("Copy", "Копировать")) { state.copy() },
-            Triple(Icons.Outlined.ContentCopy, tr("Paste", "Вставить")) { state.paste() },
-            Triple(Icons.Outlined.Delete, tr("Delete", "Удалить")) { state.deleteSelection() },
         ),
+        rotations = mapOf(1 to 90f),
     )
 }
 
@@ -989,7 +1206,7 @@ private fun ExportBody(state: EditorState) {
                             ExportFormat.PNG -> renderPng(group, doc, pageNodes, measurer, state.imageCache, scale)
                             ExportFormat.SVG -> renderSvg(group, doc, pageNodes)
                         } ?: return@forEach
-                        val base = (if (group.size == 1) group[0].name else doc.name).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "Maket" }
+                        val base = (if (group.size == 1) group[0].name else doc.name).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "Makeit" }
                         val suffix = if (format == ExportFormat.PNG && scale != 1f) " @${scale.toInt()}x" else ""
                         val loc = withContext(ioDispatcher) { exportFile("$base$suffix.${format.ext}", bytes, format.mime) }
                         if (loc != null) { saved++; where = loc }

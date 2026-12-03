@@ -234,6 +234,7 @@ fun Node.scaledInto(old: Rect, new: Rect): Node {
         h = nh,
         points = points.map { Pt(it.x * abs(sx), it.y * abs(sy)) },
         segs = segs.scaled(abs(sx), abs(sy)),
+        imgX = imgX * abs(sx), imgY = imgY * abs(sy), imgW = imgW * abs(sx), imgH = imgH * abs(sy),
         autoWidth = if (type == NodeType.TEXT && sx != 1f) false else autoWidth,
     )
 }

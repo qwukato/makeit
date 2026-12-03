@@ -1,4 +1,4 @@
-# Maket
+# Makeit
 
 Редактор интерфейсов в духе Figma для **Android и ПК** с одной кодовой базой.
 Интерфейс — строгий **Material Design 3** с базовой лавандовой схемой (seed `#6750A4`), светлой и тёмной темой.
@@ -28,8 +28,8 @@
 
 GitHub Actions собирает всё сам при каждом пуше в `main`:
 
-- **Maket.apk** (Android 8.0+) — в разделе *Releases*.
-- **Maket-windows.msi** — установщик для Windows, туда же.
+- **Makeit.apk** (Android 8.0+) — в разделе *Releases*.
+- **Makeit-windows.msi** — установщик для Windows, туда же.
 
 Локально:
 

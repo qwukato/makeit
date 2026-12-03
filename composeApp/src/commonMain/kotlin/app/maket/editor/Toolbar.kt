@@ -251,7 +251,7 @@ fun BottomBar(
     showSelection: Boolean,
     onInsertImage: () -> Unit,
     onInsert: () -> Unit,
-    onMore: () -> Unit,
+    moreMenu: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -265,7 +265,7 @@ fun BottomBar(
                         transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },
                         label = "bar",
                     ) { sel ->
-                        if (sel) SelectionActions(state, onMore) else ToolsRow(state, expanded, onInsertImage)
+                        if (sel) SelectionActions(state, moreMenu) else ToolsRow(state, expanded, onInsertImage)
                     }
                 }
                 val fabInteraction = remember { MutableInteractionSource() }
@@ -326,7 +326,7 @@ private fun ToolsRow(state: EditorState, expanded: Boolean, onInsertImage: () ->
 
 /** Quick actions for the current selection; full properties open only when asked. */
 @Composable
-private fun SelectionActions(state: EditorState, onMore: () -> Unit) {
+private fun SelectionActions(state: EditorState, moreMenu: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit) {
     val n = state.selectedNodes.firstOrNull()
     val listState = rememberLazyListState()
     FadingRow(listState) {
@@ -353,7 +353,18 @@ private fun SelectionActions(state: EditorState, onMore: () -> Unit) {
         item { ToolButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), false, { state.duplicate() }) }
         item { ToolButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), false, { state.deleteSelection() }) }
         item { ToolButton(Icons.Outlined.SelectAll, tr("Select several", "Выбрать несколько"), state.multiSelect, { state.multiSelect = !state.multiSelect }) }
-        item { ToolButton(Icons.Outlined.MoreHoriz, tr("More actions", "Ещё действия"), false, onMore) }
+        item {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                ToolButton(Icons.Outlined.MoreHoriz, tr("More actions", "Ещё действия"), open, { open = true })
+                androidx.compose.material3.DropdownMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    shape = MaterialTheme.shapes.extraLarge,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ) { moreMenu { open = false } }
+            }
+        }
     }
 }
 

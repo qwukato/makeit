@@ -32,7 +32,7 @@ fun main() = application {
             runBlocking { AppLifecycle.flush() }
             exitApplication()
         },
-        title = "Maket",
+        title = "Makeit",
         icon = MaketIcon,
         state = windowState,
     ) {

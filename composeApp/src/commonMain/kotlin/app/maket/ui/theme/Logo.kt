@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The Maket mark: two rounded squares and two circles on a 2×2 grid.
+ * The Makeit mark: two rounded squares and two circles on a 2×2 grid.
  * Drawn in a unit box so it scales cleanly to any size.
  */
 fun DrawScope.drawMaketMark(color: Color, inset: Float = 0f) {

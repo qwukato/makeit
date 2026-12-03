@@ -151,13 +151,13 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                 }
                 Group(tr("About", "О приложении"))
                 ListItem(
-                    headlineContent = { Text("Maket 1.1") },
+                    headlineContent = { Text("Makeit 1.2") },
                     supportingContent = { Text(tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК.")) },
                     leadingContent = { MaketLogo(40.dp) },
                 )
                 ListItem(
                     headlineContent = { Text(tr("Where files are stored", "Где хранятся файлы")) },
-                    supportingContent = { Text(tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/Maket or Downloads/Maket.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Maket» или «Загрузки/Maket».")) },
+                    supportingContent = { Text(tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/Makeit or Downloads/Makeit.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Makeit» или «Загрузки/Makeit».")) },
                     leadingContent = { Icon(Icons.Outlined.Info, null) },
                 )
                 Spacer(Modifier.padding(16.dp))

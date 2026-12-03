@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
@@ -135,14 +136,12 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
             val cx = l + w / 2f
             val cy = t + h / 2f
             val count = if (type == NodeType.STAR) n * 2 else n
-            for (i in 0 until count) {
+            val pts = (0 until count).map { i ->
                 val ang = -PI / 2 + 2 * PI * i / count
                 val k = if (type == NodeType.STAR && i % 2 == 1) innerRatio.coerceIn(0.05f, 1f) else 1f
-                val px = cx + (w / 2f) * k * cos(ang).toFloat()
-                val py = cy + (h / 2f) * k * sin(ang).toFloat()
-                if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                Offset(cx + (w / 2f) * k * cos(ang).toFloat(), cy + (h / 2f) * k * sin(ang).toFloat())
             }
-            p.close()
+            p.addRoundedPolyline(pts, cornerRadius, closed = true)
         }
         NodeType.PATH, NodeType.LINE -> if (segs.isNotEmpty()) {
             for (s in segs) {
@@ -160,7 +159,10 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
             if (points.isNotEmpty()) {
                 val pts = points.map { Offset(l + it.x, t + it.y) }
                 p.moveTo(pts[0].x, pts[0].y)
-                if (smooth && pts.size > 2) {
+                if (!smooth && cornerRadius > 0f && pts.size > 2) {
+                    p.reset()
+                    p.addRoundedPolyline(pts, cornerRadius, closed)
+                } else if (smooth && pts.size > 2) {
                     for (i in 1 until pts.size - 1) {
                         val mid = Offset((pts[i].x + pts[i + 1].x) / 2f, (pts[i].y + pts[i + 1].y) / 2f)
                         p.quadraticTo(pts[i].x, pts[i].y, mid.x, mid.y)
@@ -169,7 +171,7 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
                 } else {
                     for (i in 1 until pts.size) p.lineTo(pts[i].x, pts[i].y)
                 }
-                if (closed) p.close()
+                if (closed && !(cornerRadius > 0f && !smooth && pts.size > 2)) p.close()
             }
         }
         else -> {
@@ -178,6 +180,69 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
         }
     }
     return p
+}
+
+/** Polyline / polygon with every corner rounded by [radius] (clamped to half of the adjacent edges). */
+fun Path.addRoundedPolyline(pts: List<Offset>, radius: Float, closed: Boolean) {
+    val n = pts.size
+    if (n < 2) return
+    if (radius <= 0f || n < 3) {
+        moveTo(pts[0].x, pts[0].y)
+        for (i in 1 until n) lineTo(pts[i].x, pts[i].y)
+        if (closed) close()
+        return
+    }
+    fun corner(i: Int): Pair<Offset, Offset> {
+        val cur = pts[i]
+        val prev = pts[(i - 1 + n) % n]
+        val next = pts[(i + 1) % n]
+        val d1 = (prev - cur).getDistance()
+        val d2 = (next - cur).getDistance()
+        if (d1 < 0.001f || d2 < 0.001f) return cur to cur
+        val r = min(radius, min(d1, d2) / 2f)
+        return (cur + (prev - cur) / d1 * r) to (cur + (next - cur) / d2 * r)
+    }
+    if (closed) {
+        val last = corner(n - 1)
+        moveTo(last.second.x, last.second.y)
+        for (i in 0 until n) {
+            val (a, b) = corner(i)
+            lineTo(a.x, a.y)
+            quadraticTo(pts[i].x, pts[i].y, b.x, b.y)
+        }
+        close()
+    } else {
+        moveTo(pts[0].x, pts[0].y)
+        for (i in 1 until n - 1) {
+            val (a, b) = corner(i)
+            lineTo(a.x, a.y)
+            quadraticTo(pts[i].x, pts[i].y, b.x, b.y)
+        }
+        lineTo(pts[n - 1].x, pts[n - 1].y)
+    }
+}
+
+/** Brush for a gradient fill, laid out over the node's (unrotated) box. */
+fun app.maket.model.Fill.brush(node: Node): Brush? {
+    if (type == app.maket.model.FillType.SOLID) return null
+    val stopsList = (if (stops.size >= 2) stops else listOf(app.maket.model.GradientStop(0f, color), app.maket.model.GradientStop(1f, color and 0x00FFFFFF)))
+        .sortedBy { it.pos }.map { it.pos.coerceIn(0f, 1f) to it.color.toColor() }.toTypedArray()
+    val c = node.center()
+    return when (type) {
+        app.maket.model.FillType.RADIAL -> Brush.radialGradient(*stopsList, center = c, radius = max(1f, max(node.w, node.h) / 2f))
+        else -> {
+            val a = angle * PI.toFloat() / 180f
+            val dx = cos(a)
+            val dy = sin(a)
+            val ext = kotlin.math.abs(node.w / 2f * dx) + kotlin.math.abs(node.h / 2f * dy)
+            Brush.linearGradient(*stopsList, start = Offset(c.x - dx * ext, c.y - dy * ext), end = Offset(c.x + dx * ext, c.y + dy * ext))
+        }
+    }
+}
+
+fun DrawScope.drawFill(path: Path, f: app.maket.model.Fill, node: Node, alpha: Float) {
+    val b = f.brush(node)
+    if (b != null) drawPath(path, b, alpha = alpha) else drawPath(path, f.color.toColor(), alpha = alpha)
 }
 
 fun DrawScope.drawShadow(node: Node, alpha: Float) {
@@ -215,7 +280,7 @@ fun DrawScope.drawShadow(node: Node, alpha: Float) {
 private fun DrawScope.drawFillsAndStrokes(node: Node, path: Path, alpha: Float) {
     val isOpenPath = (node.type == NodeType.LINE) || (node.type == NodeType.PATH && !node.closed)
     if (!isOpenPath) {
-        node.fills.forEach { f -> if (f.visible) drawPath(path, f.color.toColor(), alpha = alpha) }
+        node.fills.forEach { f -> if (f.visible) drawFill(path, f, node, alpha) }
     }
     node.strokes.forEach { s ->
         if (s.visible && s.width > 0f) {
@@ -247,22 +312,34 @@ fun DrawScope.drawImageNode(node: Node, env: RenderEnv, alpha: Float) {
         if (bmp == null) {
             drawRect(Color(0xFFE6E0E9), Offset(node.x, node.y), Size(node.w, node.h), alpha = alpha)
         } else {
-            // "Fill" scale mode: cover the box and crop
             val iw = bmp.width.toFloat()
             val ih = bmp.height.toFloat()
-            val s = max(node.w / iw, node.h / ih)
-            val sw = node.w / s
-            val sh = node.h / s
-            val sx = (iw - sw) / 2f
-            val sy = (ih - sh) / 2f
-            drawImage(
+            fun drawInto(l: Float, t: Float, w: Float, h: Float) = drawImage(
                 image = bmp,
-                srcOffset = IntOffset(sx.roundToInt().coerceAtLeast(0), sy.roundToInt().coerceAtLeast(0)),
-                srcSize = IntSize(sw.roundToInt().coerceIn(1, bmp.width), sh.roundToInt().coerceIn(1, bmp.height)),
-                dstOffset = IntOffset(node.x.roundToInt(), node.y.roundToInt()),
-                dstSize = IntSize(max(1, node.w.roundToInt()), max(1, node.h.roundToInt())),
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(bmp.width, bmp.height),
+                dstOffset = IntOffset(l.roundToInt(), t.roundToInt()),
+                dstSize = IntSize(max(1, w.roundToInt()), max(1, h.roundToInt())),
                 alpha = alpha,
             )
+            when (node.imageScale) {
+                app.maket.model.ImageScale.STRETCH -> drawInto(node.x, node.y, node.w, node.h)
+                app.maket.model.ImageScale.FIT -> {
+                    val k = min(node.w / iw, node.h / ih)
+                    drawInto(node.x + (node.w - iw * k) / 2f, node.y + (node.h - ih * k) / 2f, iw * k, ih * k)
+                }
+                app.maket.model.ImageScale.CROP -> {
+                    if (node.imgW > 0f && node.imgH > 0f) drawInto(node.x + node.imgX, node.y + node.imgY, node.imgW, node.imgH)
+                    else {
+                        val k = max(node.w / iw, node.h / ih)
+                        drawInto(node.x + (node.w - iw * k) / 2f, node.y + (node.h - ih * k) / 2f, iw * k, ih * k)
+                    }
+                }
+                app.maket.model.ImageScale.FILL -> {
+                    val k = max(node.w / iw, node.h / ih)
+                    drawInto(node.x + (node.w - iw * k) / 2f, node.y + (node.h - ih * k) / 2f, iw * k, ih * k)
+                }
+            }
         }
     }
     node.strokes.forEach { s ->
@@ -284,7 +361,7 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
             val path = node.outline()
             rotate(node.rotation, c) {
                 drawShadow(node, alpha)
-                node.fills.forEach { f -> if (f.visible) drawPath(path, f.color.toColor(), alpha = alpha) }
+                node.fills.forEach { f -> if (f.visible) drawFill(path, f, node, alpha) }
             }
             val kids = tree[node.id].orEmpty()
             if (kids.isNotEmpty()) {
@@ -310,7 +387,21 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
             if (node.id == env.hiddenTextId) return
             rotate(node.rotation, c) {
                 val layout = env.measurer.layoutNode(node)
-                drawText(layout, topLeft = Offset(node.x, node.y), alpha = alpha)
+                val tl = Offset(node.x, node.y)
+                val sh = node.shadow?.takeIf { it.visible }?.let {
+                    androidx.compose.ui.graphics.Shadow(it.color.toColor(), Offset(it.x, it.y), it.blur)
+                }
+                val fills = node.fills.filter { it.visible }
+                fills.forEachIndexed { i, f ->
+                    val b = f.brush(node)
+                    if (b != null) drawText(layout, brush = b, topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
+                    else drawText(layout, color = f.color.toColor(), topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
+                }
+                node.strokes.forEach { s ->
+                    if (s.visible && s.width > 0f) {
+                        drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, drawStyle = Stroke(width = s.width, join = StrokeJoin.Round))
+                    }
+                }
             }
         }
         NodeType.IMAGE -> rotate(node.rotation, c) {

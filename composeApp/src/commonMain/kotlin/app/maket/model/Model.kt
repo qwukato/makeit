@@ -19,12 +19,24 @@ enum class TextAlignment { LEFT, CENTER, RIGHT }
 @Serializable
 enum class FontKind { SANS, SERIF, MONO, CURSIVE, ROBOTO }
 
-/** ARGB color packed into a Long so it serializes cleanly. */
+@Serializable
+enum class FillType { SOLID, LINEAR, RADIAL }
+
+@Serializable
+data class GradientStop(val pos: Float, val color: Long)
+
+/** ARGB color packed into a Long so it serializes cleanly. Gradients use [stops] and [angle] (degrees, 90 = top → bottom). */
 @Serializable
 data class Fill(
     val color: Long = 0xFFD9D9D9,
     val visible: Boolean = true,
+    val type: FillType = FillType.SOLID,
+    val stops: List<GradientStop> = emptyList(),
+    val angle: Float = 90f,
 )
+
+@Serializable
+enum class ImageScale { FILL, FIT, STRETCH, CROP }
 
 @Serializable
 data class StrokeStyle(
@@ -101,6 +113,12 @@ data class Node(
     val innerRatio: Float = 0.45f,
     // Image
     val imageId: String? = null,
+    val imageScale: ImageScale = ImageScale.FILL,
+    // CROP mode: image rectangle in local coordinates; resizing the layer only changes the visible window
+    val imgX: Float = 0f,
+    val imgY: Float = 0f,
+    val imgW: Float = 0f,
+    val imgH: Float = 0f,
     // Effects
     val shadow: Shadow? = null,
     // Auto layout (frames)

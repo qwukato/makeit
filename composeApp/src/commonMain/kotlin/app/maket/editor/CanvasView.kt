@@ -324,6 +324,84 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
             return@awaitEachGesture
         }
 
+        // ---- Shape builder: taps pick regions, drags pan
+        if (state.shapeBuilder != null) {
+            val slop0 = if (touch) viewConfiguration.touchSlop else 3f
+            var moved = false
+            var last = startPos
+            while (true) {
+                val ev = awaitPointerEvent()
+                if (ev.changes.count { it.pressed } >= 2) {
+                    transformLoop(state, -1L)
+                    return@awaitEachGesture
+                }
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) break
+                if ((ch.position - startPos).getDistance() > slop0) moved = true
+                if (moved) state.panBy(ch.position - last)
+                last = ch.position
+                ch.consume()
+            }
+            if (!moved) state.shapeBuilderTap(startWorld)
+            return@awaitEachGesture
+        }
+
+        // ---- Vector point editing
+        if (state.editingPathId != null && state.tool == Tool.SELECT) {
+            val h = state.pathHandleAt(startPos)
+            if (h == -1) {
+                val hit = state.hitTest(startWorld, touch)
+                if (hit?.id != state.editingPathId) state.editingPathId = null
+            } else {
+                val slop0 = if (touch) viewConfiguration.touchSlop else 3f
+                var index = h
+                var dragging = false
+                var longPressed = false
+                val result = withTimeoutOrNull(if (touch && h >= 0) viewConfiguration.longPressTimeoutMillis else 600_000L) {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                        if (!ch.pressed) return@withTimeoutOrNull false
+                        if ((ch.position - startPos).getDistance() > slop0) return@withTimeoutOrNull true
+                    }
+                    false
+                }
+                if (result == null) longPressed = true else dragging = result
+                if (longPressed) {
+                    state.deletePathPoint(h)
+                    while (true) { val ev = awaitPointerEvent(); ev.changes.forEach { it.consume() }; if (ev.changes.none { it.pressed }) break }
+                    return@awaitEachGesture
+                }
+                if (index <= -2) {
+                    // Midpoint: insert a new point there (tap or drag)
+                    val after = -index - 2
+                    state.insertPathPoint(after, startWorld)
+                    index = after + 1
+                }
+                if (dragging || h <= -2) {
+                    if (h >= 0) state.checkpoint()
+                    state.interacting = true
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val w = state.toWorld(ch.position)
+                            if (!ch.pressed) {
+                                state.movePathPoint(index, w, record = false)
+                                state.commit(state.nodes, record = false)
+                                break
+                            }
+                            state.movePathPoint(index, w, record = false)
+                            ch.consume()
+                        }
+                    } finally {
+                        state.interacting = false
+                    }
+                }
+                return@awaitEachGesture
+            }
+        }
+
         // Decide what a drag would do
         var intent = Intent.NONE
         var handle: Handle? = null
@@ -546,6 +624,10 @@ private fun handleTap(
                     state.startTextEditing(target.id)
                     return
                 }
+                if ((target.type == NodeType.PATH || target.type == NodeType.LINE) && target.segs.isEmpty()) {
+                    state.startPointEditing(target.id)
+                    return
+                }
                 if (target.isContainer) {
                     val raw = state.hitTest(world, touch)
                     if (raw != null) {
@@ -665,7 +747,7 @@ private fun DrawScope.drawOverlays(
         } else {
             polygon(single.corners().map { state.toScreen(it) }, primary, 1.5f * d)
         }
-        if (state.editingTextId == null) {
+        if (state.editingTextId == null && state.editingPathId == null && state.shapeBuilder == null) {
             val locked = sel.any { map.isEffectivelyLocked(it) }
             if (!locked) {
                 val hs = state.handlePositions()
@@ -696,6 +778,52 @@ private fun DrawScope.drawOverlays(
                 drawRoundRect(primary, tl, Size(w, h), CornerRadius(h / 2f, h / 2f))
                 drawText(layout, topLeft = Offset(tl.x + padH, tl.y + padV))
             }
+        }
+    }
+
+    // Shape builder regions
+    state.shapeBuilder?.let { sb ->
+        withTransform({
+            translate(state.offset.x, state.offset.y)
+            scale(state.scale, state.scale, Offset.Zero)
+        }) {
+            sb.regions.forEachIndexed { i, r ->
+                when {
+                    i in sb.removed -> {
+                        drawPath(r.path, surface.copy(alpha = 0.82f))
+                        drawPath(r.path, labelColor.copy(alpha = 0.5f), style = Stroke(1f * d / state.scale, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f * d / state.scale, 4f * d / state.scale))))
+                    }
+                    i in sb.selected -> {
+                        drawPath(r.path, primary.copy(alpha = 0.28f))
+                        drawPath(r.path, primary, style = Stroke(2f * d / state.scale))
+                    }
+                    sb.merged.any { i in it } -> {
+                        drawPath(r.path, guideColor.copy(alpha = 0.18f))
+                        drawPath(r.path, primary.copy(alpha = 0.7f), style = Stroke(1f * d / state.scale))
+                    }
+                    else -> drawPath(r.path, primary.copy(alpha = 0.7f), style = Stroke(1f * d / state.scale))
+                }
+            }
+        }
+    }
+
+    // Vector point editing
+    state.editingPathId?.let { map[it] }?.let { n ->
+        val pts = n.worldPoints().map { state.toScreen(it) }
+        val segCount = if (n.closed) pts.size else pts.size - 1
+        for (i in 0 until segCount) {
+            val a = pts[i]
+            val b = pts[(i + 1) % pts.size]
+            drawLine(primary, a, b, 1.5f * d)
+            if ((b - a).getDistance() > 40f * d) {
+                val m = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+                drawCircle(surface, 4f * d, m)
+                drawCircle(primary.copy(alpha = 0.6f), 4f * d, m, style = Stroke(1.2f * d))
+            }
+        }
+        pts.forEach { p ->
+            drawRect(Color.White, Offset(p.x - 5f * d, p.y - 5f * d), Size(10f * d, 10f * d))
+            drawRect(primary, Offset(p.x - 5f * d, p.y - 5f * d), Size(10f * d, 10f * d), style = Stroke(1.5f * d))
         }
     }
 

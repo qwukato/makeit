@@ -19,7 +19,7 @@ object Samples {
         fun add(n: Node) = nodes.add(n)
         add(Node("f1", NodeType.FRAME, "Главная", x = 0f, y = 0f, w = 412f, h = 917f, fills = listOf(Fill(0xFFFEF7FF))))
         add(Node("bar", NodeType.RECT, "App bar", "f1", 0f, 0f, 412f, 112f, fills = listOf(Fill(0xFFF3EDF7))))
-        add(Node("title", NodeType.TEXT, "Заголовок", "f1", 24f, 56f, 300f, 36f, text = "Привет, Maket", fontSize = 28f, fills = listOf(Fill(0xFF1D1B20))))
+        add(Node("title", NodeType.TEXT, "Заголовок", "f1", 24f, 56f, 300f, 36f, text = "Привет, Makeit", fontSize = 28f, fills = listOf(Fill(0xFF1D1B20))))
         add(Node("avatar", NodeType.ELLIPSE, "Аватар", "f1", 340f, 56f, 40f, 40f, fills = listOf(Fill(0xFFEADDFF))))
         add(Node("card", NodeType.RECT, "Карточка", "f1", 16f, 136f, 380f, 200f, cornerRadius = 24f, fills = listOf(Fill(0xFFEADDFF)), shadow = Shadow()))
         add(Node("cardText", NodeType.TEXT, "Текст карточки", "f1", 40f, 160f, 300f, 24f, text = "Новый проект", fontSize = 22f, fontWeight = 500, fills = listOf(Fill(0xFF4F378B))))

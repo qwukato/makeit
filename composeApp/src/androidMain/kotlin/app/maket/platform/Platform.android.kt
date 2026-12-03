@@ -121,7 +121,7 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (isImage) MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             else MediaStore.Downloads.EXTERNAL_CONTENT_URI
-            val relative = (if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/Maket"
+            val relative = (if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/Makeit"
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -129,9 +129,9 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
             }
             val uri = ctx.contentResolver.insert(collection, values) ?: return null
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
-            if (isImage) "Галерея › Pictures/Maket" else "Загрузки › Maket"
+            if (isImage) "Галерея › Pictures/Makeit" else "Загрузки › Makeit"
         } else {
-            val dir = File(ctx.getExternalFilesDir(null), "Maket").apply { mkdirs() }
+            val dir = File(ctx.getExternalFilesDir(null), "Makeit").apply { mkdirs() }
             val f = File(dir, fileName)
             FileOutputStream(f).use { it.write(bytes) }
             f.absolutePath

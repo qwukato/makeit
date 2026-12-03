@@ -1,4 +1,4 @@
-rootProject.name = "Maket"
+rootProject.name = "Makeit"
 
 pluginManagement {
     repositories {
