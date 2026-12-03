@@ -16,19 +16,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AlignHorizontalCenter
-import androidx.compose.material.icons.outlined.AlignHorizontalLeft
-import androidx.compose.material.icons.outlined.AlignHorizontalRight
+import androidx.compose.material.icons.automirrored.outlined.AlignHorizontalLeft
+import androidx.compose.material.icons.automirrored.outlined.AlignHorizontalRight
 import androidx.compose.material.icons.outlined.AlignVerticalBottom
 import androidx.compose.material.icons.outlined.AlignVerticalCenter
 import androidx.compose.material.icons.outlined.AlignVerticalTop
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.FormatAlignCenter
-import androidx.compose.material.icons.outlined.FormatAlignLeft
-import androidx.compose.material.icons.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -295,9 +295,9 @@ private fun SelectionHeader(state: EditorState, sel: List<Node>) {
 private fun AlignSection(state: EditorState, count: Int) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         val items: List<Triple<ImageVector, String, AlignOp>> = listOf(
-            Triple(Icons.Outlined.AlignHorizontalLeft, "По левому краю", AlignOp.LEFT),
+            Triple(Icons.AutoMirrored.Outlined.AlignHorizontalLeft, "По левому краю", AlignOp.LEFT),
             Triple(Icons.Outlined.AlignHorizontalCenter, "По центру горизонтально", AlignOp.HCENTER),
-            Triple(Icons.Outlined.AlignHorizontalRight, "По правому краю", AlignOp.RIGHT),
+            Triple(Icons.AutoMirrored.Outlined.AlignHorizontalRight, "По правому краю", AlignOp.RIGHT),
             Triple(Icons.Outlined.AlignVerticalTop, "По верхнему краю", AlignOp.TOP),
             Triple(Icons.Outlined.AlignVerticalCenter, "По центру вертикально", AlignOp.VCENTER),
             Triple(Icons.Outlined.AlignVerticalBottom, "По нижнему краю", AlignOp.BOTTOM),
@@ -374,7 +374,7 @@ private fun AutoLayoutSection(state: EditorState, n: Node) {
                 onClick = { upd("dir") { it.copy(direction = LayoutDirection.HORIZONTAL) } },
                 shape = SegmentedButtonDefaults.itemShape(1, 2),
                 icon = {},
-            ) { Icon(Icons.Outlined.ArrowForward, "Горизонтально", Modifier.size(18.dp)) }
+            ) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Горизонтально", Modifier.size(18.dp)) }
         }
     }
     FieldRow {
@@ -448,9 +448,9 @@ private fun TextSection(state: EditorState, n: Node) {
     FieldRow {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
             val opts = listOf(
-                TextAlignment.LEFT to Icons.Outlined.FormatAlignLeft,
+                TextAlignment.LEFT to Icons.AutoMirrored.Outlined.FormatAlignLeft,
                 TextAlignment.CENTER to Icons.Outlined.FormatAlignCenter,
-                TextAlignment.RIGHT to Icons.Outlined.FormatAlignRight,
+                TextAlignment.RIGHT to Icons.AutoMirrored.Outlined.FormatAlignRight,
             )
             opts.forEachIndexed { i, (a, icon) ->
                 SegmentedButton(

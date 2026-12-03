@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowRightAlt
+import androidx.compose.material.icons.automirrored.outlined.ArrowRightAlt
 import androidx.compose.material.icons.outlined.ChangeHistory
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Close
@@ -64,7 +64,7 @@ fun Tool.icon(): ImageVector = when (this) {
     Tool.RECT -> Icons.Outlined.CheckBoxOutlineBlank
     Tool.ELLIPSE -> Icons.Outlined.RadioButtonUnchecked
     Tool.LINE -> Icons.Outlined.HorizontalRule
-    Tool.ARROW -> Icons.Outlined.ArrowRightAlt
+    Tool.ARROW -> Icons.AutoMirrored.Outlined.ArrowRightAlt
     Tool.POLYGON -> Icons.Outlined.ChangeHistory
     Tool.STAR -> Icons.Outlined.StarBorder
     Tool.TEXT -> Icons.Outlined.Title

@@ -28,16 +28,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -331,7 +331,7 @@ private fun EditorTopBar(
     var more by remember { mutableStateOf(false) }
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        navigationIcon = { TipIconButton(Icons.Outlined.ArrowBack, "К файлам", onBack) },
+        navigationIcon = { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "К файлам", onBack) },
         title = {
             Column(Modifier.clickable(onClick = onRename)) {
                 Text(state.document.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -339,8 +339,8 @@ private fun EditorTopBar(
             }
         },
         actions = {
-            TipIconButton(Icons.Outlined.Undo, "Отменить" + if (isDesktopPlatform) " (Ctrl+Z)" else "", { state.undo() }, enabled = state.canUndo)
-            TipIconButton(Icons.Outlined.Redo, "Повторить" + if (isDesktopPlatform) " (Ctrl+Shift+Z)" else "", { state.redo() }, enabled = state.canRedo)
+            TipIconButton(Icons.AutoMirrored.Outlined.Undo, "Отменить" + if (isDesktopPlatform) " (Ctrl+Z)" else "", { state.undo() }, enabled = state.canUndo)
+            TipIconButton(Icons.AutoMirrored.Outlined.Redo, "Повторить" + if (isDesktopPlatform) " (Ctrl+Shift+Z)" else "", { state.redo() }, enabled = state.canRedo)
             TipIconButton(Icons.Outlined.Layers, if (expanded) "Показать/скрыть слои" else "Слои и страницы", onLayers)
             if (expanded) TipIconButton(Icons.Outlined.PlayArrow, "Презентация", { state.finishTextEditing(); state.presenting = true })
             Box {
