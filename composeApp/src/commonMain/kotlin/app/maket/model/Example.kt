@@ -108,14 +108,14 @@ object Example {
         val tips = if (app.maket.ui.I18n.ru) listOf(
             "Нажмите на объект, чтобы выбрать его",
             "Перетащите, чтобы переместить",
-            "Снизу откроется панель свойств — там цвет",
+            "Цвет — кружок в нижней панели",
             "Два пальца — двигать и масштабировать",
             "Касание двумя пальцами — отменить",
             "Долгое нажатие — меню действий",
         ) else listOf(
             "Tap any object to select it",
             "Drag to move it around",
-            "Properties open at the bottom — change color there",
+            "Tap the color dot below to recolor",
             "Use two fingers to pan and zoom",
             "Two-finger tap to undo",
             "Long press for more actions",

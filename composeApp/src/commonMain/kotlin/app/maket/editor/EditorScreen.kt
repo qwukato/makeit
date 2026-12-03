@@ -419,7 +419,8 @@ private fun FloatingTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FloatingPill { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to files", "К файлам"), onBack) }
-        FloatingPill(Modifier.weight(1f, fill = false)) {
+        Box(Modifier.weight(1f)) {
+        FloatingPill(Modifier.align(Alignment.CenterStart)) {
             Column(
                 Modifier
                     .clip(CircleShape)
@@ -429,11 +430,11 @@ private fun FloatingTopBar(
                 Text(state.document.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(state.page.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                    Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
+        }
         FloatingPill {
             TipIconButton(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить") + if (isDesktopPlatform) "  Ctrl+Z" else "", { state.undo() }, enabled = state.canUndo)
             TipIconButton(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить") + if (isDesktopPlatform) "  Ctrl+Shift+Z" else "", { state.redo() }, enabled = state.canRedo)

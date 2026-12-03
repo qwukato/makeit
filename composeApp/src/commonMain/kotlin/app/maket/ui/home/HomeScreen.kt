@@ -84,6 +84,7 @@ import app.maket.editor.ImageCache
 import app.maket.editor.RenderEnv
 import app.maket.editor.buildTree
 import app.maket.editor.drawNode
+import app.maket.editor.fadingEdges
 import app.maket.editor.toColor
 import app.maket.model.DocTemplate
 import app.maket.model.DocTemplates
@@ -166,9 +167,11 @@ fun HomeScreen(
                     SectionTitle(tr("Start something new", "Создать новое"))
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "templates") {
+                    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
                     LazyRow(
+                        state = ls,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 0.dp),
+                        modifier = Modifier.fadingEdges(if (ls.canScrollBackward) 1f else 0f, if (ls.canScrollForward) 1f else 0f, 24.dp),
                     ) {
                         items(DocTemplates) { t -> TemplateCard(t) { Haptics.play(Haptic.CLICK); onCreate(t) } }
                     }
@@ -203,7 +206,12 @@ fun HomeScreen(
                     SectionTitle(tr("Gestures & tips", "Жесты и советы"))
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "tips") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyRow(
+                        state = ls,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fadingEdges(if (ls.canScrollBackward) 1f else 0f, if (ls.canScrollForward) 1f else 0f, 24.dp),
+                    ) {
                         items(tips()) { TipCard(it) }
                     }
                 }
@@ -491,7 +499,7 @@ private fun EmptyRecents(searching: Boolean, onExample: () -> Unit) {
 private data class Tip(val icon: ImageVector, val title: String, val body: String)
 
 private fun tips() = listOf(
-    Tip(MaketIcons.Fill, tr("Change a color", "Сменить цвет"), tr("Tap a layer — the Fill tab opens below with a palette.", "Нажмите на слой — снизу откроется вкладка «Заливка» с палитрой.")),
+    Tip(MaketIcons.Fill, tr("Change a color", "Сменить цвет"), tr("Select a layer and tap the color dot in the bottom bar.", "Выберите слой и нажмите на цветной кружок в нижней панели.")),
     Tip(Icons.Outlined.TouchApp, tr("Two-finger tap", "Касание двумя пальцами"), tr("Undo instantly. Three fingers redo.", "Мгновенная отмена. Тремя пальцами — повтор.")),
     Tip(MaketIcons.Layers, tr("Reorder layers", "Порядок слоёв"), tr("Open Layers and long-press a row to drag it.", "Откройте «Слои» и потяните строку после долгого нажатия.")),
     Tip(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут"), tr("Stack items with even spacing, like real app UI.", "Ровные отступы между элементами, как в настоящем интерфейсе.")),
