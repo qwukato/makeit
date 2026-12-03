@@ -110,7 +110,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
             packageName = "Maket"
             packageVersion = appVersion
-            description = "Maket — дизайн интерфейсов"
+            description = "Maket UI design editor"
             vendor = "Maket"
             windows {
                 menu = true

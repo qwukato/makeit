@@ -105,6 +105,11 @@ jobs:
       - name: Build MSI
         run: ./gradlew :composeApp:packageMsi --stacktrace --no-daemon
 
+      - name: Show packager log
+        if: failure()
+        shell: bash
+        run: cat composeApp/build/compose/logs/packageMsi/*.txt || true
+
       - name: Collect MSI
         shell: bash
         run: |
