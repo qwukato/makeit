@@ -336,9 +336,6 @@ class EditorState(initial: Document) {
         if (deep) return hit
         val map = nodeMap
         val chain = listOf(hit) + map.ancestors(hit)
-        // Clicking inside an already selected group selects its child on the way to the hit
-        val selIdx = chain.indexOfFirst { it.id in selection && it.type == NodeType.GROUP && it.id != hit.id }
-        if (selIdx > 0) return chain[selIdx - 1]
         // Once inside a group, siblings stay directly selectable
         for (n in chain) {
             val pid = n.parentId ?: continue
@@ -525,6 +522,8 @@ class EditorState(initial: Document) {
             val n = map[id] ?: continue
             val parent = n.parentId?.let { map[it] }
             if (parent != null && parent.type == NodeType.GROUP) continue
+            // Top-level frames (screens) are never nested by dragging them around
+            if (n.parentId == null && n.type == NodeType.FRAME) continue
             val exclude = list.descendantIds(id) + id
             val target = frameAt(world, exclude)
             if (target?.id != n.parentId) {

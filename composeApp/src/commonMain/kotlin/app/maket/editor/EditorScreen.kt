@@ -279,9 +279,6 @@ fun EditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FloatingToolbar(state, expanded, onInsertImage = ::insertImage)
                         }
-                        if (!expanded && state.tool == Tool.SELECT && state.editingTextId == null) {
-                            MultiSelectChip(state)
-                        }
                     }
                     if (expanded) {
                         ZoomChip(state, Modifier.align(Alignment.BottomEnd).padding(16.dp))

@@ -443,7 +443,10 @@ private fun handleTap(
     when (tool) {
         Tool.SELECT -> {
             if (target == null) {
-                if (!shift) state.clearSelection()
+                if (!shift || state.multiSelect) {
+                    state.clearSelection()
+                    state.multiSelect = false
+                }
                 return
             }
             if (isDouble) {

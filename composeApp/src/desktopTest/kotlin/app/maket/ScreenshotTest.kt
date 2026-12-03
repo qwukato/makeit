@@ -89,8 +89,24 @@ class ScreenshotTest {
     }
 
     @Test
-    fun editorPhoneSelection() = shot("editor_phone_selection", 412 * 2, 900 * 2, 2f, actions = { tap(it, 412f, 700f) }) {
+    fun editorPhoneSelection() = shot("editor_phone_selection", 412 * 2, 900 * 2, 2f, actions = { tap(it, 230f, 760f) }) {
         Themed { Editor() }
+    }
+
+    @Test
+    fun designPanelPhone() = shot("design_panel_phone", 412 * 2, 1400 * 2, 2f) {
+        Themed {
+            val st = androidx.compose.runtime.remember { app.maket.editor.EditorState(Samples.doc()).apply { selection = setOf("card") } }
+            app.maket.editor.DesignPanel(st, compact = true, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    @Test
+    fun layersPanelPhoneDark() = shot("layers_panel_dark", 412 * 2, 900 * 2, 2f) {
+        Themed(dark = true) {
+            val st = androidx.compose.runtime.remember { app.maket.editor.EditorState(Samples.doc()).apply { selection = setOf("row1") } }
+            app.maket.editor.LayersPanel(st, Modifier.fillMaxSize())
+        }
     }
 
     @Test

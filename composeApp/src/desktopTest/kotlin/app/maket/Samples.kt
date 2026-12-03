@@ -37,8 +37,8 @@ object Samples {
         }
         add(Node("line", NodeType.LINE, "Стрелка", "f1", 40f, 760f, 200f, 0f, points = listOf(app.maket.model.Pt(0f, 0f), app.maket.model.Pt(200f, 0f)), strokes = listOf(StrokeStyle(0xFF7D5260, 3f)), arrowEnd = true))
         add(Node("f2", NodeType.FRAME, "Профиль", x = 492f, y = 0f, w = 412f, h = 917f, fills = listOf(Fill(0xFFFFFFFF))))
-        add(Node("p1", NodeType.ELLIPSE, "Фото", "f2", 146f, 80f, 120f, 120f, fills = listOf(Fill(0xFFD0BCFF))))
-        add(Node("p2", NodeType.TEXT, "Имя", "f2", 100f, 220f, 212f, 32f, text = "Анна Смирнова", fontSize = 24f, textAlign = TextAlignment.CENTER, fills = listOf(Fill(0xFF1D1B20))))
+        add(Node("p1", NodeType.ELLIPSE, "Фото", "f2", 638f, 80f, 120f, 120f, fills = listOf(Fill(0xFFD0BCFF))))
+        add(Node("p2", NodeType.TEXT, "Имя", "f2", 592f, 220f, 212f, 32f, text = "Анна Смирнова", fontSize = 24f, textAlign = TextAlignment.CENTER, fills = listOf(Fill(0xFF1D1B20))))
         return Document(
             id = "sample",
             name = "Мобильное приложение",

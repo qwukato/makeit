@@ -185,7 +185,7 @@ fun NumberField(
         var scrubAcc by remember { mutableFloatStateOf(0f) }
         Box(
             Modifier
-                .width(30.dp)
+                .width(if (label.isEmpty()) 12.dp else 30.dp)
                 .fillMaxHeight()
                 .pointerHoverIcon(PointerIcon.Hand)
                 .pointerInput(enabled) {

@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.maket.ui.components.TipIconButton
+import app.maket.ui.components.TipToggleButton
 
 fun Tool.icon(): ImageVector = when (this) {
     Tool.SELECT -> Icons.Outlined.NearMe
@@ -208,7 +209,7 @@ fun SelectionBar(
                 Spacer(Modifier.width(8.dp))
                 Text("Свойства")
             }
-            TipIconButton(Icons.Outlined.Layers, "Слои", onLayers)
+            TipToggleButton(Icons.Outlined.SelectAll, "Выбор нескольких", state.multiSelect, { state.multiSelect = it }, size = 44.dp)
             TipIconButton(Icons.Outlined.ContentCopy, "Дублировать", { state.duplicate() })
             TipIconButton(Icons.Outlined.Delete, "Удалить", { state.deleteSelection() })
             TipIconButton(Icons.Outlined.MoreHoriz, "Ещё", onMore)

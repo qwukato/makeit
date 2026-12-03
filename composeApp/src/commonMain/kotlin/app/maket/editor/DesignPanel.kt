@@ -598,9 +598,9 @@ private fun PaintRow(
     label: String? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Surface(
             onClick = onPick,
@@ -619,9 +619,9 @@ private fun PaintRow(
                 )
             }
         }
-        NumberField("", (((color shr 24) and 0xFF) / 255f * 100f).roundToInt().toFloat(), onAlpha, Modifier.width(80.dp), min = 0f, max = 100f, suffix = "%")
-        TipIconButton(if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (visible) "Скрыть" else "Показать", onToggle)
-        TipIconButton(Icons.Outlined.Remove, "Удалить", onRemove)
+        NumberField("", (((color shr 24) and 0xFF) / 255f * 100f).roundToInt().toFloat(), onAlpha, Modifier.width(76.dp), min = 0f, max = 100f, suffix = "%")
+        TipIconButton(if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (visible) "Скрыть" else "Показать", onToggle, Modifier.size(36.dp))
+        TipIconButton(Icons.Outlined.Remove, "Удалить", onRemove, Modifier.size(36.dp))
     }
 }
 
