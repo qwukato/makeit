@@ -261,7 +261,7 @@ fun EditorScreen(
                             }
                         }
 
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             state.nodes.isEmpty() && state.tool == Tool.SELECT,
                             enter = fadeIn(Motion.effects()) + scaleIn(Motion.spatial(), initialScale = 0.92f),
                             exit = fadeOut(Motion.effects()),
