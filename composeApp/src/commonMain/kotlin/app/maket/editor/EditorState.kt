@@ -143,6 +143,12 @@ class EditorState(initial: Document) {
     var interacting by mutableStateOf(false)
     /** True while the canvas is being panned with the middle mouse button. */
     var panning by mutableStateOf(false)
+    /** Phone property dock: open only when the user asks for it. */
+    var dockOpen by mutableStateOf(false)
+    var dockSection by mutableStateOf<Section?>(null)
+    /** Space covered by floating chrome, in px — used when fitting content to the screen. */
+    var insetTop = 0f
+    var insetBottom = 0f
     var contextMenuAt by mutableStateOf<Offset?>(null)
     var activeOverlay by mutableStateOf<String?>(null) // live label (size / angle) shown while dragging
     var settings by mutableStateOf(AppSettings())
@@ -206,9 +212,10 @@ class EditorState(initial: Document) {
             applyView(1f, canvasCenter() - (rect?.center ?: Offset.Zero), animate)
             return
         }
-        val pad = 32f * density
-        val bottomPad = if (canvasSize.height > 700f * density) 96f * density else 32f * density
-        val aw = max(1f, canvasSize.width - pad * 2)
+        val side = 24f * density
+        val pad = insetTop + 24f * density
+        val bottomPad = insetBottom + 24f * density
+        val aw = max(1f, canvasSize.width - side * 2)
         val ah = max(1f, canvasSize.height - pad - bottomPad)
         val s = min(aw / max(rect.width, 1f), ah / max(rect.height, 1f)).coerceIn(MIN_SCALE, maxScale)
         applyView(
@@ -1075,6 +1082,13 @@ class EditorState(initial: Document) {
         } else setOf(id)
     }
 
+    fun openDock(section: Section? = null) {
+        if (selection.isEmpty()) return
+        if (section != null) dockSection = section
+        dockOpen = true
+        Haptics.play(Haptic.CLICK)
+    }
+
     fun selectAll() {
         val parent = selectedNodes.firstOrNull()?.parentId
         selection = nodes.filter { it.parentId == parent && it.visible && !it.locked }.map { it.id }.toSet()
@@ -1083,6 +1097,7 @@ class EditorState(initial: Document) {
     fun clearSelection() {
         finishTextEditing()
         selection = emptySet()
+        dockOpen = false
     }
 
     fun selectChildren() {
@@ -1102,6 +1117,7 @@ class EditorState(initial: Document) {
         val n = selection.size
         commit(nodes.removeWithDescendants(selection))
         selection = emptySet()
+        dockOpen = false
         toast(if (n == 1) tr("Deleted", "Удалено") else tr("Deleted $n layers", "Удалено слоёв: $n"))
         app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
     }

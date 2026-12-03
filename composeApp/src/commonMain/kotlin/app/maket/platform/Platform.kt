@@ -42,6 +42,12 @@ expect fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
 /** Adds a gaussian blur to the paint (used for drop shadows). Returns false if the platform canvas can't blur. */
 expect fun applyBlur(paint: Paint, radius: Float): Boolean
 
+/**
+ * Draws a soft drop shadow of [path] with the platform's native blur if available.
+ * Returns false when the caller has to fall back to an approximation.
+ */
+expect fun drawNativeShadow(canvas: androidx.compose.ui.graphics.Canvas, path: androidx.compose.ui.graphics.Path, color: androidx.compose.ui.graphics.Color, blur: Float, dx: Float, dy: Float): Boolean
+
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 

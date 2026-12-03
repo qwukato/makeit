@@ -94,7 +94,7 @@ class ScreenshotTest {
 
     @Test
     fun editorPhoneDock() = shot("editor_phone_dock", 412 * 2, 900 * 2, 2f) {
-        Themed { EditorScreen(fitted(), AppSettings(showHints = false), {}, {}, {}, initialSelection = setOf(idOf("Hero card"))) }
+        Themed { EditorScreen(fitted(), AppSettings(showHints = false), {}, {}, {}, initialSelection = setOf(idOf("Hero card")), initialDockOpen = true) }
     }
 
     @Test

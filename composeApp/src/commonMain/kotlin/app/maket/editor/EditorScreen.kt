@@ -7,6 +7,37 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.FlipToFront
+import androidx.compose.material.icons.outlined.LayersClear
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.pressScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,8 +144,9 @@ fun EditorScreen(
     onSave: (Document) -> Unit,
     onExit: (Document) -> Unit,
     initialSelection: Set<String> = emptySet(),
+    initialDockOpen: Boolean = false,
 ) {
-    val state = remember(initial.id) { EditorState(initial).apply { selection = initialSelection } }
+    val state = remember(initial.id) { EditorState(initial).apply { selection = initialSelection; dockOpen = initialDockOpen } }
     state.settings = settings
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -167,6 +199,7 @@ fun EditorScreen(
             state.contextMenuAt != null -> state.contextMenuAt = null
             state.penPoints.isNotEmpty() -> state.finishPen(close = false)
             state.tool != Tool.SELECT -> state.tool = Tool.SELECT
+            state.dockOpen -> state.dockOpen = false
             state.selection.isNotEmpty() -> state.clearSelection()
             else -> exit()
         }
@@ -185,6 +218,7 @@ fun EditorScreen(
             .onKeyEvent { handleShortcut(state, it, ::insertImage) }
     ) {
         val expanded = maxWidth >= 840.dp
+        val density = LocalDensity.current
         val onCanvasFocus = {
             focusManager.clearFocus()
             try {
@@ -195,62 +229,67 @@ fun EditorScreen(
         }
         val menu: @Composable (Offset) -> Unit = { pos ->
             Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
-                DropdownMenu(expanded = true, onDismissRequest = { state.contextMenuAt = null }) {
-                    EditorMenuItems(state, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
+                DropdownMenu(expanded = true, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.large) {
+                    ActionMenu(state, compact = !expanded, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
                 }
             }
         }
-        val showDock = !expanded && state.selection.isNotEmpty() && state.editingTextId == null && state.penPoints.isEmpty()
+        val hasSelection = state.selection.isNotEmpty() && state.editingTextId == null && state.penPoints.isEmpty()
+        val showDock = !expanded && hasSelection && state.dockOpen
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        // Tell the viewport how much of the canvas is covered by floating chrome
+        state.insetTop = with(density) { (statusTop + 64.dp + 52.dp).toPx() }
+        state.insetBottom = with(density) { 104.dp.toPx() }
 
         val content: @Composable () -> Unit = {
-            Column(Modifier.fillMaxSize().imePadding()) {
-                EditorTopBar(
-                    state = state,
-                    expanded = expanded,
-                    settings = settings,
-                    onSettingsChange = onSettingsChange,
-                    onBack = ::exit,
-                    onRename = { renamingDoc = true },
-                    onLayers = { if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() } },
-                    onShortcuts = { showShortcuts = true },
-                    onInsertImage = ::insertImage,
-                )
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    if (expanded && showLayersPanel) {
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(272.dp).fillMaxHeight()) {
+            Row(Modifier.fillMaxSize().imePadding()) {
+                if (expanded && showLayersPanel) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(272.dp).fillMaxHeight()) {
+                        Column(Modifier.statusBarsPadding()) {
+                            Spacer(Modifier.height(72.dp))
                             LayersPanel(state, Modifier.fillMaxSize())
                         }
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
 
-                        // Navigation strip + hints at the top
+                    // ---------------- floating top chrome
+                    Column(
+                        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FloatingTopBar(
+                            state = state,
+                            expanded = expanded,
+                            settings = settings,
+                            onSettingsChange = onSettingsChange,
+                            onBack = ::exit,
+                            onRename = { renamingDoc = true },
+                            onPages = { if (expanded) showLayersPanel = true else scope.launch { drawer.open() } },
+                            onShortcuts = { showShortcuts = true },
+                            onInsertImage = ::insertImage,
+                        )
+                        FrameStrip(state)
                         Column(
-                            Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp).widthIn(max = 520.dp),
+                            Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).widthIn(max = 520.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             AnimatedVisibility(
-                                !state.interacting && state.editingTextId == null,
-                                enter = fadeIn(Motion.effects()),
-                                exit = fadeOut(Motion.effects()),
-                            ) {
-                                NavigatorStrip(state)
-                            }
-                            AnimatedVisibility(
                                 settings.showHints,
-                                enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { -it / 2 },
-                                exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 2 },
+                                enter = fadeIn(Motion.effects()) + expandVertically(Motion.intSizeSmooth),
+                                exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.intSizeSmooth),
                             ) {
                                 HintCard(expanded) { onSettingsChange(settings.copy(showHints = false)) }
                             }
                             AnimatedVisibility(
                                 state.tool != Tool.SELECT,
-                                enter = fadeIn(Motion.effects()) + scaleIn(Motion.fastSpatial(), initialScale = 0.85f),
-                                exit = fadeOut(Motion.effects()) + scaleOut(targetScale = 0.9f),
+                                enter = fadeIn(Motion.effects()),
+                                exit = fadeOut(Motion.effects()),
                             ) {
-                                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.inverseSurface) {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface) {
                                     Text(
                                         state.tool.hint(),
                                         style = MaterialTheme.typography.labelLarge,
@@ -260,54 +299,74 @@ fun EditorScreen(
                                 }
                             }
                         }
-
-                        androidx.compose.animation.AnimatedVisibility(
-                            state.nodes.isEmpty() && state.tool == Tool.SELECT,
-                            enter = fadeIn(Motion.effects()) + scaleIn(Motion.spatial(), initialScale = 0.92f),
-                            exit = fadeOut(Motion.effects()),
-                            modifier = Modifier.align(Alignment.Center),
-                        ) {
-                            EmptyCanvas(state)
-                        }
-
-                        // Bottom controls
-                        Column(
-                            Modifier.align(Alignment.BottomCenter).then(if (showDock) Modifier else Modifier.navigationBarsPadding())
-                                .padding(bottom = 16.dp, start = 16.dp, end = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            SnackbarHost(snackbar)
-                            AnimatedVisibility(
-                                state.penPoints.isNotEmpty(),
-                                enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { it / 2 },
-                                exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { it / 2 },
-                            ) { PenBar(state) }
-                            AnimatedVisibility(
-                                visible = !showDock && state.editingTextId == null,
-                                enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { it },
-                                exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { it },
-                            ) {
-                                FloatingToolbar(state, expanded, onInsertImage = ::insertImage, onInsert = { inserting = true })
-                            }
-                        }
-                        // Property dock floats over the canvas, so the canvas never resizes or jumps.
-                        // It steps aside while you drag and comes back when you let go.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showDock && !state.interacting,
-                            enter = slideInVertically(Motion.intOffsetSpatial) { it } + fadeIn(Motion.effects()),
-                            exit = slideOutVertically(Motion.intOffsetSmooth) { it } + fadeOut(Motion.effects()),
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        ) {
-                            PropertyDock(state)
-                        }
-
                     }
-                    if (expanded) {
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(320.dp).fillMaxHeight()) {
-                            DesignPanel(state, compact = false, modifier = Modifier.fillMaxSize())
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        state.nodes.isEmpty() && state.tool == Tool.SELECT,
+                        enter = fadeIn(Motion.effects()),
+                        exit = fadeOut(Motion.effects()),
+                        modifier = Modifier.align(Alignment.Center),
+                    ) {
+                        EmptyCanvas(state)
+                    }
+
+                    // ---------------- floating bottom chrome
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp, start = 16.dp, end = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SwipeableSnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
+                        AnimatedVisibility(
+                            state.penPoints.isNotEmpty(),
+                            enter = fadeIn(Motion.effects()),
+                            exit = fadeOut(Motion.effects()),
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) { PenBar(state) }
+                        // Layers button + zoom on the left, like a mini map control
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val layersInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = {
+                                    Haptics.play(Haptic.CLICK)
+                                    if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() }
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shadowElevation = 3.dp,
+                                interactionSource = layersInteraction,
+                                modifier = Modifier.size(48.dp).pressScale(layersInteraction, 0.9f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), Modifier.size(22.dp))
+                                }
+                            }
+                            ZoomChip(state, Modifier)
                         }
+                        BottomBar(
+                            state = state,
+                            expanded = expanded,
+                            showSelection = hasSelection && !expanded,
+                            onInsertImage = ::insertImage,
+                            onInsert = { inserting = true },
+                            selectionMenu = { dismiss -> ActionMenu(state, compact = true, onDismiss = dismiss, onInsertImage = ::insertImage) },
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
+
+                    // Property dock floats over everything at the bottom and opens only on request
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showDock,
+                        enter = slideInVertically(Motion.intOffsetSmooth) { it } + fadeIn(Motion.effects()),
+                        exit = slideOutVertically(Motion.intOffsetSmooth) { it } + fadeOut(Motion.effects()),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        PropertyDock(state)
+                    }
+                }
+                if (expanded) {
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(320.dp).fillMaxHeight()) {
+                        DesignPanel(state, compact = false, modifier = Modifier.fillMaxSize().statusBarsPadding())
                     }
                 }
             }
@@ -339,61 +398,107 @@ fun EditorScreen(
     if (inserting) InsertSheet(state, onInsertImage = ::insertImage) { inserting = false }
 }
 
+/** Floating top chrome: round back button, file pill, undo/redo pill, overflow — all hovering over the canvas. */
 @Composable
-private fun EditorTopBar(
+private fun FloatingTopBar(
     state: EditorState,
     expanded: Boolean,
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
     onBack: () -> Unit,
     onRename: () -> Unit,
-    onLayers: () -> Unit,
+    onPages: () -> Unit,
     onShortcuts: () -> Unit,
     onInsertImage: () -> Unit,
 ) {
     var more by remember { mutableStateOf(false) }
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        navigationIcon = { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to files", "К файлам"), onBack) },
-        title = {
-            Column(Modifier.clickable(onClick = if (expanded) onRename else onLayers)) {
-                Text(state.document.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FloatingPill { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to files", "К файлам"), onBack) }
+        FloatingPill(Modifier.weight(1f, fill = false)) {
+            Column(
+                Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onPages)
+                    .padding(start = 18.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            ) {
+                Text(state.document.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.page.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    if (!expanded) Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(state.page.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                 }
             }
-        },
-        actions = {
+        }
+        Spacer(Modifier.weight(1f))
+        FloatingPill {
             TipIconButton(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить") + if (isDesktopPlatform) "  Ctrl+Z" else "", { state.undo() }, enabled = state.canUndo)
             TipIconButton(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить") + if (isDesktopPlatform) "  Ctrl+Shift+Z" else "", { state.redo() }, enabled = state.canRedo)
-            TipIconButton(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), onLayers)
+        }
+        FloatingPill {
             if (expanded) TipIconButton(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), { state.finishTextEditing(); state.presenting = true })
             Box {
                 TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }, shape = MaterialTheme.shapes.large) {
+                    MenuHeader(tr("File", "Файл"))
                     if (!expanded) {
                         DropdownMenuItem(text = { Text(tr("Present", "Презентация")) }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) }, onClick = { more = false; state.finishTextEditing(); state.presenting = true })
                     }
-                    DropdownMenuItem(text = { Text(tr("Rename file", "Переименовать файл")) }, onClick = { more = false; onRename() })
-                    DropdownMenuItem(text = { Text(tr("Place image", "Вставить изображение")) }, onClick = { more = false; onInsertImage() })
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { more = false; state.zoomToFit() })
-                    DropdownMenuItem(text = { Text(tr("Zoom to selection", "К выделенному")) }, trailingIcon = { Shortcut("Shift+2") }, onClick = { more = false; state.zoomToSelection() })
-                    DropdownMenuItem(text = { Text(tr("Zoom to 100%", "Масштаб 100%")) }, trailingIcon = { Shortcut("Shift+0") }, onClick = { more = false; state.zoomTo100() })
-                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { more = false; onRename() })
+                    DropdownMenuItem(text = { Text(tr("Place image", "Вставить изображение")) }, leadingIcon = { Icon(MaketIcons.Image, null) }, onClick = { more = false; onInsertImage() })
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    MenuHeader(tr("View", "Вид"))
+                    DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, leadingIcon = { Icon(MaketIcons.Size, null) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { more = false; state.zoomToFit() })
                     CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
                     CheckItem(tr("Smart guides", "Умные направляющие"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
                     CheckItem(tr("Frame names", "Названия фреймов"), settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
                     CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
                     if (isDesktopPlatform) {
-                        HorizontalDivider()
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(text = { Text(tr("Keyboard shortcuts", "Горячие клавиши")) }, onClick = { more = false; onShortcuts() })
                     }
                 }
             }
-        },
+        }
+    }
+}
+
+@Composable
+private fun FloatingPill(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier.height(48.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+@Composable
+private fun MenuHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
     )
+}
+
+/** Frame chips under the top bar; fades at the edges when it scrolls. */
+@Composable
+private fun FrameStrip(state: EditorState) {
+    val frames = state.topFrames()
+    if (frames.isEmpty()) return
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val fs by androidx.compose.animation.core.animateFloatAsState(if (listState.canScrollBackward) 1f else 0f, Motion.effects(), label = "fs")
+    val fe by androidx.compose.animation.core.animateFloatAsState(if (listState.canScrollForward) 1f else 0f, Motion.effects(), label = "fe")
+    androidx.compose.foundation.lazy.LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().fadingEdges(fs, fe, 32.dp),
+    ) {
+        items(frames.size, key = { frames[it].id }) { i -> FrameChip(state, frames[i]) }
+    }
 }
 
 @Composable
@@ -410,52 +515,88 @@ private fun Shortcut(text: String) {
     if (isDesktopPlatform) Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Long-press / "more" menu, grouped: quick actions as tiles, then structure, order and visibility rows. */
 @Composable
-private fun MenuItem(label: String, shortcut: String = "", enabled: Boolean = true, onDismiss: () -> Unit, action: () -> Unit) {
-    val trailing: (@Composable () -> Unit)? = if (shortcut.isNotEmpty() && isDesktopPlatform) {
-        { Shortcut(shortcut) }
-    } else null
-    DropdownMenuItem(
-        text = { Text(label) },
-        trailingIcon = trailing,
-        enabled = enabled,
-        onClick = { onDismiss(); action() },
-    )
+fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
+    val hasSel = state.selection.isNotEmpty()
+    fun act(a: () -> Unit) { onDismiss(); a() }
+    if (!hasSel) {
+        DropdownMenuItem(text = { Text(tr("Paste", "Вставить")) }, leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) }, enabled = Clipboard.nodes.isNotEmpty(), trailingIcon = { Shortcut("Ctrl+V") }, onClick = { act { state.paste() } })
+        DropdownMenuItem(text = { Text(tr("Select all", "Выделить всё")) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, trailingIcon = { Shortcut("Ctrl+A") }, onClick = { act { state.selectAll() } })
+        DropdownMenuItem(text = { Text(tr("Place image", "Вставить изображение")) }, leadingIcon = { Icon(MaketIcons.Image, null) }, onClick = { act { onInsertImage() } })
+        DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, leadingIcon = { Icon(MaketIcons.Size, null) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { act { state.zoomToFit() } })
+        return
+    }
+    val sel = state.selectedNodes
+    // Quick actions
+    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        MenuTile(Icons.Outlined.ContentCopy, tr("Copy", "Копир.")) { act { state.copy() } }
+        MenuTile(Icons.Outlined.ContentPaste, tr("Paste", "Вставить")) { act { state.paste() } }
+        MenuTile(MaketIcons.Group, tr("Duplicate", "Дубль")) { act { state.duplicate() } }
+        MenuTile(Icons.Outlined.Delete, tr("Delete", "Удалить")) { act { state.deleteSelection() } }
+    }
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    if (compact) {
+        DropdownMenuItem(text = { Text(tr("Properties", "Свойства")) }, leadingIcon = { Icon(Icons.Outlined.Tune, null) }, onClick = { act { state.openDock() } })
+    }
+    DropdownMenuItem(text = { Text(tr("Group", "Сгруппировать")) }, leadingIcon = { Icon(MaketIcons.Group, null) }, trailingIcon = { Shortcut("Ctrl+G") }, onClick = { act { state.group() } })
+    val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
+    if (canUngroup) DropdownMenuItem(text = { Text(tr("Ungroup", "Разгруппировать")) }, leadingIcon = { Icon(Icons.Outlined.LayersClear, null) }, trailingIcon = { Shortcut("Ctrl+Shift+G") }, onClick = { act { state.ungroup() } })
+    DropdownMenuItem(text = { Text(tr("Frame selection", "Обернуть во фрейм")) }, leadingIcon = { Icon(MaketIcons.Frame, null) }, trailingIcon = { Shortcut("Ctrl+Alt+G") }, onClick = { act { state.wrapInFrame() } })
+    DropdownMenuItem(text = { Text(tr("Add auto layout", "Автолэйаут")) }, leadingIcon = { Icon(MaketIcons.AutoLayout, null) }, trailingIcon = { Shortcut("Shift+A") }, onClick = { act { state.addAutoLayout() } })
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    MenuHeader(tr("Order", "Порядок"))
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        MenuTile(Icons.Outlined.FlipToFront, tr("Front", "Наверх")) { act { state.reorder(ZOrder.FRONT) } }
+        MenuTile(Icons.Outlined.ArrowUpward, tr("Forward", "Выше")) { act { state.reorder(ZOrder.FORWARD) } }
+        MenuTile(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже")) { act { state.reorder(ZOrder.BACKWARD) } }
+        MenuTile(Icons.Outlined.FlipToBack, tr("Back", "Вниз")) { act { state.reorder(ZOrder.BACK) } }
+    }
+    MenuHeader(tr("Layer", "Слой"))
+    Row(Modifier.padding(horizontal = 8.dp, vertical = 0.dp)) {
+        val hidden = sel.all { !it.visible }
+        val locked = sel.all { it.locked }
+        MenuTile(Icons.Outlined.Flip, tr("Flip H", "Отразить")) { act { state.flip(true) } }
+        MenuTile(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть")) { act { state.toggleVisible() } }
+        MenuTile(if (locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить")) { act { state.toggleLocked() } }
+        MenuTile(MaketIcons.Size, tr("Zoom to", "Показать")) { act { state.zoomToSelection() } }
+    }
+    Spacer(Modifier.height(4.dp))
 }
 
 @Composable
-fun EditorMenuItems(state: EditorState, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
-    val hasSel = state.selection.isNotEmpty()
-    val d = onDismiss
-    if (hasSel) {
-        MenuItem(tr("Copy", "Копировать"), "Ctrl+C", onDismiss = d) { state.copy() }
-        MenuItem(tr("Cut", "Вырезать"), "Ctrl+X", onDismiss = d) { state.cut() }
+private fun MenuTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        Modifier
+            .width(68.dp)
+            .pressScale(interaction, 0.9f)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) { Haptics.play(Haptic.TICK); onClick() }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(44.dp, 36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
-    MenuItem(tr("Paste", "Вставить"), "Ctrl+V", enabled = Clipboard.nodes.isNotEmpty(), onDismiss = d) { state.paste() }
-    if (hasSel) {
-        MenuItem(tr("Duplicate", "Дублировать"), "Ctrl+D", onDismiss = d) { state.duplicate() }
-        MenuItem(tr("Delete", "Удалить"), "Del", onDismiss = d) { state.deleteSelection() }
-        HorizontalDivider()
-        MenuItem(tr("Group selection", "Сгруппировать"), "Ctrl+G", onDismiss = d) { state.group() }
-        val canUngroup = state.selectedNodes.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
-        if (canUngroup) MenuItem(tr("Ungroup", "Разгруппировать"), "Ctrl+Shift+G", onDismiss = d) { state.ungroup() }
-        MenuItem(tr("Frame selection", "Обернуть во фрейм"), "Ctrl+Alt+G", onDismiss = d) { state.wrapInFrame() }
-        MenuItem(tr("Add auto layout", "Добавить автолэйаут"), "Shift+A", onDismiss = d) { state.addAutoLayout() }
-        HorizontalDivider()
-        MenuItem(tr("Bring to front", "На передний план"), "Ctrl+Shift+]", onDismiss = d) { state.reorder(ZOrder.FRONT) }
-        MenuItem(tr("Bring forward", "Выше"), "Ctrl+]", onDismiss = d) { state.reorder(ZOrder.FORWARD) }
-        MenuItem(tr("Send backward", "Ниже"), "Ctrl+[", onDismiss = d) { state.reorder(ZOrder.BACKWARD) }
-        MenuItem(tr("Send to back", "На задний план"), "Ctrl+Shift+[", onDismiss = d) { state.reorder(ZOrder.BACK) }
-        HorizontalDivider()
-        MenuItem(tr("Flip horizontal", "Отразить по горизонтали"), "Shift+H", onDismiss = d) { state.flip(true) }
-        MenuItem(tr("Flip vertical", "Отразить по вертикали"), "Shift+V", onDismiss = d) { state.flip(false) }
-        MenuItem(if (state.selectedNodes.all { !it.visible }) tr("Show", "Показать") else tr("Hide", "Скрыть"), "Ctrl+Shift+H", onDismiss = d) { state.toggleVisible() }
-        MenuItem(if (state.selectedNodes.all { it.locked }) tr("Unlock", "Разблокировать") else tr("Lock", "Заблокировать"), "Ctrl+Shift+L", onDismiss = d) { state.toggleLocked() }
-        MenuItem(tr("Zoom to selection", "Показать выделенное"), "Shift+2", onDismiss = d) { state.zoomToSelection() }
-    } else {
-        MenuItem(tr("Select all", "Выделить всё"), "Ctrl+A", onDismiss = d) { state.selectAll() }
-        MenuItem(tr("Place image", "Вставить изображение"), "Ctrl+I", onDismiss = d) { onInsertImage() }
-        MenuItem(tr("Zoom to fit", "Показать всё"), "Shift+1", onDismiss = d) { state.zoomToFit() }
+}
+
+/** Snackbars can be flicked away sideways. */
+@Composable
+private fun SwipeableSnackbarHost(host: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(host, modifier) { data ->
+        val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+            confirmValueChange = { v ->
+                if (v != androidx.compose.material3.SwipeToDismissBoxValue.Settled) data.dismiss()
+                true
+            },
+        )
+        androidx.compose.material3.SwipeToDismissBox(state = dismissState, backgroundContent = {}) {
+            androidx.compose.material3.Snackbar(data, shape = MaterialTheme.shapes.large)
+        }
     }
 }
 
@@ -520,10 +661,12 @@ private fun EmptyCanvas(state: EditorState) {
 internal fun ZoomChip(state: EditorState, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Surface(onClick = { open = true }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
-            Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+        Surface(onClick = { open = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = Modifier.height(48.dp)) {
+            Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+            }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
             DropdownMenuItem(text = { Text(tr("Zoom in", "Увеличить")) }, trailingIcon = { Shortcut("+") }, onClick = { state.zoomByAnimated(1.5f) })
             DropdownMenuItem(text = { Text(tr("Zoom out", "Уменьшить")) }, trailingIcon = { Shortcut("−") }, onClick = { state.zoomByAnimated(1 / 1.5f) })
             HorizontalDivider()

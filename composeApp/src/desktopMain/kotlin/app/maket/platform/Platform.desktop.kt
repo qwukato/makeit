@@ -144,3 +144,12 @@ actual fun appFontFamily(): FontFamily = roboto
 actual fun platformHaptic(kind: app.maket.ui.Haptic) {
     // No vibration motor on PC.
 }
+
+actual fun drawNativeShadow(
+    canvas: androidx.compose.ui.graphics.Canvas,
+    path: androidx.compose.ui.graphics.Path,
+    color: androidx.compose.ui.graphics.Color,
+    blur: Float,
+    dx: Float,
+    dy: Float,
+): Boolean = false // Skia mask filter blur is used instead (see applyBlur)

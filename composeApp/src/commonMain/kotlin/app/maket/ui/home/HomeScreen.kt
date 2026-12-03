@@ -44,7 +44,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -117,22 +117,23 @@ fun HomeScreen(
     onDelete: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     var creating by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<DocumentMeta?>(null) }
     var deleting by remember { mutableStateOf<DocumentMeta?>(null) }
     val thumbs = remember { mutableStateMapOf<String, Document?>() }
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         MaketLogo(36.dp)
                         Spacer(Modifier.width(14.dp))
-                        Text("Maket")
+                        Text("Maket", style = MaterialTheme.typography.headlineSmall)
                     }
                 },
                 actions = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings", "Настройки")) } },
@@ -144,13 +145,14 @@ fun HomeScreen(
                 onClick = { Haptics.play(Haptic.CLICK); creating = true },
                 icon = { Icon(Icons.Outlined.Add, null) },
                 text = { Text(tr("New design", "Новый дизайн")) },
-                expanded = scroll.state.collapsedFraction < 0.5f,
+                expanded = grid.firstVisibleItemIndex < 2,
             )
         },
     ) { padding ->
         val filtered = docs.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(168.dp),
+            state = grid,
+            columns = GridCells.Adaptive(150.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 104.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

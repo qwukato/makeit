@@ -46,47 +46,34 @@ import app.maket.ui.pressScale
 import app.maket.ui.tr
 import kotlin.math.min
 
-/**
- * Floating navigation strip on top of the canvas: current zoom, and one chip per frame.
- * Tap a frame to fly to it, long press to select it.
- */
+/** A frame chip: tap to fly to the frame, long press to select it. */
 @Composable
-fun NavigatorStrip(state: EditorState) {
-    val frames = state.topFrames()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        ZoomChip(state, Modifier)
-        if (frames.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f, fill = false)) {
-                items(frames, key = { it.id }) { f ->
-                    val selected = f.id in state.selection
-                    val colors = MaterialTheme.colorScheme
-                    val bg by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, Motion.effects(), label = "chip")
-                    val interaction = remember { MutableInteractionSource() }
-                    Surface(shape = CircleShape, color = bg, shadowElevation = 2.dp, modifier = Modifier.pressScale(interaction, 0.94f)) {
-                        Row(
-                            Modifier
-                                .combinedClickable(
-                                    interactionSource = interaction,
-                                    indication = ripple(),
-                                    onClick = {
-                                        Haptics.play(Haptic.TICK)
-                                        state.zoomToRect(f.bounds(), maxScale = 4f)
-                                    },
-                                    onLongClick = {
-                                        Haptics.play(Haptic.LONG_PRESS)
-                                        state.selection = setOf(f.id)
-                                    },
-                                )
-                                .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(MaketIcons.Frame, null, Modifier.size(16.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
-                            Spacer(Modifier.width(8.dp))
-                            Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) colors.onSecondaryContainer else colors.onSurface)
-                        }
-                    }
-                }
-            }
+fun FrameChip(state: EditorState, f: app.maket.model.Node) {
+    val selected = f.id in state.selection
+    val colors = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, Motion.effects(), label = "chip")
+    val interaction = remember { MutableInteractionSource() }
+    Surface(shape = CircleShape, color = bg, shadowElevation = 2.dp, modifier = Modifier.pressScale(interaction, 0.94f)) {
+        Row(
+            Modifier
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = ripple(),
+                    onClick = {
+                        Haptics.play(Haptic.TICK)
+                        state.zoomToRect(f.bounds(), maxScale = 4f)
+                    },
+                    onLongClick = {
+                        Haptics.play(Haptic.LONG_PRESS)
+                        state.selection = setOf(f.id)
+                    },
+                )
+                .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(MaketIcons.Frame, null, Modifier.size(16.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) colors.onSecondaryContainer else colors.onSurface)
         }
     }
 }

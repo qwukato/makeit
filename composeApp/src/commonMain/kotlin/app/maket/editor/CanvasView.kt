@@ -329,6 +329,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         var handle: Handle? = null
         var target: Node? = null
         var selectedOnDown = false
+        var pendingSelect: String? = null
+        val selectionBefore = state.selection
         val tool = state.tool
         if (ev0.buttons.isTertiaryPressed || tool == Tool.HAND || state.spaceDown) {
             intent = Intent.PAN
@@ -342,9 +344,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                     val inSelBox = state.selection.isNotEmpty() && state.selectionBounds?.contains(startWorld) == true
                     if (target != null) {
                         if (target.id !in state.selection) {
-                            if (shift) state.selection = state.selection + target.id else state.selection = setOf(target.id)
+                            // Touch: wait until we know it's a tap or a drag, so a pinch never selects things
+                            if (!touch) {
+                                if (shift) state.selection = state.selection + target.id else state.selection = setOf(target.id)
+                                Haptics.play(Haptic.TICK)
+                            } else pendingSelect = target.id
                             selectedOnDown = true
-                            Haptics.play(Haptic.TICK)
                         }
                         intent = Intent.MOVE
                     } else if (inSelBox && !shift) {
@@ -403,6 +408,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                 return@awaitEachGesture
             }
             Phase1.Tap -> {
+                if (pendingSelect != null) selectedOnDown = false
                 val now = down.uptimeMillis
                 val isDouble = now - taps.lastTime < 350 && (startPos - taps.lastPos).getDistance() < 32f * state.density
                 taps.lastTime = if (isDouble) 0L else now
@@ -417,7 +423,13 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         state.interacting = true
         try {
         when (intent) {
-            Intent.MOVE -> state.beginMove(startWorld)
+            Intent.MOVE -> {
+                pendingSelect?.let { id ->
+                    state.selection = if (shift) state.selection + id else setOf(id)
+                    Haptics.play(Haptic.TICK)
+                }
+                state.beginMove(startWorld)
+            }
             Intent.RESIZE -> state.beginResize(handle!!, startWorld)
             Intent.ROTATE -> state.beginRotate(startWorld)
             Intent.MARQUEE -> state.beginMarquee(startWorld, shift)
@@ -431,6 +443,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
             val ev = awaitPointerEvent()
             if (ev.changes.count { it.pressed } >= 2 && touch) {
                 state.cancelGesture()
+                // A pinch that started as a quick drag must not leave a new selection behind
+                if (pendingSelect != null) state.selection = selectionBefore
                 transformLoop(state, -1L)
                 return@awaitEachGesture
             }
@@ -546,7 +560,12 @@ private fun handleTap(
                 }
             }
             if (!selectedOnDown) {
-                if (shift) state.selection = state.selection - target.id else state.selection = setOf(target.id)
+                state.selection = when {
+                    !shift -> setOf(target.id)
+                    target.id in state.selection -> state.selection - target.id
+                    else -> state.selection + target.id
+                }
+                Haptics.play(Haptic.TICK)
             }
         }
         Tool.HAND -> {}

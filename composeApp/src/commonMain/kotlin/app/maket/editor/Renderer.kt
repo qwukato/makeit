@@ -39,6 +39,7 @@ import app.maket.model.center
 import app.maket.model.normalized
 import app.maket.platform.appFontFamily
 import app.maket.platform.applyBlur
+import app.maket.platform.drawNativeShadow
 import kotlin.io.encoding.Base64
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -169,9 +170,13 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
 fun DrawScope.drawShadow(node: Node, alpha: Float) {
     val s = node.shadow ?: return
     if (!s.visible) return
-    val path = node.outline(s.x, s.y)
     val color = s.color.toColor()
     var blurred = false
+    drawIntoCanvas { canvas ->
+        blurred = drawNativeShadow(canvas, node.outline(), color.copy(alpha = color.alpha * alpha), s.blur, s.x, s.y)
+    }
+    if (blurred) return
+    val path = node.outline(s.x, s.y)
     drawIntoCanvas { canvas ->
         val paint = Paint()
         paint.color = color
@@ -180,13 +185,16 @@ fun DrawScope.drawShadow(node: Node, alpha: Float) {
         if (blurred) canvas.drawPath(path, paint)
     }
     if (!blurred) {
-        // Soft shadow approximation: stacked strokes give a linear fall-off over the blur distance.
-        val steps = 8
+        // Older Android: gaussian-weighted stacked strokes for a smooth, band-free fall-off.
+        val steps = 24
         val base = color.alpha * alpha
-        drawPath(path, color.copy(alpha = base * 0.5f))
-        for (i in 1..steps) {
-            val w = s.blur * i / steps
-            drawPath(path, color.copy(alpha = base / steps), style = Stroke(width = w, join = StrokeJoin.Round))
+        val sigma = steps / 2.6f
+        var total = 0f
+        val weights = FloatArray(steps) { i -> kotlin.math.exp(-(i * i) / (2f * sigma * sigma)).also { total += it } }
+        drawPath(path, color.copy(alpha = base * 0.55f))
+        for (i in steps - 1 downTo 0) {
+            val w = s.blur * 2f * (i + 1) / steps
+            drawPath(path, color.copy(alpha = (base * weights[i] / total).coerceIn(0f, 1f)), style = Stroke(width = w, join = StrokeJoin.Round))
         }
     }
 }

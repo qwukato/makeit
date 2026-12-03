@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.CompletableDeferred
@@ -170,4 +173,23 @@ actual fun platformHaptic(kind: app.maket.ui.Haptic) {
         v.performHapticFeedback(constant)
     } catch (_: Throwable) {
     }
+}
+
+actual fun drawNativeShadow(
+    canvas: androidx.compose.ui.graphics.Canvas,
+    path: androidx.compose.ui.graphics.Path,
+    color: androidx.compose.ui.graphics.Color,
+    blur: Float,
+    dx: Float,
+    dy: Float,
+): Boolean {
+    // Hardware accelerated shadow layers on any shape are available from Android 9.
+    if (Build.VERSION.SDK_INT < 28 || blur < 0.5f) return false
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = android.graphics.Color.TRANSPARENT
+        style = android.graphics.Paint.Style.FILL
+        setShadowLayer(blur * 0.5f, dx, dy, color.toArgb())
+    }
+    canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)
+    return true
 }

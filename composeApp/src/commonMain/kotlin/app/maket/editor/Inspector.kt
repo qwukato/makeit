@@ -69,6 +69,7 @@ import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.LayersClear
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material.icons.outlined.SelectAll
@@ -209,13 +210,8 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
     val sel = state.selectedNodes
     val n = sel.firstOrNull() ?: return
     val sections = sectionsFor(sel)
-    var current by remember { mutableStateOf<Section?>(null) }
-    var expanded by remember { mutableStateOf(false) }
     var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
-    LaunchedEffect(n.type, sel.size) {
-        if (current == null || current !in sections) current = sections.first()
-    }
-    val active = current?.takeIf { it in sections } ?: sections.first()
+    val active = state.dockSection?.takeIf { it in sections } ?: sections.first()
     val colors = MaterialTheme.colorScheme
 
     Surface(
@@ -234,9 +230,9 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                     .draggable(
                         dragState,
                         Orientation.Vertical,
-                        onDragStopped = { v -> if (v > 0f) expanded = false else if (v < 0f) expanded = true },
+                        onDragStopped = { v -> if (v > 0f) state.dockOpen = false },
                     )
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = !expanded },
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { state.dockOpen = false },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(32.dp, 4.dp).clip(CircleShape).background(colors.onSurfaceVariant.copy(alpha = 0.4f)))
@@ -265,8 +261,7 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                 }
                 TipIconButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), { state.duplicate() })
                 TipIconButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), { state.deleteSelection() })
-                TipToggleButton(Icons.Outlined.SelectAll, tr("Select several", "Выбрать несколько"), state.multiSelect, { state.multiSelect = it })
-                TipIconButton(Icons.Outlined.Close, tr("Done", "Готово"), { state.clearSelection() })
+                TipIconButton(Icons.Outlined.KeyboardArrowDown, tr("Hide properties", "Скрыть свойства"), { state.dockOpen = false })
             }
             Spacer(Modifier.height(8.dp))
             // Property tabs
@@ -278,29 +273,22 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                     PropertyTab(
                         section = sec,
                         node = n,
-                        selected = sec == active && expanded,
+                        selected = sec == active,
                         onClick = {
                             Haptics.play(Haptic.TICK)
-                            if (sec == active && expanded) expanded = false else {
-                                current = sec
-                                expanded = true
-                            }
+                            state.dockSection = sec
                         },
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(Motion.intSizeSpatial) + fadeIn(Motion.effects()),
-                exit = shrinkVertically(Motion.intSizeSmooth) + fadeOut(Motion.effects()),
-            ) {
+            run {
                 AnimatedContent(
                     targetState = active,
                     transitionSpec = {
                         val dir = if (sections.indexOf(targetState) >= sections.indexOf(initialState)) 1 else -1
-                        (slideInHorizontally(Motion.intOffsetSpatial) { it / 6 * dir } + fadeIn(Motion.effects()))
-                            .togetherWith(slideOutHorizontally(Motion.intOffsetSmooth) { -it / 6 * dir } + fadeOut(Motion.effects()))
-                            .using(SizeTransform(clip = true) { _, _ -> Motion.intSizeSpatial })
+                        (slideInHorizontally(Motion.intOffsetSmooth) { it / 8 * dir } + fadeIn(Motion.effects()))
+                            .togetherWith(slideOutHorizontally(Motion.intOffsetSmooth) { -it / 8 * dir } + fadeOut(Motion.effects()))
+                            .using(SizeTransform(clip = true) { _, _ -> Motion.intSizeSmooth })
                     },
                     label = "dock",
                 ) { sec ->
@@ -316,7 +304,6 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            if (!expanded) Spacer(Modifier.height(12.dp))
         }
     }
     ColorPickerFor(state, colorTarget, compact = true) { colorTarget = null }
