@@ -189,10 +189,21 @@ private fun GroupToolButton(icon: ImageVector, label: String, selected: Boolean,
     }
 }
 
+/** Shape / drawing variants. Lives in a fixed-height slot above the bar so nothing else moves. */
+@Composable
+fun ToolVariantsBar(state: EditorState) {
+    val tools = if (state.tool in DrawTools) DrawTools else ShapeTools
+    SubToolbar(tools, state) { t ->
+        if (t != Tool.PEN) state.finishPen(close = false)
+        state.tool = t
+        if (t in ShapeTools) state.lastShapeTool = t else state.lastDrawTool = t
+    }
+}
+
 @Composable
 private fun SubToolbar(tools: List<Tool>, state: EditorState, onPick: (Tool) -> Unit) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp) {
-        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             tools.forEach { t -> ToolButton(t.icon(), t.tooltip(), state.tool == t, { onPick(t) }, size = 44.dp) }
         }
     }
@@ -240,41 +251,21 @@ fun BottomBar(
     showSelection: Boolean,
     onInsertImage: () -> Unit,
     onInsert: () -> Unit,
-    selectionMenu: @Composable (onDismiss: () -> Unit) -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val showShapes = !showSelection && state.tool in ShapeTools
-        val showDraw = !showSelection && state.tool in DrawTools
-        AnimatedVisibility(
-            visible = showShapes,
-            enter = fadeIn(Motion.effects()) + expandVertically(Motion.intSizeSmooth, expandFrom = Alignment.Bottom),
-            exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.intSizeSmooth, shrinkTowards = Alignment.Bottom),
-        ) {
-            SubToolbar(ShapeTools, state) { t -> state.tool = t; state.lastShapeTool = t }
-        }
-        AnimatedVisibility(
-            visible = showDraw,
-            enter = fadeIn(Motion.effects()) + expandVertically(Motion.intSizeSmooth, expandFrom = Alignment.Bottom),
-            exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.intSizeSmooth, shrinkTowards = Alignment.Bottom),
-        ) {
-            SubToolbar(DrawTools, state) { t ->
-                if (t != Tool.PEN) state.finishPen(close = false)
-                state.tool = t
-                state.lastDrawTool = t
-            }
-        }
         BoxWithConstraints {
             val maxBar = maxWidth - 56.dp - 12.dp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(shape = CircleShape, color = colors.surfaceContainer, shadowElevation = 6.dp, modifier = Modifier.widthIn(max = maxBar)) {
+                Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = maxBar)) {
                     AnimatedContent(
                         targetState = showSelection,
                         transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },
                         label = "bar",
                     ) { sel ->
-                        if (sel) SelectionActions(state, selectionMenu) else ToolsRow(state, expanded, onInsertImage)
+                        if (sel) SelectionActions(state, onMore) else ToolsRow(state, expanded, onInsertImage)
                     }
                 }
                 val fabInteraction = remember { MutableInteractionSource() }
@@ -335,9 +326,8 @@ private fun ToolsRow(state: EditorState, expanded: Boolean, onInsertImage: () ->
 
 /** Quick actions for the current selection; full properties open only when asked. */
 @Composable
-private fun SelectionActions(state: EditorState, selectionMenu: @Composable (onDismiss: () -> Unit) -> Unit) {
+private fun SelectionActions(state: EditorState, onMore: () -> Unit) {
     val n = state.selectedNodes.firstOrNull()
-    var menu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     FadingRow(listState) {
         item {
@@ -363,14 +353,7 @@ private fun SelectionActions(state: EditorState, selectionMenu: @Composable (onD
         item { ToolButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), false, { state.duplicate() }) }
         item { ToolButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), false, { state.deleteSelection() }) }
         item { ToolButton(Icons.Outlined.SelectAll, tr("Select several", "Выбрать несколько"), state.multiSelect, { state.multiSelect = !state.multiSelect }) }
-        item {
-            Box {
-                ToolButton(Icons.Outlined.MoreHoriz, tr("More actions", "Ещё действия"), false, { menu = true })
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
-                    selectionMenu { menu = false }
-                }
-            }
-        }
+        item { ToolButton(Icons.Outlined.MoreHoriz, tr("More actions", "Ещё действия"), false, onMore) }
     }
 }
 

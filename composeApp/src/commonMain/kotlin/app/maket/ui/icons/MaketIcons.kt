@@ -19,14 +19,19 @@ import kotlin.math.sin
 private class IconScope {
     val strokes = mutableListOf<PathBuilder.() -> Unit>()
     val fills = mutableListOf<PathBuilder.() -> Unit>()
+    val evenOddFills = mutableListOf<PathBuilder.() -> Unit>()
     fun stroke(b: PathBuilder.() -> Unit) { strokes += b }
     fun fill(b: PathBuilder.() -> Unit) { fills += b }
+    fun fillEvenOdd(b: PathBuilder.() -> Unit) { evenOddFills += b }
 }
 
 private fun icon(name: String, build: IconScope.() -> Unit): ImageVector {
     val scope = IconScope().apply(build)
     val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
     scope.fills.forEach { block -> b.path(fill = SolidColor(Color.Black), pathBuilder = block) }
+    scope.evenOddFills.forEach { block ->
+        b.path(fill = SolidColor(Color.Black), pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd, pathBuilder = block)
+    }
     scope.strokes.forEach { block ->
         b.path(
             stroke = SolidColor(Color.Black),
@@ -223,5 +228,19 @@ object MaketIcons {
             moveTo(5f, 18f); curveTo(8f, 6f, 16f, 18f, 19f, 6f)
         }
         fill { circle(5f, 18f, 1.6f); circle(19f, 6f, 1.6f) }
+    }
+    val BoolUnion = icon("BoolUnion") {
+        fill { roundRect(4f, 4f, 15f, 15f, 2f); roundRect(9f, 9f, 20f, 20f, 2f) }
+    }
+    val BoolSubtract = icon("BoolSubtract") {
+        fillEvenOdd { roundRect(4f, 4f, 15f, 15f, 2f); moveTo(9f, 9f); lineTo(15f, 9f); lineTo(15f, 15f); lineTo(9f, 15f); close() }
+        stroke { roundRect(9.5f, 9.5f, 19.5f, 19.5f, 1.75f) }
+    }
+    val BoolIntersect = icon("BoolIntersect") {
+        stroke { roundRect(4.5f, 4.5f, 14.5f, 14.5f, 1.75f); roundRect(9.5f, 9.5f, 19.5f, 19.5f, 1.75f) }
+        fill { moveTo(9.5f, 9.5f); lineTo(14.5f, 9.5f); lineTo(14.5f, 14.5f); lineTo(9.5f, 14.5f); close() }
+    }
+    val BoolExclude = icon("BoolExclude") {
+        fillEvenOdd { roundRect(4f, 4f, 15f, 15f, 2f); roundRect(9f, 9f, 20f, 20f, 2f) }
     }
 }

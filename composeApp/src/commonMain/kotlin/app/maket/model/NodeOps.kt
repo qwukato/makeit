@@ -74,6 +74,7 @@ fun Node.hitSelf(p: Offset, tol: Float): Boolean {
     val l = toLocal(p)
     return when (type) {
         NodeType.LINE, NodeType.PATH -> {
+            if (segs.isNotEmpty()) return l.x >= -tol && l.y >= -tol && l.x <= w + tol && l.y <= h + tol
             if (points.size < 2) return false
             val sw = (strokes.firstOrNull()?.width ?: 1f) / 2f
             val hasFill = type == NodeType.PATH && closed && fills.any { it.visible }
@@ -232,6 +233,7 @@ fun Node.scaledInto(old: Rect, new: Rect): Node {
         w = nw,
         h = nh,
         points = points.map { Pt(it.x * abs(sx), it.y * abs(sy)) },
+        segs = segs.scaled(abs(sx), abs(sy)),
         autoWidth = if (type == NodeType.TEXT && sx != 1f) false else autoWidth,
     )
 }
@@ -240,8 +242,15 @@ fun Node.scaledInto(old: Rect, new: Rect): Node {
 fun Node.withSize(nw: Float, nh: Float): Node {
     val sx = if (w > 0.0001f) nw / w else 1f
     val sy = if (h > 0.0001f) nh / h else 1f
-    return copy(w = nw, h = nh, points = points.map { Pt(it.x * sx, it.y * sy) })
+    return copy(w = nw, h = nh, points = points.map { Pt(it.x * sx, it.y * sy) }, segs = segs.scaled(sx, sy))
 }
+
+fun List<Seg>.scaled(sx: Float, sy: Float): List<Seg> =
+    if (isEmpty() || (sx == 1f && sy == 1f)) this
+    else map { s -> s.copy(p = s.p.mapIndexed { i, v -> if (i % 2 == 0) v * sx else v * sy }) }
+
+fun List<Seg>.mirrored(horizontal: Boolean, w: Float, h: Float): List<Seg> =
+    map { s -> s.copy(p = s.p.mapIndexed { i, v -> if (horizontal && i % 2 == 0) w - v else if (!horizontal && i % 2 == 1) h - v else v }) }
 
 /** Rebuilds the bounding box of a vector node from its points (world positions preserved). */
 fun Node.normalizedPath(): Node {
@@ -267,6 +276,7 @@ fun Node.flipped(horizontal: Boolean, around: Rect): Node {
         x = nc.x - w / 2f,
         y = nc.y - h / 2f,
         points = pts,
+        segs = segs.mirrored(horizontal, w, h),
         rotation = if (rotation == 0f) 0f else normalizeAngle(-rotation),
     )
 }

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithContent
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
 import app.maket.model.NodeType
@@ -204,6 +205,8 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
     }
 }
 
+private enum class DropZone { ABOVE, INSIDE, BELOW }
+
 @Composable
 private fun LayersList(
     state: EditorState,
@@ -216,16 +219,65 @@ private fun LayersList(
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
+    var dragStart by remember { mutableFloatStateOf(0f) }
+    var dropTarget by remember { mutableStateOf<Pair<String, DropZone>?>(null) }
     val listState = rememberLazyListState()
+    fun updateTarget() {
+        val id = dragId ?: return
+        val centerY = dragStart + dragDy + rowPx / 2f
+        val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { centerY >= it.offset && centerY < it.offset + it.size }
+        val target = if (hit == null || hit.key == id) null else {
+            val row = rows.firstOrNull { it.node.id == hit.key }
+            if (row == null) null else {
+                val r = (centerY - hit.offset) / hit.size
+                val zone = when {
+                    row.node.isContainer && r > 0.25f && r < 0.75f -> DropZone.INSIDE
+                    r < 0.5f -> DropZone.ABOVE
+                    else -> DropZone.BELOW
+                }
+                row.node.id to zone
+            }
+        }
+        if (target != dropTarget) {
+            if (target != null) app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+            dropTarget = target
+        }
+    }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         itemsIndexed(rows, key = { _, r -> r.node.id }) { index, row ->
             val n = row.node
             val selected = n.id in state.selection
             val dragging = dragId == n.id
             val colors = MaterialTheme.colorScheme
+            val zone = dropTarget?.takeIf { it.first == n.id }?.second
+            val indent = with(LocalDensity.current) { (16 + row.depth * 16).dp.toPx() }
+            val lineColor = colors.primary
             Row(
                 Modifier
                     .zIndex(if (dragging) 1f else 0f)
+                    .drawWithContent {
+                        drawContent()
+                        val stroke = 2.dp.toPx()
+                        when (zone) {
+                            DropZone.ABOVE -> {
+                                drawLine(lineColor, androidx.compose.ui.geometry.Offset(indent, 1f), androidx.compose.ui.geometry.Offset(size.width - 8.dp.toPx(), 1f), stroke)
+                                drawCircle(lineColor, 3.dp.toPx(), androidx.compose.ui.geometry.Offset(indent, 1f))
+                            }
+                            DropZone.BELOW -> {
+                                val y = size.height - 1f
+                                drawLine(lineColor, androidx.compose.ui.geometry.Offset(indent, y), androidx.compose.ui.geometry.Offset(size.width - 8.dp.toPx(), y), stroke)
+                                drawCircle(lineColor, 3.dp.toPx(), androidx.compose.ui.geometry.Offset(indent, y))
+                            }
+                            DropZone.INSIDE -> drawRoundRect(
+                                lineColor,
+                                topLeft = androidx.compose.ui.geometry.Offset(8.dp.toPx(), 1f),
+                                size = androidx.compose.ui.geometry.Size(size.width - 16.dp.toPx(), size.height - 2f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                            )
+                            null -> {}
+                        }
+                    }
                     .graphicsLayer { translationY = if (dragging) dragDy else 0f; shadowElevation = if (dragging) 8f else 0f }
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
@@ -241,20 +293,28 @@ private fun LayersList(
                     )
                     .pointerInput(n.id, rows.size) {
                         detectDragGesturesAfterLongPress(
-                            onDragStart = { dragId = n.id; dragDy = 0f },
-                            onDrag = { change, amount -> change.consume(); dragDy += amount.y },
+                            onDragStart = {
+                                app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
+                                dragId = n.id
+                                dragDy = 0f
+                                dragStart = (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset ?: 0).toFloat()
+                            },
+                            onDrag = { change, amount -> change.consume(); dragDy += amount.y; updateTarget() },
                             onDragEnd = {
-                                val shift = (dragDy / rowPx).roundToInt()
-                                val targetIndex = (index + shift).coerceIn(0, rows.size - 1)
-                                if (shift != 0 && targetIndex != index) {
-                                    val target = rows[targetIndex].node
-                                    // rows are shown top-most first: moving up means "above" in z-order
-                                    state.moveLayer(n.id, target.id, above = shift < 0)
+                                // Rows are listed top-most first: "above" in the list means above in z-order
+                                when (val t = dropTarget) {
+                                    null -> {}
+                                    else -> when (t.second) {
+                                        DropZone.INSIDE -> state.moveIntoContainer(n.id, t.first)
+                                        DropZone.ABOVE -> state.moveLayer(n.id, t.first, above = true)
+                                        DropZone.BELOW -> state.moveLayer(n.id, t.first, above = false)
+                                    }
                                 }
                                 dragId = null
                                 dragDy = 0f
+                                dropTarget = null
                             },
-                            onDragCancel = { dragId = null; dragDy = 0f },
+                            onDragCancel = { dragId = null; dragDy = 0f; dropTarget = null },
                         )
                     }
                     .combinedClickable(

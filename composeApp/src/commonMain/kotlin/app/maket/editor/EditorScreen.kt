@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.outlined.ArrowDownward
@@ -157,6 +161,7 @@ fun EditorScreen(
     var showShortcuts by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(true) }
     var inserting by remember { mutableStateOf(false) }
+    var actionSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(state) {
         snapshotFlow { state.document }.drop(1).collect { AppLifecycle.pending = it }
@@ -228,7 +233,9 @@ fun EditorScreen(
             Unit
         }
         val menu: @Composable (Offset) -> Unit = { pos ->
-            Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
+            if (!expanded) {
+                ActionSheet(state, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
+            } else Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
                 DropdownMenu(expanded = true, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.large) {
                     ActionMenu(state, compact = !expanded, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
                 }
@@ -257,7 +264,7 @@ fun EditorScreen(
 
                     // ---------------- floating top chrome
                     Column(
-                        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp),
+                        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FloatingTopBar(
@@ -322,25 +329,43 @@ fun EditorScreen(
                             exit = fadeOut(Motion.effects()),
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) { PenBar(state) }
-                        // Layers button + zoom on the left, like a mini map control
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val layersInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                onClick = {
-                                    Haptics.play(Haptic.CLICK)
-                                    if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() }
-                                },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shadowElevation = 3.dp,
-                                interactionSource = layersInteraction,
-                                modifier = Modifier.size(48.dp).pressScale(layersInteraction, 0.9f),
+                        // Fixed-height slot: layers + zoom, or shape variants — swapping never moves the bar below
+                        Box(Modifier.fillMaxWidth().height(52.dp)) {
+                            val variants = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !variants,
+                                enter = fadeIn(Motion.effects()),
+                                exit = fadeOut(Motion.effects()),
+                                modifier = Modifier.align(Alignment.CenterStart),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), Modifier.size(22.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val layersInteraction = remember { MutableInteractionSource() }
+                                    Surface(
+                                        onClick = {
+                                            Haptics.play(Haptic.CLICK)
+                                            if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() }
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shadowElevation = 3.dp,
+                                        interactionSource = layersInteraction,
+                                        modifier = Modifier.size(48.dp).pressScale(layersInteraction, 0.9f),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), Modifier.size(22.dp))
+                                        }
+                                    }
+                                    ZoomChip(state, Modifier)
                                 }
                             }
-                            ZoomChip(state, Modifier)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = variants,
+                                enter = fadeIn(Motion.effects()) + scaleIn(Motion.smooth(), initialScale = 0.92f),
+                                exit = fadeOut(Motion.effects()) + scaleOut(Motion.smooth(), targetScale = 0.92f),
+                                modifier = Modifier.align(Alignment.Center),
+                            ) {
+                                ToolVariantsBar(state)
+                            }
                         }
                         BottomBar(
                             state = state,
@@ -348,7 +373,7 @@ fun EditorScreen(
                             showSelection = hasSelection && !expanded,
                             onInsertImage = ::insertImage,
                             onInsert = { inserting = true },
-                            selectionMenu = { dismiss -> ActionMenu(state, compact = true, onDismiss = dismiss, onInsertImage = ::insertImage) },
+                            onMore = { actionSheet = true },
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
                     }
@@ -379,7 +404,11 @@ fun EditorScreen(
                 drawerState = drawer,
                 gesturesEnabled = drawer.isOpen,
                 drawerContent = {
-                    ModalDrawerSheet(Modifier.width(320.dp)) {
+                    ModalDrawerSheet(
+                        modifier = Modifier.width(320.dp).padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+                        drawerShape = RoundedCornerShape(32.dp),
+                        windowInsets = WindowInsets.systemBars,
+                    ) {
                         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(state.document.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -396,6 +425,7 @@ fun EditorScreen(
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
     if (inserting) InsertSheet(state, onInsertImage = ::insertImage) { inserting = false }
+    if (actionSheet) ActionSheet(state, onDismiss = { actionSheet = false }, onInsertImage = ::insertImage)
 }
 
 /** Floating top chrome: round back button, file pill, undo/redo pill, overflow — all hovering over the canvas. */
@@ -443,7 +473,7 @@ private fun FloatingTopBar(
             if (expanded) TipIconButton(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), { state.finishTextEditing(); state.presenting = true })
             Box {
                 TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }, shape = MaterialTheme.shapes.large) {
+                AdaptiveMenu(expanded = more, compact = !expanded, onDismiss = { more = false }) {
                     MenuHeader(tr("File", "Файл"))
                     if (!expanded) {
                         DropdownMenuItem(text = { Text(tr("Present", "Презентация")) }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) }, onClick = { more = false; state.finishTextEditing(); state.presenting = true })
@@ -469,7 +499,7 @@ private fun FloatingTopBar(
 
 @Composable
 private fun FloatingPill(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier.height(48.dp)) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier.height(52.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
@@ -545,6 +575,16 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
     if (canUngroup) DropdownMenuItem(text = { Text(tr("Ungroup", "Разгруппировать")) }, leadingIcon = { Icon(Icons.Outlined.LayersClear, null) }, trailingIcon = { Shortcut("Ctrl+Shift+G") }, onClick = { act { state.ungroup() } })
     DropdownMenuItem(text = { Text(tr("Frame selection", "Обернуть во фрейм")) }, leadingIcon = { Icon(MaketIcons.Frame, null) }, trailingIcon = { Shortcut("Ctrl+Alt+G") }, onClick = { act { state.wrapInFrame() } })
     DropdownMenuItem(text = { Text(tr("Add auto layout", "Автолэйаут")) }, leadingIcon = { Icon(MaketIcons.AutoLayout, null) }, trailingIcon = { Shortcut("Shift+A") }, onClick = { act { state.addAutoLayout() } })
+    if (sel.size >= 2) {
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        MenuHeader(tr("Boolean", "Булевы операции"))
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            MenuTile(MaketIcons.BoolUnion, tr("Union", "Объединить")) { act { state.booleanOp(app.maket.model.BoolOp.UNION) } }
+            MenuTile(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть")) { act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) } }
+            MenuTile(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь")) { act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) } }
+            MenuTile(MaketIcons.BoolExclude, tr("Exclude", "Исключить")) { act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) } }
+        }
+    }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     MenuHeader(tr("Order", "Порядок"))
     Row(Modifier.padding(horizontal = 8.dp)) {
@@ -566,11 +606,12 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
 }
 
 @Composable
-private fun MenuTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.MenuTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
-            .width(68.dp)
+            .weight(1f)
+            .widthIn(min = 68.dp)
             .pressScale(interaction, 0.9f)
             .clip(MaterialTheme.shapes.medium)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) { Haptics.play(Haptic.TICK); onClick() }
@@ -788,4 +829,35 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         else -> return false
     }
     return true
+}
+
+/** Dropdown on desktop; a bottom sheet you can swipe down on phones. */
+@Composable
+private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (!expanded) return
+    if (compact) {
+        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+            Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp), content = content)
+        }
+    } else {
+        DropdownMenu(expanded = true, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.large, content = content)
+    }
+}
+
+/** Phone action menu: a swipe-to-dismiss sheet with the grouped actions. */
+@Composable
+fun ActionSheet(state: EditorState, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        val sel = state.selectedNodes
+        Text(
+            if (sel.size == 1) sel[0].name else if (sel.isEmpty()) tr("Canvas", "Холст") else tr("${sel.size} layers", "Слоёв: ${sel.size}"),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+        )
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).verticalScroll(rememberScrollState())) {
+            ActionMenu(state, compact = true, onDismiss = onDismiss, onInsertImage = onInsertImage)
+        }
+    }
 }

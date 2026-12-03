@@ -132,9 +132,10 @@ private val roboto: FontFamily by lazy {
         return Font(identity = "Maket-$name", data = bytes, weight = weight)
     }
     val fonts = listOfNotNull(
-        load("Roboto-Regular.ttf", FontWeight.Normal),
-        load("Roboto-Medium.ttf", FontWeight.Medium),
-        load("Roboto-Bold.ttf", FontWeight.Bold),
+        load("GoogleSans-Regular.ttf", FontWeight.Normal),
+        load("GoogleSans-Medium.ttf", FontWeight.Medium),
+        load("GoogleSans-SemiBold.ttf", FontWeight.SemiBold),
+        load("GoogleSans-Bold.ttf", FontWeight.Bold),
     )
     if (fonts.isEmpty()) FontFamily.Default else FontFamily(fonts)
 }

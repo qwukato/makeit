@@ -701,7 +701,13 @@ private fun DrawScope.drawOverlays(
 
     // Smart guides
     state.guides.forEach { g ->
-        drawLine(guideColor, state.toScreen(g.a), state.toScreen(g.b), 1f * d)
+        if (g.a == g.b) {
+            // Point magnet marker
+            val p = state.toScreen(g.a)
+            val r = 5f * d
+            drawLine(guideColor, Offset(p.x - r, p.y - r), Offset(p.x + r, p.y + r), 1.5f * d)
+            drawLine(guideColor, Offset(p.x - r, p.y + r), Offset(p.x + r, p.y - r), 1.5f * d)
+        } else drawLine(guideColor, state.toScreen(g.a), state.toScreen(g.b), 1f * d)
     }
 
     // Marquee

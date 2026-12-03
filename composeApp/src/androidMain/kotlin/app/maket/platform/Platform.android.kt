@@ -156,7 +156,16 @@ actual fun dynamicColorScheme(dark: Boolean): ColorScheme? {
     return if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
 }
 
-actual fun appFontFamily(): FontFamily = FontFamily.Default
+private val googleSans: FontFamily by lazy {
+    FontFamily(
+        androidx.compose.ui.text.font.Font(app.maket.R.font.google_sans_regular, androidx.compose.ui.text.font.FontWeight.Normal),
+        androidx.compose.ui.text.font.Font(app.maket.R.font.google_sans_medium, androidx.compose.ui.text.font.FontWeight.Medium),
+        androidx.compose.ui.text.font.Font(app.maket.R.font.google_sans_semibold, androidx.compose.ui.text.font.FontWeight.SemiBold),
+        androidx.compose.ui.text.font.Font(app.maket.R.font.google_sans_bold, androidx.compose.ui.text.font.FontWeight.Bold),
+    )
+}
+
+actual fun appFontFamily(): FontFamily = googleSans
 
 actual fun platformHaptic(kind: app.maket.ui.Haptic) {
     val v = AndroidBridge.view ?: return

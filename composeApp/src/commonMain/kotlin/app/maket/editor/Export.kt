@@ -83,6 +83,19 @@ private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replac
 
 private fun pathData(n: Node): String {
     val sb = StringBuilder()
+    if (n.segs.isNotEmpty()) {
+        n.segs.forEach { s ->
+            val q = s.p.mapIndexed { i, v -> (if (i % 2 == 0) n.x + v else n.y + v).s() }
+            when (s.k) {
+                0 -> sb.append("M${q[0]} ${q[1]} ")
+                1 -> sb.append("L${q[0]} ${q[1]} ")
+                2 -> sb.append("Q${q[0]} ${q[1]} ${q[2]} ${q[3]} ")
+                3 -> sb.append("C${q[0]} ${q[1]} ${q[2]} ${q[3]} ${q[4]} ${q[5]} ")
+                else -> sb.append("Z ")
+            }
+        }
+        return sb.toString().trim()
+    }
     when (n.type) {
         NodeType.POLYGON, NodeType.STAR -> {
             val count = if (n.type == NodeType.STAR) n.sides.coerceIn(3, 60) * 2 else n.sides.coerceIn(3, 60)
@@ -166,7 +179,7 @@ private fun StringBuilder.svgNode(n: Node, tree: Map<String?, List<Node>>, doc: 
         NodeType.POLYGON, NodeType.STAR -> append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, false)}/>")
         NodeType.LINE, NodeType.PATH -> {
             val open = n.type == NodeType.LINE || !n.closed
-            append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, open)}/>")
+            append("<path d=\"${pathData(n)}\"${if (n.evenOdd) " fill-rule=\"evenodd\"" else ""}$t${paintAttrs(n, open)}/>")
             if (n.type == NodeType.LINE && n.arrowEnd && n.points.size >= 2) {
                 val a = n.points[n.points.size - 2]
                 val b = n.points.last()
@@ -187,7 +200,8 @@ private fun StringBuilder.svgNode(n: Node, tree: Map<String?, List<Node>>, doc: 
         NodeType.TEXT -> {
             val fill = n.fills.firstOrNull { it.visible }?.color ?: 0xFF000000
             val family = when (n.font) {
-                FontKind.SANS -> "Roboto, Arial, sans-serif"
+                FontKind.SANS -> "Google Sans, Roboto, Arial, sans-serif"
+                FontKind.ROBOTO -> "Roboto, Arial, sans-serif"
                 FontKind.SERIF -> "Georgia, serif"
                 FontKind.MONO -> "Roboto Mono, monospace"
                 FontKind.CURSIVE -> "cursive"

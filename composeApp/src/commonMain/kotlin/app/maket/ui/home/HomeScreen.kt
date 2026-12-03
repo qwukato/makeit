@@ -1,6 +1,10 @@
 package app.maket.ui.home
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,41 +21,49 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -64,17 +76,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,7 +96,6 @@ import app.maket.editor.ImageCache
 import app.maket.editor.RenderEnv
 import app.maket.editor.buildTree
 import app.maket.editor.drawNode
-import app.maket.editor.fadingEdges
 import app.maket.editor.toColor
 import app.maket.model.DocTemplate
 import app.maket.model.DocTemplates
@@ -92,19 +103,20 @@ import app.maket.model.Document
 import app.maket.model.DocumentMeta
 import app.maket.model.TemplateKind
 import app.maket.model.unionBounds
+import app.maket.platform.PlatformBackHandler
 import app.maket.platform.nowMillis
 import app.maket.ui.Haptic
 import app.maket.ui.Haptics
 import app.maket.ui.Motion
 import app.maket.ui.components.ConfirmDialog
 import app.maket.ui.components.RenameDialog
-import app.maket.ui.icons.MaketIcons
 import app.maket.ui.pressScale
 import app.maket.ui.theme.MaketLogo
 import app.maket.ui.theme.MaketMark
 import app.maket.ui.tr
-import kotlinx.coroutines.delay
 import kotlin.math.min
+
+private enum class SortMode { RECENT, NAME }
 
 @Composable
 fun HomeScreen(
@@ -120,102 +132,98 @@ fun HomeScreen(
 ) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     var creating by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(SortMode.RECENT) }
     var renaming by remember { mutableStateOf<DocumentMeta?>(null) }
     var deleting by remember { mutableStateOf<DocumentMeta?>(null) }
     val thumbs = remember { mutableStateMapOf<String, Document?>() }
-    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val grid = rememberLazyGridState()
+    val sorted = when (sort) {
+        SortMode.RECENT -> docs.sortedByDescending { it.updatedAt }
+        SortMode.NAME -> docs.sortedBy { it.name.lowercase() }
+    }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MaketLogo(36.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text("Maket", style = MaterialTheme.typography.headlineSmall)
-                    }
-                },
-                actions = { IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings", "Настройки")) } },
-                scrollBehavior = scroll,
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { Haptics.play(Haptic.CLICK); creating = true },
-                icon = { Icon(Icons.Outlined.Add, null) },
-                text = { Text(tr("New design", "Новый дизайн")) },
-                expanded = grid.firstVisibleItemIndex < 2,
-            )
-        },
-    ) { padding ->
-        val filtered = docs.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
-        LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 104.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "search") {
-                SearchField(query, { query = it })
-            }
-            if (query.isBlank()) {
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+            topBar = {
+                TopAppBar(
+                    expandedHeight = 76.dp,
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MaketLogo(40.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Text("Maket", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
+                        IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings", "Настройки")) }
+                        Spacer(Modifier.width(4.dp))
+                    },
+                    scrollBehavior = scroll,
+                    colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = { Haptics.play(Haptic.CLICK); creating = true },
+                    icon = { Icon(Icons.Outlined.Add, null) },
+                    text = { Text(tr("New design", "Новый дизайн")) },
+                    expanded = grid.firstVisibleItemIndex < 2,
+                )
+            },
+        ) { padding ->
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Adaptive(156.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 104.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "createTitle") {
-                    SectionTitle(tr("Start something new", "Создать новое"))
+                    SectionTitle(tr("Start a new design", "Новый дизайн"))
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "templates") {
-                    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
-                    LazyRow(
-                        state = ls,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fadingEdges(if (ls.canScrollBackward) 1f else 0f, if (ls.canScrollForward) 1f else 0f, 24.dp),
-                    ) {
-                        items(DocTemplates) { t -> TemplateCard(t) { Haptics.play(Haptic.CLICK); onCreate(t) } }
+                    TemplateCarousel { t -> Haptics.play(Haptic.CLICK); onCreate(t) }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "recentTitle") {
+                    Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Your files", "Ваши файлы"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                        if (docs.size > 1) {
+                            FilterChip(selected = sort == SortMode.RECENT, onClick = { sort = SortMode.RECENT }, label = { Text(tr("Recent", "Недавние")) })
+                            Spacer(Modifier.width(8.dp))
+                            FilterChip(selected = sort == SortMode.NAME, onClick = { sort = SortMode.NAME }, label = { Text(tr("A–Z", "А–Я")) })
+                        }
+                    }
+                }
+                if (loaded && docs.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty") { EmptyRecents(onExample = onOpenExample) }
+                }
+                itemsIndexed(sorted, key = { _, m -> m.id }) { _, meta ->
+                    LaunchedEffect(meta.id, meta.updatedAt) { thumbs[meta.id] = Repository.load(meta.id) }
+                    Box(Modifier.animateItem()) {
+                        DocCard(
+                            meta = meta,
+                            doc = thumbs[meta.id],
+                            onOpen = { Haptics.play(Haptic.CLICK); onOpen(meta.id) },
+                            onRename = { renaming = meta },
+                            onDuplicate = { onDuplicate(meta.id) },
+                            onDelete = { deleting = meta },
+                        )
                     }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "recentTitle") {
-                SectionTitle(
-                    if (query.isBlank()) tr("Recent files", "Недавние файлы") else tr("Results: ${filtered.size}", "Найдено: ${filtered.size}"),
-                    trailing = if (docs.isNotEmpty() && query.isBlank()) "${docs.size}" else null,
-                )
-            }
-            if (loaded && filtered.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    EmptyRecents(searching = query.isNotBlank(), onExample = onOpenExample)
-                }
-            }
-            itemsIndexed(filtered, key = { _, m -> m.id }) { index, meta ->
-                LaunchedEffect(meta.id, meta.updatedAt) { thumbs[meta.id] = Repository.load(meta.id) }
-                Box(Modifier.animateItem()) {
-                    DocCard(
-                        meta = meta,
-                        doc = thumbs[meta.id],
-                        onOpen = { Haptics.play(Haptic.CLICK); onOpen(meta.id) },
-                        onRename = { renaming = meta },
-                        onDuplicate = { onDuplicate(meta.id) },
-                        onDelete = { deleting = meta },
-                    )
-                }
-            }
-            if (query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "tipsTitle") {
-                    SectionTitle(tr("Gestures & tips", "Жесты и советы"))
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "tips") {
-                    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
-                    LazyRow(
-                        state = ls,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fadingEdges(if (ls.canScrollBackward) 1f else 0f, if (ls.canScrollForward) 1f else 0f, 24.dp),
-                    ) {
-                        items(tips()) { TipCard(it) }
-                    }
-                }
-            }
+        }
+
+        // M3 full screen search view
+        AnimatedVisibility(
+            visible = searching,
+            enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSmooth) { -it / 12 },
+            exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 12 },
+        ) {
+            SearchView(docs, thumbs, onClose = { searching = false }, onOpen = { searching = false; onOpen(it) })
         }
     }
 
@@ -235,63 +243,99 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SectionTitle(text: String, trailing: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        if (trailing != null) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
+}
+
+// ------------------------------------------------------------------ templates (M3 carousel)
+
+@Composable
+private fun TemplateCarousel(onPick: (DocTemplate) -> Unit) {
+    val state = rememberCarouselState { DocTemplates.size }
+    HorizontalMultiBrowseCarousel(
+        state = state,
+        preferredItemWidth = 184.dp,
+        itemSpacing = 8.dp,
+        modifier = Modifier.fillMaxWidth().height(232.dp),
+    ) { i ->
+        val t = DocTemplates[i]
+        val colors = MaterialTheme.colorScheme
+        Box(
+            Modifier
+                .fillMaxSize()
+                .maskClip(MaterialTheme.shapes.extraLarge)
+                .background(colors.surfaceContainerHigh)
+                .clickable(onClick = { onPick(t) }),
+        ) {
+            Box(Modifier.fillMaxSize().padding(bottom = 56.dp), contentAlignment = Alignment.Center) {
+                TemplatePreview(t.kind)
+            }
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 12.dp, bottom = 14.dp)) {
+                Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
+                Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
         }
     }
 }
 
+// ------------------------------------------------------------------ search view
+
 @Composable
-private fun SearchField(value: String, onChange: (String) -> Unit) {
+private fun SearchView(docs: List<DocumentMeta>, thumbs: Map<String, Document?>, onClose: () -> Unit, onOpen: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            fr.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+    PlatformBackHandler(true, onClose)
     val colors = MaterialTheme.colorScheme
-    Surface(shape = CircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-        Row(Modifier.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Search, null, tint = colors.onSurfaceVariant)
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text(tr("Search files", "Поиск файлов"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-                BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary),
-                    modifier = Modifier.fillMaxWidth(),
+    val results = docs.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }.sortedByDescending { it.updatedAt }
+    Surface(color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.statusBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+                Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    if (query.isEmpty()) Text(tr("Search files", "Поиск файлов"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                        cursorBrush = SolidColor(colors.primary),
+                        modifier = Modifier.fillMaxWidth().focusRequester(fr),
+                    )
+                }
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить")) }
+            }
+            androidx.compose.material3.HorizontalDivider(color = colors.outlineVariant)
+            if (results.isEmpty()) {
+                Text(
+                    tr("No files match “$query”", "Нет файлов по запросу «$query»"),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
                 )
             }
-            if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить")) }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(results, key = { it.id }) { m ->
+                    ListItem(
+                        headlineContent = { Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(ago(m.updatedAt)) },
+                        leadingContent = {
+                            Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                                val d = thumbs[m.id]
+                                if (d != null) Thumbnail(d, pad = 4.dp) else MaketMark(20.dp, colors.outlineVariant)
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { onOpen(m.id) },
+                    )
+                }
+            }
         }
-    }
-}
-
-// ------------------------------------------------------------------ templates
-
-@Composable
-private fun TemplateCard(t: DocTemplate, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        Modifier
-            .width(148.dp)
-            .pressScale(interaction, 0.95f)
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
-            .padding(8.dp),
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            TemplatePreview(t.kind)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(t.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 1)
-        Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
     }
 }
 
@@ -390,43 +434,44 @@ private fun TemplatePreview(kind: TemplateKind) {
 
 // ------------------------------------------------------------------ files
 
+/** File card with concentric corners: outer 24dp, 8dp inset, inner 16dp. */
 @Composable
 private fun DocCard(meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().pressScale(interaction, 0.97f),
-    ) {
-        Column(
-            Modifier.combinedClickable(
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pressScale(interaction, 0.97f)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceContainer)
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),
                 onClick = onOpen,
                 onLongClick = { Haptics.play(Haptic.LONG_PRESS); menu = true },
             )
+            .padding(8.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1.1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.padding(8.dp).fillMaxWidth().aspectRatio(4f / 3f).clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (doc != null) Thumbnail(doc) else MaketMark(28.dp, MaterialTheme.colorScheme.outlineVariant)
+            if (doc != null) Thumbnail(doc) else MaketMark(28.dp, colors.outlineVariant)
+        }
+        Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(meta.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(ago(meta.updatedAt), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
             }
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(meta.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(ago(meta.updatedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом")) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(tr("Open", "Открыть")) }, onClick = { menu = false; onOpen() })
-                        DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, onClick = { menu = false; onRename() })
-                        DropdownMenuItem(text = { Text(tr("Duplicate", "Дублировать")) }, onClick = { menu = false; onDuplicate() })
-                        DropdownMenuItem(text = { Text(tr("Delete", "Удалить")) }, onClick = { menu = false; onDelete() })
-                    }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом"), Modifier.size(20.dp)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
+                    DropdownMenuItem(text = { Text(tr("Open", "Открыть")) }, onClick = { menu = false; onOpen() })
+                    DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(tr("Duplicate", "Дублировать")) }, onClick = { menu = false; onDuplicate() })
+                    DropdownMenuItem(text = { Text(tr("Delete", "Удалить")) }, onClick = { menu = false; onDelete() })
                 }
             }
         }
@@ -434,7 +479,7 @@ private fun DocCard(meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRe
 }
 
 @Composable
-private fun Thumbnail(doc: Document) {
+private fun Thumbnail(doc: Document, pad: androidx.compose.ui.unit.Dp = 12.dp) {
     val page = doc.pages.firstOrNull() ?: return
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val cache = remember(doc.id) { ImageCache() }
@@ -446,8 +491,8 @@ private fun Thumbnail(doc: Document) {
         return
     }
     Canvas(Modifier.fillMaxSize().background(bg)) {
-        val pad = 12.dp.toPx()
-        val s = min((size.width - pad * 2) / maxOf(bounds.width, 1f), (size.height - pad * 2) / maxOf(bounds.height, 1f))
+        val padPx = pad.toPx()
+        val s = min((size.width - padPx * 2) / maxOf(bounds.width, 1f), (size.height - padPx * 2) / maxOf(bounds.height, 1f))
         val ox = (size.width - bounds.width * s) / 2f
         val oy = (size.height - bounds.height * s) / 2f
         val env = RenderEnv(measurer, doc.images, cache)
@@ -472,52 +517,25 @@ private fun ago(t: Long): String {
     }
 }
 
-@Composable
-private fun EmptyRecents(searching: Boolean, onExample: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            MaketMark(44.dp, MaterialTheme.colorScheme.primaryContainer)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (searching) tr("Nothing found", "Ничего не найдено") else tr("No files yet", "Файлов пока нет"), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (searching) tr("Try another name", "Попробуйте другое название") else tr("Pick a template above or explore the example file.", "Выберите шаблон выше или откройте пример."),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!searching) {
-                    Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(onClick = onExample) { Text(tr("Open example", "Открыть пример")) }
-                }
-            }
-        }
-    }
-}
-
-// ------------------------------------------------------------------ tips
-
-private data class Tip(val icon: ImageVector, val title: String, val body: String)
-
-private fun tips() = listOf(
-    Tip(MaketIcons.Fill, tr("Change a color", "Сменить цвет"), tr("Select a layer and tap the color dot in the bottom bar.", "Выберите слой и нажмите на цветной кружок в нижней панели.")),
-    Tip(Icons.Outlined.TouchApp, tr("Two-finger tap", "Касание двумя пальцами"), tr("Undo instantly. Three fingers redo.", "Мгновенная отмена. Тремя пальцами — повтор.")),
-    Tip(MaketIcons.Layers, tr("Reorder layers", "Порядок слоёв"), tr("Open Layers and long-press a row to drag it.", "Откройте «Слои» и потяните строку после долгого нажатия.")),
-    Tip(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут"), tr("Stack items with even spacing, like real app UI.", "Ровные отступы между элементами, как в настоящем интерфейсе.")),
-    Tip(MaketIcons.Export, tr("Export", "Экспорт"), tr("Save frames as PNG up to 4× or as SVG.", "Сохраняйте фреймы в PNG до 4× или в SVG.")),
-)
 
 @Composable
-private fun TipCard(t: Tip) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.width(232.dp).height(148.dp)) {
-        Column(Modifier.padding(18.dp)) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-                Icon(t.icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(t.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Spacer(Modifier.height(2.dp))
-            Text(t.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f), maxLines = 3)
-        }
+private fun EmptyRecents(onExample: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        MaketMark(48.dp, MaterialTheme.colorScheme.primaryContainer)
+        Spacer(Modifier.height(16.dp))
+        Text(tr("No files yet", "Файлов пока нет"), style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            tr("Pick a template above, or explore the example file.", "Выберите шаблон выше или откройте пример."),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        FilledTonalButton(onClick = onExample) { Text(tr("Open example", "Открыть пример")) }
     }
 }
 
@@ -545,12 +563,12 @@ private fun TemplateCardWide(t: DocTemplate, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .pressScale(interaction, 0.96f)
-            .clip(MaterialTheme.shapes.extraLarge)
+            .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
             .padding(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(96.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
             TemplatePreview(t.kind)
         }
         Spacer(Modifier.height(8.dp))

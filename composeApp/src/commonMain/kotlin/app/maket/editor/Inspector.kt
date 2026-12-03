@@ -215,12 +215,12 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(32.dp),
         color = colors.surfaceContainerLow,
-        shadowElevation = 6.dp,
+        shadowElevation = 8.dp,
     ) {
-        Column(Modifier.navigationBarsPadding()) {
+        Column {
             // Drag handle — tap or swipe to collapse / expand
             val dragState = rememberDraggableState { }
             Box(
@@ -670,7 +670,8 @@ private fun TextBody(state: EditorState, n: Node) {
     ChipRow(
         FontKind.entries.map {
             it to when (it) {
-                FontKind.SANS -> "Roboto"
+                FontKind.SANS -> "Google Sans"
+                FontKind.ROBOTO -> "Roboto"
                 FontKind.SERIF -> tr("Serif", "С засечками")
                 FontKind.MONO -> tr("Mono", "Моноширинный")
                 FontKind.CURSIVE -> tr("Handwriting", "Рукописный")
@@ -896,6 +897,17 @@ private fun ArrangeBody(state: EditorState, count: Int) {
             Triple(Icons.Outlined.SwapVert, tr("Spread V", "Распред. ↕")) { state.distribute(false) },
         ) else emptyList(),
     )
+    if (count >= 2) {
+        TileGroup(
+            tr("Boolean", "Булевы операции"),
+            listOf(
+                Triple(MaketIcons.BoolUnion, tr("Union", "Объединить")) { state.booleanOp(app.maket.model.BoolOp.UNION) },
+                Triple(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть")) { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) },
+                Triple(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь")) { state.booleanOp(app.maket.model.BoolOp.INTERSECT) },
+                Triple(MaketIcons.BoolExclude, tr("Exclude", "Исключить")) { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) },
+            ),
+        )
+    }
     TileGroup(
         tr("Layer order", "Порядок слоёв"),
         listOf(

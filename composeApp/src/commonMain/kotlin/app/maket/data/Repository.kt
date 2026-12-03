@@ -26,6 +26,7 @@ data class AppSettings(
     val language: app.maket.ui.AppLanguage = app.maket.ui.AppLanguage.EN,
     val haptics: Boolean = true,
     val seeded: Boolean = false,
+    val uiScale: Float = 0.92f,
 )
 
 object Repository {

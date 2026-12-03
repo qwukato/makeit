@@ -57,6 +57,9 @@ fun App() {
     I18n.language = settings.language
     Haptics.enabled = settings.haptics
 
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaled = androidx.compose.ui.unit.Density(baseDensity.density * settings.uiScale.coerceIn(0.75f, 1.3f), baseDensity.fontScale)
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
     MaketTheme(mode = settings.theme, dynamic = settings.dynamicColor) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
             var screen by remember { mutableStateOf<Screen>(Screen.Home) }
@@ -159,4 +162,5 @@ fun App() {
             }
         }
     }
+}
 }

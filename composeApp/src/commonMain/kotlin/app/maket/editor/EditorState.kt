@@ -27,6 +27,7 @@ import app.maket.model.bounds
 import app.maket.model.byId
 import app.maket.model.center
 import app.maket.model.copySubtrees
+import app.maket.model.corners
 import app.maket.model.depth
 import app.maket.model.descendantIds
 import app.maket.model.displayName
@@ -558,6 +559,31 @@ class EditorState(initial: Document) {
         return Offset(p.x + r.dx, p.y + r.dy)
     }
 
+/** Points used by the vector magnet: real corners, edge midpoints, centre and vector points. */
+    private fun magnetPoints(n: Node): List<Offset> {
+        val c = n.center()
+        val out = mutableListOf(c)
+        when (n.type) {
+            NodeType.PATH, NodeType.LINE -> n.points.forEach { out += rotatePoint(Offset(n.x + it.x, n.y + it.y), c, n.rotation) }
+            NodeType.POLYGON, NodeType.STAR -> {
+                val count = if (n.type == NodeType.STAR) n.sides.coerceIn(3, 60) * 2 else n.sides.coerceIn(3, 60)
+                for (i in 0 until count) {
+                    val ang = -PI / 2 + 2 * PI * i / count
+                    val k = if (n.type == NodeType.STAR && i % 2 == 1) n.innerRatio else 1f
+                    val p = Offset(c.x + n.w / 2f * k * cos(ang).toFloat(), c.y + n.h / 2f * k * sin(ang).toFloat())
+                    out += rotatePoint(p, c, n.rotation)
+                }
+            }
+            NodeType.ELLIPSE -> listOf(Offset(c.x, n.y), Offset(n.x + n.w, c.y), Offset(c.x, n.y + n.h), Offset(n.x, c.y)).forEach { out += rotatePoint(it, c, n.rotation) }
+            else -> {
+                val cs = n.corners()
+                out += cs
+                for (i in 0 until 4) out += Offset((cs[i].x + cs[(i + 1) % 4].x) / 2f, (cs[i].y + cs[(i + 1) % 4].y) / 2f)
+            }
+        }
+        return out
+    }
+
     // ------------------------------------------------------------------ gestures: move
 
     private var dragStartNodes: List<Node> = emptyList()
@@ -594,6 +620,28 @@ class EditorState(initial: Document) {
         )
         setGuidesWithFeedback(snap.guides)
         d += Offset(snap.dx, snap.dy)
+        // Vector magnet: corners, edge midpoints and path points of rotated / vector shapes
+        run {
+            val th = 8f * density / scale
+            val movers = startSel.map { it.copy(x = it.x + d.x, y = it.y + d.y) }
+            val cands = nodes.filter { it.parentId == startSel.first().parentId && it.id !in exclude && it.visible }
+            if (movers.any { it.rotation != 0f || it.type == NodeType.PATH || it.type == NodeType.POLYGON || it.type == NodeType.STAR } ||
+                cands.any { it.rotation != 0f || it.type == NodeType.PATH || it.type == NodeType.POLYGON || it.type == NodeType.STAR }
+            ) {
+                var best: Offset? = null
+                var bestDist = th
+                var at = Offset.Zero
+                val targetPts = cands.flatMap { magnetPoints(it) }
+                for (mp in movers.flatMap { magnetPoints(it) }) for (tp in targetPts) {
+                    val dist = (tp - mp).getDistance()
+                    if (dist < bestDist) { bestDist = dist; best = tp - mp; at = tp }
+                }
+                best?.let {
+                    d += it
+                    setGuidesWithFeedback(listOf(Guide(at, at)))
+                }
+            }
+        }
         setNodes(dragStartNodes.translateSubtrees(dragIds, d.x, d.y).normalizeGroups())
         activeOverlay = null
     }
@@ -1347,6 +1395,85 @@ class EditorState(initial: Document) {
                 layout = AutoLayout(direction = if (horizontal) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL),
             )
         }
+    }
+
+    /** Figma-style boolean operation. The bottom-most layer keeps its style; for Subtract it is the one cut. */
+    fun booleanOp(op: app.maket.model.BoolOp) {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection).mapNotNull { map[it] }
+            .filter { it.type != NodeType.LINE && !(it.type == NodeType.PATH && !it.closed && it.segs.isEmpty()) && it.type != NodeType.GROUP }
+        if (roots.size < 2) {
+            toast(tr("Select two or more closed shapes", "Выберите две или больше замкнутых фигур"))
+            Haptics.play(Haptic.REJECT)
+            return
+        }
+        val ordered = nodes.filter { n -> roots.any { it.id == n.id } }
+        fun world(n: Node): androidx.compose.ui.graphics.Path {
+            val p = n.outline()
+            if (n.rotation != 0f) {
+                val c = n.center()
+                val m = androidx.compose.ui.graphics.Matrix()
+                m.translate(c.x, c.y)
+                m.rotateZ(n.rotation)
+                m.translate(-c.x, -c.y)
+                p.transform(m)
+            }
+            return p
+        }
+        val operation = when (op) {
+            app.maket.model.BoolOp.UNION -> androidx.compose.ui.graphics.PathOperation.Union
+            app.maket.model.BoolOp.SUBTRACT -> androidx.compose.ui.graphics.PathOperation.Difference
+            app.maket.model.BoolOp.INTERSECT -> androidx.compose.ui.graphics.PathOperation.Intersect
+            app.maket.model.BoolOp.EXCLUDE -> androidx.compose.ui.graphics.PathOperation.Xor
+        }
+        var result = world(ordered.first())
+        for (n in ordered.drop(1)) {
+            val r = androidx.compose.ui.graphics.Path()
+            r.op(result, world(n), operation)
+            result = r
+        }
+        val b = result.getBounds()
+        if (b.isEmpty || b.width <= 0f || b.height <= 0f) {
+            toast(tr("The result is empty", "Результат пустой"))
+            return
+        }
+        val segs = mutableListOf<app.maket.model.Seg>()
+        val iter = result.iterator(androidx.compose.ui.graphics.PathIterator.ConicEvaluation.AsQuadratics, 0.25f)
+        while (iter.hasNext()) {
+            val seg = iter.next()
+            val q = seg.points
+            fun lx(i: Int) = q[i] - b.left
+            fun ly(i: Int) = q[i] - b.top
+            when (seg.type) {
+                androidx.compose.ui.graphics.PathSegment.Type.Move -> segs += app.maket.model.Seg(0, listOf(lx(0), ly(1)))
+                androidx.compose.ui.graphics.PathSegment.Type.Line -> segs += app.maket.model.Seg(1, listOf(lx(2), ly(3)))
+                androidx.compose.ui.graphics.PathSegment.Type.Quadratic -> segs += app.maket.model.Seg(2, listOf(lx(2), ly(3), lx(4), ly(5)))
+                androidx.compose.ui.graphics.PathSegment.Type.Cubic -> segs += app.maket.model.Seg(3, listOf(lx(2), ly(3), lx(4), ly(5), lx(6), ly(7)))
+                androidx.compose.ui.graphics.PathSegment.Type.Close -> segs += app.maket.model.Seg(4)
+                else -> {}
+            }
+        }
+        val base = ordered.first()
+        val name = when (op) {
+            app.maket.model.BoolOp.UNION -> tr("Union", "Объединение")
+            app.maket.model.BoolOp.SUBTRACT -> tr("Subtract", "Вычитание")
+            app.maket.model.BoolOp.INTERSECT -> tr("Intersect", "Пересечение")
+            app.maket.model.BoolOp.EXCLUDE -> tr("Exclude", "Исключение")
+        }
+        val node = Node(
+            id = newId(), type = NodeType.PATH, name = name, parentId = base.parentId,
+            x = b.left, y = b.top, w = b.width, h = b.height,
+            segs = segs, closed = true,
+            evenOdd = result.fillType == androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            fills = base.fills.ifEmpty { listOf(Fill(0xFFD9D9D9)) }, strokes = base.strokes, shadow = base.shadow, opacity = base.opacity,
+        )
+        val ids = roots.map { it.id }.toSet()
+        val topIdx = nodes.indexOfLast { it.id in ids }
+        val list = nodes.toMutableList()
+        list.add(topIdx + 1, node)
+        commit(list.removeWithDescendants(ids))
+        selection = setOf(node.id)
+        Haptics.play(Haptic.CONFIRM)
     }
 
     fun insertImage(bytes: ByteArray) {

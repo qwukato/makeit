@@ -17,7 +17,7 @@ enum class LayoutAlign { START, CENTER, END }
 enum class TextAlignment { LEFT, CENTER, RIGHT }
 
 @Serializable
-enum class FontKind { SANS, SERIF, MONO, CURSIVE }
+enum class FontKind { SANS, SERIF, MONO, CURSIVE, ROBOTO }
 
 /** ARGB color packed into a Long so it serializes cleanly. */
 @Serializable
@@ -55,6 +55,12 @@ data class AutoLayout(
 @Serializable
 data class Pt(val x: Float, val y: Float)
 
+/** Vector path segment in local coordinates. k: 0 move, 1 line, 2 quad (c, end), 3 cubic (c1, c2, end), 4 close. */
+@Serializable
+data class Seg(val k: Int, val p: List<Float> = emptyList())
+
+enum class BoolOp { UNION, SUBTRACT, INTERSECT, EXCLUDE }
+
 @Serializable
 data class Node(
     val id: String,
@@ -88,6 +94,8 @@ data class Node(
     val closed: Boolean = false,
     val smooth: Boolean = false,
     val arrowEnd: Boolean = false,
+    val segs: List<Seg> = emptyList(), // boolean results / complex vectors
+    val evenOdd: Boolean = false,
     // Polygon / star
     val sides: Int = 5,
     val innerRatio: Float = 0.45f,

@@ -67,6 +67,7 @@ fun FontKind.family(): FontFamily = when (this) {
     FontKind.SERIF -> FontFamily.Serif
     FontKind.MONO -> FontFamily.Monospace
     FontKind.CURSIVE -> FontFamily.Cursive
+    FontKind.ROBOTO -> FontFamily.SansSerif
 }
 
 fun Node.textColor(): Color = fills.firstOrNull { it.visible }?.color?.toColor() ?: Color.Transparent
@@ -143,7 +144,19 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
             }
             p.close()
         }
-        NodeType.PATH, NodeType.LINE -> {
+        NodeType.PATH, NodeType.LINE -> if (segs.isNotEmpty()) {
+            for (s in segs) {
+                val q = s.p
+                when (s.k) {
+                    0 -> p.moveTo(l + q[0], t + q[1])
+                    1 -> p.lineTo(l + q[0], t + q[1])
+                    2 -> p.quadraticTo(l + q[0], t + q[1], l + q[2], t + q[3])
+                    3 -> p.cubicTo(l + q[0], t + q[1], l + q[2], t + q[3], l + q[4], t + q[5])
+                    else -> p.close()
+                }
+            }
+            if (evenOdd) p.fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+        } else {
             if (points.isNotEmpty()) {
                 val pts = points.map { Offset(l + it.x, t + it.y) }
                 p.moveTo(pts[0].x, pts[0].y)

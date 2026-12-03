@@ -46,17 +46,21 @@ import app.maket.ui.theme.ThemeMode
 import app.maket.ui.AppLanguage
 import app.maket.ui.tr
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.FormatSize
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.outlined.Vibration
 
 @Composable
 fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBack: () -> Unit) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     PlatformBackHandler(true, onBack)
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text(tr("Settings", "Настройки")) },
+            androidx.compose.material3.TopAppBar(
+                expandedHeight = 76.dp,
+                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
+                title = { Text(tr("Settings", "Настройки"), style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) } },
                 scrollBehavior = scroll,
             )
@@ -97,6 +101,26 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                                     shape = SegmentedButtonDefaults.itemShape(i, opts.size),
                                 ) { Text(label, maxLines = 1) }
                             }
+                        }
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text(tr("Interface size", "Размер интерфейса")) },
+                    leadingContent = { Icon(Icons.Outlined.FormatSize, null) },
+                    supportingContent = {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr("Compact", "Компактно"), style = MaterialTheme.typography.labelMedium)
+                                androidx.compose.material3.Slider(
+                                    value = settings.uiScale,
+                                    onValueChange = { onChange(settings.copy(uiScale = (it * 20).roundToInt() / 20f)) },
+                                    valueRange = 0.8f..1.2f,
+                                    steps = 7,
+                                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                                )
+                                Text(tr("Large", "Крупно"), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text("${(settings.uiScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
                     },
                 )
