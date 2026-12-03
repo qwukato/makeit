@@ -74,19 +74,21 @@ import app.maket.ui.components.HintText
 import app.maket.ui.components.RenameDialog
 import app.maket.ui.components.SectionHeader
 import app.maket.ui.components.TipIconButton
+import app.maket.ui.icons.MaketIcons
+import app.maket.ui.tr
 import kotlin.math.roundToInt
 
 fun Node.icon(): ImageVector = when (type) {
-    NodeType.FRAME -> if (layout != null && layout.direction != LayoutDirection.NONE) Icons.Outlined.ViewAgenda else Icons.Outlined.Tag
-    NodeType.GROUP -> Icons.Outlined.Dashboard
-    NodeType.RECT -> Icons.Outlined.CheckBoxOutlineBlank
-    NodeType.ELLIPSE -> Icons.Outlined.RadioButtonUnchecked
-    NodeType.POLYGON -> Icons.Outlined.ChangeHistory
-    NodeType.STAR -> Icons.Outlined.StarBorder
-    NodeType.LINE -> Icons.Outlined.HorizontalRule
-    NodeType.TEXT -> Icons.Outlined.Title
-    NodeType.PATH -> Icons.Outlined.Gesture
-    NodeType.IMAGE -> Icons.Outlined.Image
+    NodeType.FRAME -> if (layout != null && layout.direction != LayoutDirection.NONE) MaketIcons.AutoLayout else MaketIcons.Frame
+    NodeType.GROUP -> MaketIcons.Group
+    NodeType.RECT -> MaketIcons.Rectangle
+    NodeType.ELLIPSE -> MaketIcons.Ellipse
+    NodeType.POLYGON -> MaketIcons.Polygon
+    NodeType.STAR -> MaketIcons.Star
+    NodeType.LINE -> if (arrowEnd) MaketIcons.Arrow else MaketIcons.Line
+    NodeType.TEXT -> MaketIcons.Text
+    NodeType.PATH -> MaketIcons.Vector
+    NodeType.IMAGE -> MaketIcons.Image
 }
 
 private data class LayerRow(val node: Node, val depth: Int, val hasChildren: Boolean)
@@ -123,9 +125,9 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
 
     Column(modifier) {
         // Pages
-        SectionHeader("Страницы") {
-            TipIconButton(Icons.Outlined.Add, "Новая страница", { state.addPage() })
-            TipIconButton(if (pagesOpen) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (pagesOpen) "Свернуть" else "Развернуть", { pagesOpen = !pagesOpen })
+        SectionHeader(tr("Pages", "Страницы")) {
+            TipIconButton(Icons.Outlined.Add, tr("New page", "Новая страница"), { state.addPage() })
+            TipIconButton(if (pagesOpen) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (pagesOpen) tr("Collapse", "Свернуть") else tr("Expand", "Развернуть"), { pagesOpen = !pagesOpen })
         }
         if (pagesOpen) {
             Column(Modifier.heightIn(max = 200.dp)) {
@@ -159,13 +161,13 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
                         )
                         Box {
                             IconButton(onClick = { pageMenu = p.id }) {
-                                Icon(Icons.Outlined.MoreVert, "Действия со страницей", Modifier.size(18.dp))
+                                Icon(Icons.Outlined.MoreVert, tr("Page actions", "Действия со страницей"), Modifier.size(18.dp))
                             }
                             DropdownMenu(expanded = pageMenu == p.id, onDismissRequest = { pageMenu = null }) {
-                                DropdownMenuItem(text = { Text("Переименовать") }, onClick = { pageMenu = null; renamingPage = p.id })
-                                DropdownMenuItem(text = { Text("Дублировать") }, onClick = { pageMenu = null; state.duplicatePage(p.id) })
+                                DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, onClick = { pageMenu = null; renamingPage = p.id })
+                                DropdownMenuItem(text = { Text(tr("Duplicate", "Дублировать")) }, onClick = { pageMenu = null; state.duplicatePage(p.id) })
                                 DropdownMenuItem(
-                                    text = { Text("Удалить") },
+                                    text = { Text(tr("Delete", "Удалить")) },
                                     enabled = state.document.pages.size > 1,
                                     onClick = { pageMenu = null; deletingPage = p.id },
                                 )
@@ -176,26 +178,26 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        SectionHeader("Слои")
+        SectionHeader(tr("Layers", "Слои"))
         if (rows.isEmpty()) {
-            HintText("На странице пока пусто. Выберите инструмент внизу и нарисуйте что-нибудь.")
+            HintText(tr("This page is empty. Pick a tool and draw something.", "На странице пока пусто. Выберите инструмент внизу и нарисуйте что-нибудь."))
         }
         LayersList(state, rows, expanded, onRename = { renaming = it }, onItemChosen = onItemChosen)
     }
 
     renaming?.let { n ->
-        RenameDialog("Переименовать слой", n.name, onConfirm = { state.rename(n.id, it); renaming = null }, onDismiss = { renaming = null })
+        RenameDialog(tr("Rename layer", "Переименовать слой"), n.name, onConfirm = { state.rename(n.id, it); renaming = null }, onDismiss = { renaming = null })
     }
     renamingPage?.let { id ->
         val p = state.document.pages.firstOrNull { it.id == id }
-        if (p != null) RenameDialog("Переименовать страницу", p.name, onConfirm = { state.renamePage(id, it); renamingPage = null }, onDismiss = { renamingPage = null })
+        if (p != null) RenameDialog(tr("Rename page", "Переименовать страницу"), p.name, onConfirm = { state.renamePage(id, it); renamingPage = null }, onDismiss = { renamingPage = null })
     }
     deletingPage?.let { id ->
         val p = state.document.pages.firstOrNull { it.id == id }
         if (p != null) ConfirmDialog(
-            "Удалить страницу?",
-            "Страница «${p.name}» и всё её содержимое будут удалены. Действие можно отменить.",
-            "Удалить",
+            tr("Delete page?", "Удалить страницу?"),
+            tr("“${p.name}” and everything on it will be deleted. You can undo this.", "Страница «${p.name}» и всё её содержимое будут удалены. Действие можно отменить."),
+            tr("Delete", "Удалить"),
             onConfirm = { state.deletePage(id) },
             onDismiss = { deletingPage = null },
         )
@@ -268,7 +270,7 @@ private fun LayersList(
                 if (row.hasChildren) {
                     val open = expanded[n.id] ?: (row.depth == 0 && n.type == NodeType.FRAME)
                     IconButton(onClick = { expanded[n.id] = !open }, modifier = Modifier.size(28.dp)) {
-                        Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (open) "Свернуть" else "Развернуть", Modifier.size(18.dp))
+                        Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (open) tr("Collapse", "Свернуть") else tr("Expand", "Развернуть"), Modifier.size(18.dp))
                     }
                 } else Spacer(Modifier.width(28.dp))
                 Icon(n.icon(), null, Modifier.size(18.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
@@ -288,13 +290,13 @@ private fun LayersList(
                 )
                 if (n.locked) {
                     IconButton(onClick = { state.toggleLocked(listOf(n.id)) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.Lock, "Разблокировать", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                        Icon(Icons.Outlined.Lock, tr("Unlock", "Разблокировать"), Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                     }
                 }
                 IconButton(onClick = { state.toggleVisible(listOf(n.id)) }, modifier = Modifier.size(32.dp)) {
                     Icon(
                         if (n.visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        if (n.visible) "Скрыть" else "Показать",
+                        if (n.visible) tr("Hide", "Скрыть") else tr("Show", "Показать"),
                         Modifier.size(16.dp),
                         tint = colors.onSurfaceVariant,
                     )

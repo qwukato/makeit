@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         AndroidBridge.appContext = applicationContext
+        AndroidBridge.view = window.decorView
         AndroidBridge.launchPicker = { deferred ->
             pendingPick?.complete(null)
             pendingPick = deferred

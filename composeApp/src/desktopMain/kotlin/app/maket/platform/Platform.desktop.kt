@@ -140,3 +140,7 @@ private val roboto: FontFamily by lazy {
 }
 
 actual fun appFontFamily(): FontFamily = roboto
+
+actual fun platformHaptic(kind: app.maket.ui.Haptic) {
+    // No vibration motor on PC.
+}

@@ -23,6 +23,9 @@ data class AppSettings(
     val smartGuides: Boolean = true,
     val showHints: Boolean = true,
     val showFrameNames: Boolean = true,
+    val language: app.maket.ui.AppLanguage = app.maket.ui.AppLanguage.EN,
+    val haptics: Boolean = true,
+    val seeded: Boolean = false,
 )
 
 object Repository {

@@ -1,0 +1,1082 @@
+package app.maket.editor
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AlignHorizontalLeft
+import androidx.compose.material.icons.automirrored.outlined.AlignHorizontalRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AlignHorizontalCenter
+import androidx.compose.material.icons.outlined.AlignVerticalBottom
+import androidx.compose.material.icons.outlined.AlignVerticalCenter
+import androidx.compose.material.icons.outlined.AlignVerticalTop
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.FlipToFront
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.LayersClear
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.RotateRight
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.maket.model.AutoLayout
+import app.maket.model.Fill
+import app.maket.model.FontKind
+import app.maket.model.FramePresets
+import app.maket.model.LayoutAlign
+import app.maket.model.LayoutDirection
+import app.maket.model.Node
+import app.maket.model.NodeType
+import app.maket.model.PresetGroup
+import app.maket.model.Shadow
+import app.maket.model.StrokeStyle
+import app.maket.model.TextAlignment
+import app.maket.model.ZOrder
+import app.maket.model.ancestors
+import app.maket.model.displayName
+import app.maket.model.title
+import app.maket.platform.exportFile
+import app.maket.platform.ioDispatcher
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.Motion
+import app.maket.ui.components.ColorSwatch
+import app.maket.ui.components.NumberField
+import app.maket.ui.components.TipIconButton
+import app.maket.ui.components.TipToggleButton
+import app.maket.ui.icons.MaketIcons
+import app.maket.ui.pressScale
+import app.maket.ui.tr
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+// ======================================================================= sections
+
+enum class Section { TEXT, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
+
+fun sectionsFor(sel: List<Node>): List<Section> {
+    val n = sel.firstOrNull() ?: return emptyList()
+    val out = mutableListOf<Section>()
+    if (n.type == NodeType.TEXT) out += Section.TEXT
+    if (n.type != NodeType.GROUP) out += Section.FILL
+    if (n.type != NodeType.GROUP && n.type != NodeType.TEXT) out += Section.STROKE
+    out += Section.LAYOUT
+    if (n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE) out += Section.CORNERS
+    out += Section.OPACITY
+    if (n.type != NodeType.GROUP) out += Section.EFFECTS
+    out += Section.AUTO_LAYOUT
+    out += Section.ARRANGE
+    out += Section.EXPORT
+    return out
+}
+
+fun Section.title(n: Node?): String = when (this) {
+    Section.TEXT -> tr("Text", "Текст")
+    Section.FILL -> if (n?.type == NodeType.TEXT) tr("Color", "Цвет") else tr("Fill", "Заливка")
+    Section.STROKE -> tr("Stroke", "Обводка")
+    Section.LAYOUT -> tr("Size", "Размер")
+    Section.CORNERS -> tr("Corners", "Углы")
+    Section.OPACITY -> tr("Opacity", "Прозрачность")
+    Section.EFFECTS -> tr("Shadow", "Тень")
+    Section.AUTO_LAYOUT -> tr("Auto layout", "Автолэйаут")
+    Section.ARRANGE -> tr("Arrange", "Порядок")
+    Section.EXPORT -> tr("Export", "Экспорт")
+}
+
+fun Section.icon(): ImageVector = when (this) {
+    Section.TEXT -> MaketIcons.Text
+    Section.FILL -> MaketIcons.Fill
+    Section.STROKE -> MaketIcons.Stroke
+    Section.LAYOUT -> MaketIcons.Size
+    Section.CORNERS -> MaketIcons.Corner
+    Section.OPACITY -> MaketIcons.Opacity
+    Section.EFFECTS -> MaketIcons.Effects
+    Section.AUTO_LAYOUT -> MaketIcons.AutoLayout
+    Section.ARRANGE -> MaketIcons.Arrange
+    Section.EXPORT -> MaketIcons.Export
+}
+
+sealed interface ColorTarget {
+    data class FillAt(val index: Int) : ColorTarget
+    data class StrokeAt(val index: Int) : ColorTarget
+    data object ShadowColor : ColorTarget
+    data object PageBackground : ColorTarget
+}
+
+// ======================================================================= phone dock
+
+/**
+ * Figma-mobile style property dock: header with the selection, a row of property tabs,
+ * and the editor of the chosen property right below — no hidden menus.
+ */
+@Composable
+fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
+    val sel = state.selectedNodes
+    val n = sel.firstOrNull() ?: return
+    val sections = sectionsFor(sel)
+    var current by remember { mutableStateOf<Section?>(null) }
+    var expanded by remember { mutableStateOf(true) }
+    var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
+    LaunchedEffect(n.type, sel.size) {
+        if (current == null || current !in sections) current = sections.first()
+    }
+    val active = current?.takeIf { it in sections } ?: sections.first()
+    val colors = MaterialTheme.colorScheme
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = colors.surfaceContainerLow,
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.navigationBarsPadding()) {
+            // Drag handle — tap or swipe to collapse / expand
+            val dragState = rememberDraggableState { }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .draggable(
+                        dragState,
+                        Orientation.Vertical,
+                        onDragStopped = { v -> if (v > 0f) expanded = false else if (v < 0f) expanded = true },
+                    )
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = !expanded },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(32.dp, 4.dp).clip(CircleShape).background(colors.onSurfaceVariant.copy(alpha = 0.4f)))
+            }
+            // Header
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(if (sel.size > 1) MaketIcons.Group else n.icon(), null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val b = state.selectionBounds
+                    Text(
+                        (if (sel.size == 1) n.type.displayName() else tr("Mixed", "Разные")) +
+                            (b?.let { " · ${fmt(if (sel.size == 1) n.w else it.width)} × ${fmt(if (sel.size == 1) n.h else it.height)}" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                TipIconButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), { state.duplicate() })
+                TipIconButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), { state.deleteSelection() })
+                TipToggleButton(Icons.Outlined.SelectAll, tr("Select several", "Выбрать несколько"), state.multiSelect, { state.multiSelect = it })
+                TipIconButton(Icons.Outlined.Close, tr("Done", "Готово"), { state.clearSelection() })
+            }
+            Spacer(Modifier.height(8.dp))
+            // Property tabs
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(sections, key = { it.name }) { sec ->
+                    PropertyTab(
+                        section = sec,
+                        node = n,
+                        selected = sec == active && expanded,
+                        onClick = {
+                            Haptics.play(Haptic.TICK)
+                            if (sec == active && expanded) expanded = false else {
+                                current = sec
+                                expanded = true
+                            }
+                        },
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(Motion.intSizeSpatial) + fadeIn(Motion.effects()),
+                exit = shrinkVertically(Motion.intSizeSmooth) + fadeOut(Motion.effects()),
+            ) {
+                AnimatedContent(
+                    targetState = active,
+                    transitionSpec = {
+                        val dir = if (sections.indexOf(targetState) >= sections.indexOf(initialState)) 1 else -1
+                        (slideInHorizontally(Motion.intOffsetSpatial) { it / 6 * dir } + fadeIn(Motion.effects()))
+                            .togetherWith(slideOutHorizontally(Motion.intOffsetSmooth) { -it / 6 * dir } + fadeOut(Motion.effects()))
+                            .using(SizeTransform(clip = true) { _, _ -> Motion.intSizeSpatial })
+                    },
+                    label = "dock",
+                ) { sec ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SectionBody(sec, state, compact = true) { colorTarget = it }
+                    }
+                }
+            }
+            if (!expanded) Spacer(Modifier.height(12.dp))
+        }
+    }
+    ColorPickerFor(state, colorTarget, compact = true) { colorTarget = null }
+}
+
+@Composable
+private fun PropertyTab(section: Section, node: Node, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, Motion.effects(), label = "tabBg")
+    val fg by animateColorAsState(if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant, Motion.effects(), label = "tabFg")
+    Row(
+        Modifier
+            .pressScale(interaction, 0.94f)
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
+            .padding(start = 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val swatch = when (section) {
+            Section.FILL -> node.fills.firstOrNull { it.visible }?.color
+            Section.STROKE -> node.strokes.firstOrNull { it.visible }?.color
+            else -> null
+        }
+        if (swatch != null) {
+            ColorDot(swatch.toColor(), 18.dp)
+        } else {
+            Icon(section.icon(), null, Modifier.size(18.dp), tint = fg)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(section.title(node), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+    }
+}
+
+@Composable
+fun ColorDot(color: Color, size: Dp, modifier: Modifier = Modifier) {
+    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    Canvas(modifier.size(size).clip(CircleShape)) {
+        if (color.alpha < 1f) {
+            val c = this.size.width / 4f
+            for (i in 0 until 4) for (j in 0 until 4) {
+                drawRect(if ((i + j) % 2 == 0) Color.White else Color(0xFFD9D9D9), androidx.compose.ui.geometry.Offset(i * c, j * c), androidx.compose.ui.geometry.Size(c, c))
+            }
+        }
+        drawCircle(color)
+        drawCircle(outline, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+    }
+}
+
+// ======================================================================= desktop panel
+
+@Composable
+fun DesignPanel(state: EditorState, compact: Boolean, modifier: Modifier = Modifier) {
+    var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
+    val sel = state.selectedNodes
+    val n = sel.firstOrNull()
+    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        if (n == null) {
+            PageSection(state) { colorTarget = it }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (sel.size == 1) n.type.displayName() else tr("Mixed", "Разные"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val hidden = sel.all { !it.visible }
+                TipIconButton(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), { state.toggleVisible() })
+                val locked = sel.all { it.locked }
+                TipIconButton(if (locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, if (locked) tr("Unlock", "Разблокировать") else tr("Lock", "Заблокировать"), { state.toggleLocked() })
+            }
+            sectionsFor(sel).forEach { sec ->
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(sec.icon(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(10.dp))
+                    Text(sec.title(n), style = MaterialTheme.typography.titleSmall)
+                }
+                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionBody(sec, state, compact = compact) { colorTarget = it }
+                }
+            }
+        }
+    }
+    ColorPickerFor(state, colorTarget, compact) { colorTarget = null }
+}
+
+// ======================================================================= shared section bodies
+
+private val H = 16.dp
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+}
+
+@Composable
+private fun FieldRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = H),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = H, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = { Haptics.play(Haptic.TICK); onChange(it) })
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, suffix: String = "", onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = H)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            NumberField("", value, onChange, Modifier.width(96.dp), min = range.start, max = range.endInclusive, suffix = suffix)
+        }
+        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = { onChange(it.roundToInt().toFloat()) }, valueRange = range)
+    }
+}
+
+@Composable
+private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T?, onPick: (T) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = H), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(options) { (v, label) ->
+            FilterChip(
+                selected = v == selected,
+                onClick = { Haptics.play(Haptic.TICK); onPick(v) },
+                label = { Text(label) },
+                colors = FilterChipDefaults.filterChipColors(),
+            )
+        }
+    }
+}
+
+@Composable
+fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickColor: (ColorTarget) -> Unit) {
+    val sel = state.selectedNodes
+    val n = sel.firstOrNull() ?: return
+    when (section) {
+        Section.TEXT -> TextBody(state, n)
+        Section.FILL -> FillBody(state, n, onPickColor)
+        Section.STROKE -> StrokeBody(state, n, onPickColor)
+        Section.LAYOUT -> LayoutBody(state, n, sel.size)
+        Section.CORNERS -> CornersBody(state, n)
+        Section.OPACITY -> {
+            SliderRow(tr("Layer opacity", "Непрозрачность слоя"), (n.opacity * 100f).roundToInt().toFloat(), 0f..100f, "%") { v ->
+                state.updateSelected("opacity") { it.copy(opacity = v / 100f) }
+            }
+            ChipRow(listOf(25, 50, 75, 100).map { it to "$it%" }, (n.opacity * 100).roundToInt()) { v ->
+                state.updateSelected { it.copy(opacity = v / 100f) }
+            }
+        }
+        Section.EFFECTS -> EffectsBody(state, n, onPickColor)
+        Section.AUTO_LAYOUT -> AutoLayoutBody(state, n, sel.size)
+        Section.ARRANGE -> ArrangeBody(state, sel.size)
+        Section.EXPORT -> ExportBody(state)
+    }
+}
+
+// ---------------------------------------------------------------- color
+
+private fun withAlpha(c: Long, alphaPercent: Float): Long {
+    val a = (alphaPercent / 100f * 255f).roundToInt().coerceIn(0, 255).toLong()
+    return (c and 0x00FFFFFF) or (a shl 24)
+}
+
+private fun alphaPercent(c: Long): Float = (((c shr 24) and 0xFF) / 255f * 100f).roundToInt().toFloat()
+
+@Composable
+private fun documentColors(state: EditorState): List<Long> = remember(state.document.pages) {
+    state.document.pages.flatMap { p -> p.nodes.flatMap { nn -> nn.fills.map { it.color } + nn.strokes.map { it.color } } }
+        .map { it or 0xFF000000 }
+        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(10)
+}
+
+/** One-tap color strip: custom picker, colors already used in the file, then the palette. */
+@Composable
+private fun SwatchStrip(state: EditorState, current: Long?, onPick: (Long) -> Unit, onCustom: () -> Unit) {
+    val docColors = documentColors(state)
+    val all = (docColors + PaletteColors).distinct()
+    val cur = current?.let { it or 0xFF000000 }
+    LazyRow(contentPadding = PaddingValues(horizontal = H), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        item {
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .pressScale(interaction)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Brush.sweepGradient(listOf(0f, 60f, 120f, 180f, 240f, 300f, 359f).map { Color.hsv(it, 0.55f, 1f) }))
+                    .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onCustom),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, tr("Custom color", "Свой цвет"), Modifier.size(18.dp))
+                }
+            }
+        }
+        items(all) { c ->
+            val selected = c == cur
+            val interaction = remember { MutableInteractionSource() }
+            val ring by animateFloatAsState(if (selected) 1f else 0f, Motion.fastSpatial(), label = "ring")
+            Box(
+                Modifier
+                    .pressScale(interaction)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = ring), CircleShape)
+                    .clickable(interactionSource = interaction, indication = null) {
+                        Haptics.play(Haptic.TICK)
+                        onPick(c)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                ColorDot(c.toColor(), 40.dp - 10.dp * ring)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HexField(color: Long, onColor: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    var text by remember(color) { mutableStateOf(color.toColor().toHex()) }
+    Surface(color = colors.surfaceContainerHighest, shape = MaterialTheme.shapes.medium, modifier = modifier.height(44.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("#", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            BasicTextField(
+                value = text,
+                onValueChange = { t ->
+                    text = t.take(7).uppercase()
+                    parseHex(t, 1f)?.let { c -> onColor((c.toArgbLong() and 0x00FFFFFF) or (color and 0xFF000000.toLong())) }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {}),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaintEditor(
+    state: EditorState,
+    color: Long,
+    visible: Boolean,
+    keyPrefix: String,
+    onColor: (Long, String) -> Unit,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
+    onCustom: () -> Unit,
+) {
+    FieldRow {
+        Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onCustom)) {
+            ColorSwatch(color.toColor(), size = 44.dp)
+        }
+        HexField(color, { onColor(it, "$keyPrefix-hex") }, Modifier.weight(1f))
+        NumberField("", alphaPercent(color), { a -> onColor(withAlpha(color, a), "$keyPrefix-alpha") }, Modifier.width(84.dp), min = 0f, max = 100f, suffix = "%")
+        IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
+            Icon(if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (visible) tr("Hide", "Скрыть") else tr("Show", "Показать"), Modifier.size(20.dp))
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Outlined.Close, tr("Remove", "Убрать"), Modifier.size(20.dp))
+        }
+    }
+    SwatchStrip(state, color, onPick = { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000.toLong()).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-swatch") }, onCustom = onCustom)
+}
+
+@Composable
+private fun AddButton(label: String, onClick: () -> Unit) {
+    Row(Modifier.padding(horizontal = H)) {
+        FilledTonalButton(onClick = { Haptics.play(Haptic.CLICK); onClick() }) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+    }
+}
+
+@Composable
+private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
+    val isOpen = n.type == NodeType.LINE || (n.type == NodeType.PATH && !n.closed)
+    if (isOpen) {
+        Hint(tr("Lines and open paths have no fill. Use Stroke to color them.", "У линий и открытых контуров нет заливки — цвет задаётся в «Обводке»."))
+        return
+    }
+    if (n.fills.isEmpty()) {
+        Hint(tr("This layer has no fill.", "У этого слоя нет заливки."))
+        AddButton(tr("Add fill", "Добавить заливку")) {
+            state.updateSelected { it.copy(fills = listOf(Fill(if (it.type == NodeType.TEXT) 0xFF1D1B20 else 0xFFD9D9D9))) }
+        }
+        return
+    }
+    n.fills.forEachIndexed { i, f ->
+        PaintEditor(
+            state, f.color, f.visible, "fill$i",
+            onColor = { c, key -> state.updateSelected(key) { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) ff.copy(color = c) else ff }.ifEmpty { listOf(Fill(c)) }) } },
+            onToggle = { state.updateSelected { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) ff.copy(visible = !ff.visible) else ff }) } },
+            onRemove = { state.updateSelected { nn -> nn.copy(fills = nn.fills.filterIndexed { j, _ -> j != i }) } },
+            onCustom = { pick(ColorTarget.FillAt(i)) },
+        )
+    }
+    if (n.type != NodeType.TEXT && n.type != NodeType.IMAGE) {
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = { state.updateSelected { it.copy(fills = it.fills + Fill(0x33000000)) } }) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Add another fill", "Ещё заливка"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
+    if (n.strokes.isEmpty()) {
+        Hint(tr("Add an outline around the layer.", "Добавьте контур вокруг слоя."))
+        AddButton(tr("Add stroke", "Добавить обводку")) { state.updateSelected { it.copy(strokes = listOf(StrokeStyle(0xFF1D1B20, 1f))) } }
+        return
+    }
+    n.strokes.forEachIndexed { i, s ->
+        PaintEditor(
+            state, s.color, s.visible, "stroke$i",
+            onColor = { c, key -> state.updateSelected(key) { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(color = c) else ss }) } },
+            onToggle = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(visible = !ss.visible) else ss }) } },
+            onRemove = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.filterIndexed { j, _ -> j != i }) } },
+            onCustom = { pick(ColorTarget.StrokeAt(i)) },
+        )
+        SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f) { v ->
+            state.updateSelected("stroke-width$i") { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(width = v) else ss }) }
+        }
+    }
+    if (n.type == NodeType.LINE) SwitchRow(tr("Arrow at the end", "Стрелка на конце"), n.arrowEnd) { v -> state.updateSelected { it.copy(arrowEnd = v) } }
+}
+
+// ---------------------------------------------------------------- text
+
+@Composable
+private fun TextBody(state: EditorState, n: Node) {
+    Row(Modifier.padding(horizontal = H)) {
+        FilledTonalButton(onClick = { state.startTextEditing(n.id) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Edit text", "Изменить текст"))
+        }
+    }
+    ChipRow(
+        FontKind.entries.map {
+            it to when (it) {
+                FontKind.SANS -> "Roboto"
+                FontKind.SERIF -> tr("Serif", "С засечками")
+                FontKind.MONO -> tr("Mono", "Моноширинный")
+                FontKind.CURSIVE -> tr("Handwriting", "Рукописный")
+            }
+        },
+        n.font,
+    ) { f -> state.updateSelected { it.copy(font = f) } }
+    FieldRow {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val opts = listOf(300 to tr("Light", "Тонкий"), 400 to tr("Regular", "Обычный"), 500 to tr("Medium", "Средний"), 700 to tr("Bold", "Жирный"))
+            opts.forEachIndexed { i, (w, label) ->
+                SegmentedButton(
+                    selected = n.fontWeight == w,
+                    onClick = { state.updateSelected { it.copy(fontWeight = w) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                    icon = {},
+                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
+    }
+    SliderRow(tr("Font size", "Размер шрифта"), n.fontSize, 6f..160f) { v -> state.updateSelected("font-size") { it.copy(fontSize = v) } }
+    FieldRow {
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            val opts = listOf(
+                TextAlignment.LEFT to Icons.AutoMirrored.Outlined.FormatAlignLeft,
+                TextAlignment.CENTER to Icons.Outlined.FormatAlignCenter,
+                TextAlignment.RIGHT to Icons.AutoMirrored.Outlined.FormatAlignRight,
+            )
+            opts.forEachIndexed { i, (a, icon) ->
+                SegmentedButton(
+                    selected = n.textAlign == a,
+                    onClick = { state.updateSelected { it.copy(textAlign = a) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                    icon = {},
+                ) { Icon(icon, null, Modifier.size(18.dp)) }
+            }
+        }
+        TipToggleButton(Icons.Outlined.FormatItalic, tr("Italic", "Курсив"), n.italic, { v -> state.updateSelected { it.copy(italic = v) } }, size = 44.dp)
+    }
+    FieldRow {
+        NumberField(tr("Line", "Строка"), n.lineHeight, { v -> state.updateSelected("line-height") { it.copy(lineHeight = v) } }, Modifier.weight(1f), min = 0f)
+        NumberField(tr("Letter", "Буквы"), n.letterSpacing, { v -> state.updateSelected("letter") { it.copy(letterSpacing = v) } }, Modifier.weight(1f), min = -50f, max = 100f, step = 0.1f)
+    }
+    SwitchRow(tr("Auto width", "Автоширина"), n.autoWidth) { v -> state.updateSelected { it.copy(autoWidth = v) } }
+}
+
+// ---------------------------------------------------------------- layout
+
+@Composable
+private fun LayoutBody(state: EditorState, n: Node, count: Int) {
+    val b = state.selectionBounds
+    val single = count == 1 && n.type != NodeType.GROUP
+    FieldRow {
+        NumberField("X", if (single) n.x else b?.left ?: 0f, { state.setGeometry(x = it) }, Modifier.weight(1f))
+        NumberField("Y", if (single) n.y else b?.top ?: 0f, { state.setGeometry(y = it) }, Modifier.weight(1f))
+    }
+    FieldRow {
+        NumberField(tr("W", "Ш"), if (single) n.w else b?.width ?: 0f, { state.setGeometry(w = it) }, Modifier.weight(1f), min = 0f)
+        NumberField(tr("H", "В"), if (single) n.h else b?.height ?: 0f, { state.setGeometry(h = it) }, Modifier.weight(1f), min = 0f, enabled = !(single && n.type == NodeType.TEXT))
+    }
+    FieldRow {
+        NumberField("°", n.rotation, { state.setRotation(it) }, Modifier.weight(1f), min = -360f, max = 360f, enabled = single)
+        TipIconButton(Icons.Outlined.RotateRight, tr("Rotate 90°", "Повернуть на 90°"), { state.setRotation(n.rotation + 90f) }, enabled = single)
+        TipIconButton(Icons.Outlined.Flip, tr("Flip horizontal", "Отразить по горизонтали"), { state.flip(true) })
+        IconButton(onClick = { state.flip(false) }) {
+            Icon(Icons.Outlined.Flip, tr("Flip vertical", "Отразить по вертикали"), Modifier.graphicsLayer { rotationZ = 90f })
+        }
+    }
+    if (n.type == NodeType.FRAME && count == 1) {
+        Text(tr("Resize to device", "Размер устройства"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+        ChipRow(FramePresets.map { it to it.name }, FramePresets.firstOrNull { it.w == n.w && it.h == n.h }) { p ->
+            state.setGeometry(w = p.w, h = p.h)
+        }
+        SwitchRow(tr("Clip content", "Обрезать содержимое"), n.clip) { v -> state.updateSelected { it.copy(clip = v) } }
+    }
+}
+
+@Composable
+private fun CornersBody(state: EditorState, n: Node) {
+    val maxR = max(1f, min(n.w, n.h) / 2f).roundToInt().toFloat()
+    SliderRow(tr("Corner radius", "Радиус скругления"), min(n.cornerRadius, maxR), 0f..maxR) { v -> state.updateSelected("radius") { it.copy(cornerRadius = v) } }
+    ChipRow(listOf(0f, 4f, 8f, 12f, 16f, 28f, maxR).distinct().map { it to if (it == maxR && it > 28f) tr("Full", "Круг") else fmt(it) }, n.cornerRadius) { v ->
+        state.updateSelected { it.copy(cornerRadius = v) }
+    }
+}
+
+// ---------------------------------------------------------------- effects
+
+private val ElevationPresets = listOf(
+    Shadow(0x26000000, 0f, 1f, 3f),
+    Shadow(0x26000000, 0f, 2f, 6f),
+    Shadow(0x26000000, 0f, 4f, 8f),
+    Shadow(0x26000000, 0f, 6f, 10f),
+    Shadow(0x26000000, 0f, 8f, 12f),
+)
+
+@Composable
+private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
+    val sh = n.shadow
+    SwitchRow(tr("Drop shadow", "Тень"), sh != null) { on -> state.updateSelected { it.copy(shadow = if (on) ElevationPresets[2] else null) } }
+    if (sh == null) return
+    Text(tr("Material elevation", "Уровни Material"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+    ChipRow(ElevationPresets.mapIndexed { i, s -> s to tr("Level ${i + 1}", "Уровень ${i + 1}") }, ElevationPresets.firstOrNull { it.y == sh.y && it.blur == sh.blur }) { p ->
+        state.updateSelected { it.copy(shadow = p.copy(color = it.shadow?.color ?: p.color)) }
+    }
+    FieldRow {
+        NumberField("X", sh.x, { v -> state.updateSelected("sh-x") { it.copy(shadow = it.shadow?.copy(x = v)) } }, Modifier.weight(1f))
+        NumberField("Y", sh.y, { v -> state.updateSelected("sh-y") { it.copy(shadow = it.shadow?.copy(y = v)) } }, Modifier.weight(1f))
+        NumberField(tr("Blur", "Размытие"), sh.blur, { v -> state.updateSelected("sh-blur") { it.copy(shadow = it.shadow?.copy(blur = v)) } }, Modifier.weight(1.3f), min = 0f)
+    }
+    PaintEditor(
+        state, sh.color, sh.visible, "shadow",
+        onColor = { c, key -> state.updateSelected(key) { nn -> nn.copy(shadow = nn.shadow?.copy(color = c)) } },
+        onToggle = { state.updateSelected { nn -> nn.copy(shadow = nn.shadow?.let { s -> s.copy(visible = !s.visible) }) } },
+        onRemove = { state.updateSelected { it.copy(shadow = null) } },
+        onCustom = { pick(ColorTarget.ShadowColor) },
+    )
+}
+
+// ---------------------------------------------------------------- auto layout
+
+@Composable
+private fun AutoLayoutBody(state: EditorState, n: Node, count: Int) {
+    val lay = n.layout
+    if (n.type != NodeType.FRAME || count > 1 || lay == null) {
+        Hint(
+            tr(
+                "Auto layout stacks layers in a row or column with even spacing — like a real app layout.",
+                "Автолэйаут выстраивает слои в ряд или колонку с равными отступами — как в настоящем приложении.",
+            )
+        )
+        AddButton(tr("Add auto layout", "Добавить автолэйаут")) { state.addAutoLayout() }
+        return
+    }
+    fun upd(key: String, f: (AutoLayout) -> AutoLayout) = state.updateSelected(key) { it.copy(layout = f(it.layout ?: AutoLayout())) }
+    FieldRow {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = lay.direction == LayoutDirection.VERTICAL,
+                onClick = { upd("dir") { it.copy(direction = LayoutDirection.VERTICAL) } },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+                icon = { Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(18.dp)) },
+            ) { Text(tr("Vertical", "Колонка")) }
+            SegmentedButton(
+                selected = lay.direction == LayoutDirection.HORIZONTAL,
+                onClick = { upd("dir") { it.copy(direction = LayoutDirection.HORIZONTAL) } },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+                icon = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp)) },
+            ) { Text(tr("Horizontal", "Ряд")) }
+        }
+    }
+    SliderRow(tr("Gap between items", "Промежуток"), lay.gap, 0f..96f) { v -> upd("gap") { it.copy(gap = v) } }
+    FieldRow {
+        NumberField(tr("Pad X", "Поля X"), lay.paddingH, { v -> upd("padH") { it.copy(paddingH = v) } }, Modifier.weight(1f), min = 0f)
+        NumberField(tr("Pad Y", "Поля Y"), lay.paddingV, { v -> upd("padV") { it.copy(paddingV = v) } }, Modifier.weight(1f), min = 0f)
+    }
+    FieldRow {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val opts = listOf(LayoutAlign.START to tr("Start", "Начало"), LayoutAlign.CENTER to tr("Center", "Центр"), LayoutAlign.END to tr("End", "Конец"))
+            opts.forEachIndexed { i, (a, label) ->
+                SegmentedButton(
+                    selected = lay.align == a,
+                    onClick = { upd("align") { it.copy(align = a) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                    icon = {},
+                ) { Text(label, maxLines = 1) }
+            }
+        }
+    }
+    SwitchRow(tr("Hug contents", "По содержимому"), lay.hug) { v -> upd("hug") { it.copy(hug = v) } }
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { state.setAutoLayout(false) }) { Text(tr("Remove auto layout", "Убрать автолэйаут")) }
+    }
+}
+
+// ---------------------------------------------------------------- arrange
+
+@Composable
+private fun ActionTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRotation: Float = 0f) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .pressScale(interaction, 0.92f)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) { Haptics.play(Haptic.TICK); onClick() }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(56.dp, 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp).graphicsLayer { rotationZ = iconRotation }, tint = MaterialTheme.colorScheme.onSurface)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+@Composable
+private fun TileGroup(title: String, tiles: List<Triple<ImageVector, String, () -> Unit>>, rotations: Map<Int, Float> = emptyMap()) {
+    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+    tiles.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            row.forEachIndexed { i, (icon, label, action) ->
+                ActionTile(icon, label, action, Modifier.weight(1f), rotations[tiles.indexOf(row[i])] ?: 0f)
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun ArrangeBody(state: EditorState, count: Int) {
+    TileGroup(
+        tr("Align", "Выровнять"),
+        listOf(
+            Triple(Icons.AutoMirrored.Outlined.AlignHorizontalLeft, tr("Left", "Слева")) { state.align(AlignOp.LEFT) },
+            Triple(Icons.Outlined.AlignHorizontalCenter, tr("Center", "Центр")) { state.align(AlignOp.HCENTER) },
+            Triple(Icons.AutoMirrored.Outlined.AlignHorizontalRight, tr("Right", "Справа")) { state.align(AlignOp.RIGHT) },
+            Triple(Icons.Outlined.AlignVerticalTop, tr("Top", "Сверху")) { state.align(AlignOp.TOP) },
+            Triple(Icons.Outlined.AlignVerticalCenter, tr("Middle", "Середина")) { state.align(AlignOp.VCENTER) },
+            Triple(Icons.Outlined.AlignVerticalBottom, tr("Bottom", "Снизу")) { state.align(AlignOp.BOTTOM) },
+        ) + if (count >= 3) listOf(
+            Triple(Icons.Outlined.SwapHoriz, tr("Spread H", "Распред. ↔")) { state.distribute(true) },
+            Triple(Icons.Outlined.SwapVert, tr("Spread V", "Распред. ↕")) { state.distribute(false) },
+        ) else emptyList(),
+    )
+    TileGroup(
+        tr("Layer order", "Порядок слоёв"),
+        listOf(
+            Triple(Icons.Outlined.FlipToFront, tr("To front", "Наверх")) { state.reorder(ZOrder.FRONT) },
+            Triple(Icons.Outlined.ArrowUpward, tr("Forward", "Выше")) { state.reorder(ZOrder.FORWARD) },
+            Triple(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже")) { state.reorder(ZOrder.BACKWARD) },
+            Triple(Icons.Outlined.FlipToBack, tr("To back", "Вниз")) { state.reorder(ZOrder.BACK) },
+        ),
+    )
+    val sel = state.selectedNodes
+    val hidden = sel.all { !it.visible }
+    val locked = sel.all { it.locked }
+    TileGroup(
+        tr("Structure", "Структура"),
+        listOf(
+            Triple(MaketIcons.Group, tr("Group", "Группа")) { state.group() },
+            Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппир.")) { state.ungroup() },
+            Triple(MaketIcons.Frame, tr("Frame it", "Во фрейм")) { state.wrapInFrame() },
+            Triple(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть")) { state.toggleVisible() },
+            Triple(if (locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить")) { state.toggleLocked() },
+            Triple(Icons.Outlined.ContentCopy, tr("Copy", "Копировать")) { state.copy() },
+            Triple(Icons.Outlined.ContentCopy, tr("Paste", "Вставить")) { state.paste() },
+            Triple(Icons.Outlined.Delete, tr("Delete", "Удалить")) { state.deleteSelection() },
+        ),
+    )
+}
+
+// ---------------------------------------------------------------- export
+
+@Composable
+private fun ExportBody(state: EditorState) {
+    val scope = rememberCoroutineScope()
+    var format by remember { mutableStateOf(ExportFormat.PNG) }
+    var scale by remember { mutableStateOf(2f) }
+    val sel = state.selectedNodes
+    val targets: List<Node> = if (sel.isNotEmpty()) {
+        val map = state.nodeMap
+        sel.filter { n -> map.ancestors(n).none { it.id in state.selection } }
+    } else state.topFrames().ifEmpty { state.nodes.filter { it.parentId == null && it.visible } }
+    FieldRow {
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            ExportFormat.entries.forEachIndexed { i, f ->
+                SegmentedButton(selected = format == f, onClick = { format = f }, shape = SegmentedButtonDefaults.itemShape(i, ExportFormat.entries.size)) { Text(f.label) }
+            }
+        }
+    }
+    if (format == ExportFormat.PNG) {
+        FieldRow {
+            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                val scales = listOf(1f, 2f, 3f, 4f)
+                scales.forEachIndexed { i, s ->
+                    SegmentedButton(selected = scale == s, onClick = { scale = s }, shape = SegmentedButtonDefaults.itemShape(i, scales.size), icon = {}) { Text("${s.toInt()}×") }
+                }
+            }
+        }
+    }
+    val what = when {
+        targets.isEmpty() -> tr("Nothing to export", "Нечего экспортировать")
+        targets.size == 1 -> targets[0].name
+        sel.isEmpty() -> tr("All frames (${targets.size})", "Все фреймы (${targets.size})")
+        else -> tr("Selection (${targets.size})", "Выделение (${targets.size})")
+    }
+    Row(Modifier.padding(horizontal = H)) {
+        FilledTonalButton(
+            enabled = targets.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val doc = state.document
+                val pageNodes = state.nodes
+                val measurer = state.measurer ?: return@FilledTonalButton
+                Haptics.play(Haptic.CLICK)
+                scope.launch {
+                    val single = sel.isNotEmpty() || targets.size == 1
+                    val groups = if (single) listOf(targets) else targets.map { listOf(it) }
+                    var saved = 0
+                    var where: String? = null
+                    groups.forEach { group ->
+                        val bytes = when (format) {
+                            ExportFormat.PNG -> renderPng(group, doc, pageNodes, measurer, state.imageCache, scale)
+                            ExportFormat.SVG -> renderSvg(group, doc, pageNodes)
+                        } ?: return@forEach
+                        val base = (if (group.size == 1) group[0].name else doc.name).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "Maket" }
+                        val suffix = if (format == ExportFormat.PNG && scale != 1f) " @${scale.toInt()}x" else ""
+                        val loc = withContext(ioDispatcher) { exportFile("$base$suffix.${format.ext}", bytes, format.mime) }
+                        if (loc != null) { saved++; where = loc }
+                    }
+                    if (saved > 0) Haptics.play(Haptic.CONFIRM)
+                    state.toast(if (saved > 0) tr("Saved to $where", "Сохранено: $where") else tr("Export failed", "Не удалось экспортировать"))
+                }
+            },
+        ) {
+            Icon(Icons.Outlined.FileDownload, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Export ", "Экспорт: ") + what, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- page (nothing selected, desktop)
+
+@Composable
+private fun PageSection(state: EditorState, pick: (ColorTarget) -> Unit) {
+    Text(tr("Page", "Страница"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = H, top = 16.dp, bottom = 8.dp))
+    FieldRow {
+        Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).clickable { pick(ColorTarget.PageBackground) }) {
+            ColorSwatch(canvasBackground(state), size = 44.dp)
+        }
+        Text(
+            if (state.page.background == 0L) tr("Background: auto", "Фон: авто") else tr("Background", "Фон") + " #" + state.page.background.toColor().toHex(),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        if (state.page.background != 0L) TextButton(onClick = { state.updatePage("page-bg-reset") { it.copy(background = 0L) } }) { Text(tr("Reset", "Сброс")) }
+    }
+    Spacer(Modifier.height(8.dp))
+    SwatchStrip(state, state.page.background.takeIf { it != 0L }, onPick = { c -> state.updatePage("page-bg") { it.copy(background = c) } }, onCustom = { pick(ColorTarget.PageBackground) })
+    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Text(tr("Add a frame", "Добавить фрейм"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = H))
+    Text(
+        tr("Pick a screen size — the frame appears next to the others.", "Выберите размер экрана — фрейм появится рядом с остальными."),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = H, vertical = 4.dp),
+    )
+    PresetGroup.entries.forEach { group ->
+        Text(group.title(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = H, top = 12.dp, bottom = 4.dp))
+        FramePresets.filter { it.group == group }.forEach { p ->
+            Row(
+                Modifier.fillMaxWidth().clickable { state.insertPresetFrame(p.w, p.h, p.name) }.padding(horizontal = H, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("${fmt(p.w)} × ${fmt(p.h)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- picker host
+
+@Composable
+fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, onDismiss: () -> Unit) {
+    if (target == null) return
+    val n = state.selectedNodes.firstOrNull()
+    val initial: Color = when (target) {
+        is ColorTarget.FillAt -> n?.fills?.getOrNull(target.index)?.color?.toColor()
+        is ColorTarget.StrokeAt -> n?.strokes?.getOrNull(target.index)?.color?.toColor()
+        ColorTarget.ShadowColor -> n?.shadow?.color?.toColor()
+        ColorTarget.PageBackground -> canvasBackground(state)
+    } ?: Color.Black
+    ColorPickerHost(
+        title = when (target) {
+            is ColorTarget.FillAt -> if (n?.type == NodeType.TEXT) tr("Text color", "Цвет текста") else tr("Fill", "Заливка")
+            is ColorTarget.StrokeAt -> tr("Stroke", "Обводка")
+            ColorTarget.ShadowColor -> tr("Shadow color", "Цвет тени")
+            ColorTarget.PageBackground -> tr("Page background", "Фон страницы")
+        },
+        initial = initial,
+        compact = compact,
+        documentColors = documentColors(state),
+        onChange = { c ->
+            val v = c.toArgbLong()
+            when (target) {
+                is ColorTarget.FillAt -> state.updateSelected("fill-color") { nn ->
+                    nn.copy(fills = nn.fills.mapIndexed { i, f -> if (i == target.index) f.copy(color = v) else f }.ifEmpty { listOf(Fill(v)) })
+                }
+                is ColorTarget.StrokeAt -> state.updateSelected("stroke-color") { nn ->
+                    nn.copy(strokes = nn.strokes.mapIndexed { i, s -> if (i == target.index) s.copy(color = v) else s })
+                }
+                ColorTarget.ShadowColor -> state.updateSelected("shadow-color") { nn -> nn.copy(shadow = (nn.shadow ?: Shadow()).copy(color = v)) }
+                ColorTarget.PageBackground -> state.updatePage("page-bg") { it.copy(background = v) }
+            }
+        },
+        onDismiss = onDismiss,
+    )
+}

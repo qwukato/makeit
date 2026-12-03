@@ -36,6 +36,7 @@ import app.maket.model.Node
 import app.maket.model.NodeType
 import app.maket.model.TextAlignment
 import app.maket.model.center
+import app.maket.model.normalized
 import app.maket.platform.appFontFamily
 import app.maket.platform.applyBlur
 import kotlin.io.encoding.Base64
@@ -302,3 +303,17 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
 }
 
 fun buildTree(nodes: List<Node>): Map<String?, List<Node>> = nodes.groupBy { it.parentId }
+
+/** Sets every text layer's box to its measured size (auto width) or measured height (fixed width). */
+fun fitTextNodes(list: List<Node>, m: TextMeasurer): List<Node> = list.map { n ->
+    if (n.type != NodeType.TEXT) n
+    else {
+        val r = m.layoutNode(n)
+        val nw = if (n.autoWidth) r.size.width.toFloat() else n.w
+        val nh = r.size.height.toFloat()
+        if (nw != n.w || nh != n.h) n.copy(w = nw, h = nh) else n
+    }
+}
+
+fun app.maket.model.Document.withFittedTexts(m: TextMeasurer): app.maket.model.Document =
+    copy(pages = pages.map { p -> p.copy(nodes = fitTextNodes(p.nodes, m).normalized()) })

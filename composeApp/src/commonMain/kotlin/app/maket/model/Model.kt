@@ -1,5 +1,6 @@
 package app.maket.model
 
+import app.maket.ui.tr
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
@@ -132,45 +133,68 @@ fun newId(): String {
 }
 
 fun NodeType.displayName(): String = when (this) {
-    NodeType.FRAME -> "Фрейм"
-    NodeType.GROUP -> "Группа"
-    NodeType.RECT -> "Прямоугольник"
-    NodeType.ELLIPSE -> "Эллипс"
-    NodeType.POLYGON -> "Многоугольник"
-    NodeType.STAR -> "Звезда"
-    NodeType.LINE -> "Линия"
-    NodeType.TEXT -> "Текст"
-    NodeType.PATH -> "Вектор"
-    NodeType.IMAGE -> "Изображение"
+    NodeType.FRAME -> tr("Frame", "Фрейм")
+    NodeType.GROUP -> tr("Group", "Группа")
+    NodeType.RECT -> tr("Rectangle", "Прямоугольник")
+    NodeType.ELLIPSE -> tr("Ellipse", "Эллипс")
+    NodeType.POLYGON -> tr("Polygon", "Многоугольник")
+    NodeType.STAR -> tr("Star", "Звезда")
+    NodeType.LINE -> tr("Line", "Линия")
+    NodeType.TEXT -> tr("Text", "Текст")
+    NodeType.PATH -> tr("Vector", "Вектор")
+    NodeType.IMAGE -> tr("Image", "Изображение")
 }
 
-data class FramePreset(val name: String, val w: Float, val h: Float, val group: String)
+enum class PresetGroup { PHONE, TABLET, DESKTOP, OTHER }
+
+fun PresetGroup.title(): String = when (this) {
+    PresetGroup.PHONE -> tr("Phone", "Телефон")
+    PresetGroup.TABLET -> tr("Tablet", "Планшет")
+    PresetGroup.DESKTOP -> tr("Desktop", "Компьютер")
+    PresetGroup.OTHER -> tr("Other", "Другое")
+}
+
+data class FramePreset(val name: String, val w: Float, val h: Float, val group: PresetGroup)
 
 val FramePresets = listOf(
-    FramePreset("Android Compact", 412f, 917f, "Телефон"),
-    FramePreset("Android Small", 360f, 800f, "Телефон"),
-    FramePreset("iPhone 16", 393f, 852f, "Телефон"),
-    FramePreset("iPhone 16 Pro Max", 440f, 956f, "Телефон"),
-    FramePreset("Android Tablet", 800f, 1280f, "Планшет"),
-    FramePreset("iPad Pro 11", 834f, 1194f, "Планшет"),
-    FramePreset("Desktop", 1440f, 1024f, "Компьютер"),
-    FramePreset("MacBook Air", 1280f, 832f, "Компьютер"),
-    FramePreset("Презентация 16:9", 1920f, 1080f, "Другое"),
-    FramePreset("Пост 1:1", 1080f, 1080f, "Другое"),
-    FramePreset("Сторис 9:16", 1080f, 1920f, "Другое"),
-    FramePreset("A4", 595f, 842f, "Другое"),
+    FramePreset("Android Compact", 412f, 917f, PresetGroup.PHONE),
+    FramePreset("Android Small", 360f, 800f, PresetGroup.PHONE),
+    FramePreset("iPhone 16", 393f, 852f, PresetGroup.PHONE),
+    FramePreset("iPhone 16 Pro Max", 440f, 956f, PresetGroup.PHONE),
+    FramePreset("Android Tablet", 800f, 1280f, PresetGroup.TABLET),
+    FramePreset("iPad Pro 11\"", 834f, 1194f, PresetGroup.TABLET),
+    FramePreset("Desktop", 1440f, 1024f, PresetGroup.DESKTOP),
+    FramePreset("MacBook Air", 1280f, 832f, PresetGroup.DESKTOP),
+    FramePreset("Slide 16:9", 1920f, 1080f, PresetGroup.OTHER),
+    FramePreset("Post 1:1", 1080f, 1080f, PresetGroup.OTHER),
+    FramePreset("Story 9:16", 1080f, 1920f, PresetGroup.OTHER),
+    FramePreset("A4", 595f, 842f, PresetGroup.OTHER),
 )
 
+enum class TemplateKind { BLANK, PHONE, TABLET, DESKTOP, SLIDES, POST }
+
 /** Templates offered when a new design is created. */
-data class DocTemplate(val title: String, val subtitle: String, val preset: FramePreset?)
+data class DocTemplate(val kind: TemplateKind, val preset: FramePreset?) {
+    val title: String
+        get() = when (kind) {
+            TemplateKind.BLANK -> tr("Blank canvas", "Пустой холст")
+            TemplateKind.PHONE -> tr("Phone", "Телефон")
+            TemplateKind.TABLET -> tr("Tablet", "Планшет")
+            TemplateKind.DESKTOP -> tr("Desktop", "Компьютер")
+            TemplateKind.SLIDES -> tr("Presentation", "Презентация")
+            TemplateKind.POST -> tr("Social post", "Пост")
+        }
+    val subtitle: String
+        get() = preset?.let { "${it.w.toInt()} × ${it.h.toInt()}" } ?: tr("Infinite", "Бесконечный")
+}
 
 val DocTemplates = listOf(
-    DocTemplate("Пустой холст", "Без фрейма", null),
-    DocTemplate("Телефон", "412 × 917", FramePresets[0]),
-    DocTemplate("Планшет", "800 × 1280", FramePresets[4]),
-    DocTemplate("Компьютер", "1440 × 1024", FramePresets[6]),
-    DocTemplate("Презентация", "1920 × 1080", FramePresets[8]),
-    DocTemplate("Пост", "1080 × 1080", FramePresets[9]),
+    DocTemplate(TemplateKind.PHONE, FramePresets[0]),
+    DocTemplate(TemplateKind.TABLET, FramePresets[4]),
+    DocTemplate(TemplateKind.DESKTOP, FramePresets[6]),
+    DocTemplate(TemplateKind.SLIDES, FramePresets[8]),
+    DocTemplate(TemplateKind.POST, FramePresets[9]),
+    DocTemplate(TemplateKind.BLANK, null),
 )
 
 fun createDocument(name: String, template: DocTemplate?, now: Long): Document {
@@ -188,7 +212,7 @@ fun createDocument(name: String, template: DocTemplate?, now: Long): Document {
     return Document(
         id = newId(),
         name = name,
-        pages = listOf(Page(id = newId(), name = "Страница 1", nodes = nodes)),
+        pages = listOf(Page(id = newId(), name = tr("Page 1", "Страница 1"), nodes = nodes)),
         createdAt = now,
         updatedAt = now,
     )

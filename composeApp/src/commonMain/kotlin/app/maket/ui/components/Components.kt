@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -171,13 +172,13 @@ fun NumberField(
     }
     Row(
         modifier
-            .height(40.dp)
-            .clip(MaterialTheme.shapes.small)
+            .height(44.dp)
+            .clip(MaterialTheme.shapes.medium)
             .background(colors.surfaceContainerHighest)
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = if (focused) colors.primary else Color.Transparent,
-                shape = MaterialTheme.shapes.small,
+                shape = MaterialTheme.shapes.medium,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -185,7 +186,7 @@ fun NumberField(
         var scrubAcc by remember { mutableFloatStateOf(0f) }
         Box(
             Modifier
-                .width(if (label.isEmpty()) 12.dp else 30.dp)
+                .then(if (label.isEmpty()) Modifier.width(12.dp) else Modifier.widthIn(min = 32.dp).padding(start = 12.dp, end = 6.dp))
                 .fillMaxHeight()
                 .pointerHoverIcon(PointerIcon.Hand)
                 .pointerInput(enabled) {
@@ -299,16 +300,16 @@ fun RenameDialog(title: String, initial: String, onConfirm: (String) -> Unit, on
                 value = value,
                 onValueChange = { value = it },
                 singleLine = true,
-                label = { Text("Название") },
+                label = { Text(app.maket.ui.tr("Name", "Название")) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (value.text.isNotBlank()) onConfirm(value.text) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(fr),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text("Сохранить") }
+            TextButton(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text(app.maket.ui.tr("Save", "Сохранить")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) } },
     )
 }
 
@@ -319,7 +320,7 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
         title = { Text(title) },
         text = { Text(text) },
         confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) } },
     )
 }
 

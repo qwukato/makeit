@@ -50,6 +50,9 @@ import app.maket.model.unionBounds
 import app.maket.model.withSize
 import app.maket.platform.decodeImage
 import app.maket.platform.nowMillis
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.tr
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.io.encoding.Base64
 import kotlin.math.PI
@@ -62,19 +65,36 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class Tool(val label: String, val shortcut: String) {
-    SELECT("Выделение", "V"),
-    HAND("Рука", "H"),
-    FRAME("Фрейм", "F"),
-    RECT("Прямоугольник", "R"),
-    ELLIPSE("Эллипс", "O"),
-    LINE("Линия", "L"),
-    ARROW("Стрелка", "Shift+L"),
-    POLYGON("Многоугольник", ""),
-    STAR("Звезда", ""),
-    TEXT("Текст", "T"),
-    PEN("Перо", "P"),
-    PENCIL("Карандаш", "Shift+P"),
+enum class Tool(val shortcut: String) {
+    SELECT("V"),
+    HAND("H"),
+    FRAME("F"),
+    RECT("R"),
+    ELLIPSE("O"),
+    LINE("L"),
+    ARROW("Shift+L"),
+    POLYGON(""),
+    STAR(""),
+    TEXT("T"),
+    PEN("P"),
+    PENCIL("Shift+P"),
+    ;
+
+    val label: String
+        get() = when (this) {
+            SELECT -> tr("Move", "Выделение")
+            HAND -> tr("Hand", "Рука")
+            FRAME -> tr("Frame", "Фрейм")
+            RECT -> tr("Rectangle", "Прямоугольник")
+            ELLIPSE -> tr("Ellipse", "Эллипс")
+            LINE -> tr("Line", "Линия")
+            ARROW -> tr("Arrow", "Стрелка")
+            POLYGON -> tr("Polygon", "Многоугольник")
+            STAR -> tr("Star", "Звезда")
+            TEXT -> tr("Text", "Текст")
+            PEN -> tr("Pen", "Перо")
+            PENCIL -> tr("Pencil", "Карандаш")
+        }
 }
 
 val ShapeTools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
@@ -92,6 +112,8 @@ object Clipboard {
     var roots: List<String> = emptyList()
     var images: Map<String, String> = emptyMap()
 }
+
+data class ViewTarget(val scale: Float, val offset: Offset)
 
 const val MIN_SCALE = 0.02f
 const val MAX_SCALE = 64f
@@ -122,6 +144,8 @@ class EditorState(initial: Document) {
     var settings by mutableStateOf(AppSettings())
     var canUndo by mutableStateOf(false)
     var canRedo by mutableStateOf(false)
+    /** When set, the canvas animates the viewport to this target with a spring. */
+    var viewTarget by mutableStateOf<ViewTarget?>(null)
 
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val imageCache = ImageCache()
@@ -164,28 +188,77 @@ class EditorState(initial: Document) {
         offset += delta
     }
 
-    fun zoomToRect(rect: Rect?, maxScale: Float = 2f) {
+    private fun applyView(s: Float, o: Offset, animate: Boolean) {
+        if (animate) viewTarget = ViewTarget(s, o) else {
+            viewTarget = null
+            scale = s
+            offset = o
+        }
+    }
+
+    fun zoomToRect(rect: Rect?, maxScale: Float = 2f, animate: Boolean = true) {
         if (canvasSize.width <= 0f || canvasSize.height <= 0f) return
         if (rect == null || rect.width <= 0f && rect.height <= 0f) {
-            scale = 1f
-            offset = canvasCenter() - (rect?.center ?: Offset.Zero)
+            applyView(1f, canvasCenter() - (rect?.center ?: Offset.Zero), animate)
             return
         }
-        val pad = 40f * density
-        val bottomPad = 96f * density
+        val pad = 32f * density
+        val bottomPad = if (canvasSize.height > 700f * density) 96f * density else 32f * density
         val aw = max(1f, canvasSize.width - pad * 2)
         val ah = max(1f, canvasSize.height - pad - bottomPad)
         val s = min(aw / max(rect.width, 1f), ah / max(rect.height, 1f)).coerceIn(MIN_SCALE, maxScale)
-        scale = s
-        offset = Offset(
-            canvasSize.width / 2f - rect.center.x * s,
-            pad + ah / 2f - rect.center.y * s,
+        applyView(
+            s,
+            Offset(canvasSize.width / 2f - rect.center.x * s, pad + ah / 2f - rect.center.y * s),
+            animate,
         )
     }
 
-    fun zoomToFit() = zoomToRect(unionBounds(nodes.filter { it.parentId == null && it.visible }))
+    /** Pans (animated) so the selection is fully visible, e.g. after the property dock opens. */
+    fun ensureSelectionVisible() {
+        val b = selectionBounds ?: return
+        if (canvasSize.width <= 0f) return
+        val m = 24f * density
+        val tl = toScreen(b.topLeft)
+        val br = toScreen(b.bottomRight)
+        val w = br.x - tl.x
+        val h = br.y - tl.y
+        if (w > canvasSize.width - 2 * m || h > canvasSize.height - 2 * m) {
+            zoomToRect(b, scale)
+            return
+        }
+        var dx = 0f
+        var dy = 0f
+        if (tl.x < m) dx = m - tl.x else if (br.x > canvasSize.width - m) dx = canvasSize.width - m - br.x
+        if (tl.y < m) dy = m - tl.y else if (br.y > canvasSize.height - m) dy = canvasSize.height - m - br.y
+        if (dx != 0f || dy != 0f) viewTarget = ViewTarget(scale, offset + Offset(dx, dy))
+    }
+
+    fun zoomToFit(animate: Boolean = true) = zoomToRect(unionBounds(nodes.filter { it.parentId == null && it.visible }), animate = animate)
     fun zoomToSelection() = selectionBounds?.let { zoomToRect(it, 8f) } ?: zoomToFit()
-    fun zoomTo100() = zoomAt(1f, canvasCenter())
+    fun zoomTo100() {
+        val c = canvasCenter()
+        val w = toWorld(c)
+        applyView(1f, c - w, true)
+    }
+
+    fun zoomByAnimated(factor: Float) {
+        val c = canvasCenter()
+        val s = (scale * factor).coerceIn(MIN_SCALE, MAX_SCALE)
+        val w = toWorld(c)
+        applyView(s, c - w * s, true)
+    }
+
+    /** Measures every text layer of every page (needed after opening files made without a text measurer). */
+    fun refitTexts() {
+        if (measurer == null) return
+        document = document.copy(pages = document.pages.map { p -> p.copy(nodes = fitTexts(p.nodes).normalized()) })
+    }
+
+    private fun setGuidesWithFeedback(g: List<Guide>) {
+        if (guides.isEmpty() && g.isNotEmpty()) Haptics.play(Haptic.TICK)
+        guides = g
+    }
 
     // ------------------------------------------------------------------ history & mutation
 
@@ -205,6 +278,7 @@ class EditorState(initial: Document) {
     fun undo() {
         finishTextEditing()
         val prev = undoStack.removeLastOrNull() ?: return
+        Haptics.play(Haptic.TICK)
         redoStack.addLast(document)
         document = prev
         fixState()
@@ -214,6 +288,7 @@ class EditorState(initial: Document) {
     fun redo() {
         finishTextEditing()
         val next = redoStack.removeLastOrNull() ?: return
+        Haptics.play(Haptic.TICK)
         undoStack.addLast(document)
         document = next
         fixState()
@@ -468,7 +543,7 @@ class EditorState(initial: Document) {
     fun snapPoint(world: Offset, parentId: String?): Offset {
         val p = Offset(pixel(world.x), pixel(world.y))
         val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), snapCandidates(emptySet(), parentId))
-        guides = r.guides
+        setGuidesWithFeedback(r.guides)
         return Offset(p.x + r.dx, p.y + r.dy)
     }
 
@@ -506,7 +581,7 @@ class EditorState(initial: Document) {
             listOf(moved.top, moved.center.y, moved.bottom),
             snapCandidates(exclude, startSel.first().parentId),
         )
-        guides = snap.guides
+        setGuidesWithFeedback(snap.guides)
         d += Offset(snap.dx, snap.dy)
         setNodes(dragStartNodes.translateSubtrees(dragIds, d.x, d.y).normalizeGroups())
         activeOverlay = null
@@ -633,7 +708,7 @@ class EditorState(initial: Document) {
             if (hy == 1) ys += origin.y + b
             val cur = Rect(origin.x + min(l, r), origin.y + min(t, b), origin.x + max(l, r), origin.y + max(t, b))
             val snap = if (keepAspect) SnapResult(0f, 0f, emptyList()) else computeSnap(cur, xs, ys, cands)
-            guides = snap.guides
+            setGuidesWithFeedback(snap.guides)
             if (hx == -1) l = pixel(origin.x + l + snap.dx) - origin.x
             if (hx == 1) r = pixel(origin.x + r + snap.dx) - origin.x
             if (hy == -1) t = pixel(origin.y + t + snap.dy) - origin.y
@@ -775,7 +850,7 @@ class EditorState(initial: Document) {
             else -> NodeType.RECT
         }
         val name = when (tool) {
-            Tool.ARROW -> "Стрелка ${countOf(NodeType.LINE) + 1}"
+            Tool.ARROW -> tr("Arrow", "Стрелка") + " ${countOf(NodeType.LINE) + 1}"
             else -> "${type.displayName()} ${countOf(type) + 1}"
         }
         return Node(
@@ -857,6 +932,7 @@ class EditorState(initial: Document) {
         commit(nodes, record = false)
         selection = setOf(id)
         tool = Tool.SELECT
+        Haptics.play(Haptic.CONFIRM)
     }
 
     /** Tap with a shape tool: creates a default sized shape centered at the tap. */
@@ -871,6 +947,7 @@ class EditorState(initial: Document) {
         commit(nodes + node)
         selection = setOf(node.id)
         tool = Tool.SELECT
+        Haptics.play(Haptic.CONFIRM)
     }
 
     // ------------------------------------------------------------------ text
@@ -931,7 +1008,7 @@ class EditorState(initial: Document) {
         val node = Node(
             id = newId(),
             type = NodeType.PATH,
-            name = "Вектор ${countOf(NodeType.PATH) + 1}",
+            name = tr("Vector", "Вектор") + " ${countOf(NodeType.PATH) + 1}",
             parentId = parent?.id,
             x = 0f, y = 0f,
             points = pts.map { Pt(it.x, it.y) },
@@ -961,7 +1038,7 @@ class EditorState(initial: Document) {
         val node = Node(
             id = newId(),
             type = NodeType.PATH,
-            name = "Рисунок ${countOf(NodeType.PATH) + 1}",
+            name = tr("Drawing", "Рисунок") + " ${countOf(NodeType.PATH) + 1}",
             parentId = parent?.id,
             points = pts.map { Pt(it.x, it.y) },
             smooth = true,
@@ -988,6 +1065,7 @@ class EditorState(initial: Document) {
     // ------------------------------------------------------------------ selection
 
     fun select(id: String, additive: Boolean) {
+        Haptics.play(Haptic.TICK)
         selection = if (additive) {
             if (id in selection) selection - id else selection + id
         } else setOf(id)
@@ -1020,7 +1098,8 @@ class EditorState(initial: Document) {
         val n = selection.size
         commit(nodes.removeWithDescendants(selection))
         selection = emptySet()
-        toast(if (n == 1) "Объект удалён" else "Удалено объектов: $n")
+        toast(if (n == 1) tr("Deleted", "Удалено") else tr("Deleted $n layers", "Удалено слоёв: $n"))
+        app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
     }
 
     fun duplicate() {
@@ -1041,7 +1120,7 @@ class EditorState(initial: Document) {
         Clipboard.roots = roots
         val imgIds = Clipboard.nodes.mapNotNull { it.imageId }.toSet()
         Clipboard.images = document.images.filterKeys { it in imgIds }
-        toast("Скопировано")
+        toast(tr("Copied", "Скопировано"))
     }
 
     fun cut() {
@@ -1093,7 +1172,7 @@ class EditorState(initial: Document) {
         val sel = roots.mapNotNull { map[it] }
         val parent = sel.map { it.parentId }.distinct().singleOrNull()
         val gid = newId()
-        val g = Node(id = gid, type = NodeType.GROUP, name = "Группа ${countOf(NodeType.GROUP) + 1}", parentId = parent)
+        val g = Node(id = gid, type = NodeType.GROUP, name = tr("Group", "Группа") + " ${countOf(NodeType.GROUP) + 1}", parentId = parent)
         val topIdx = nodes.indexOfLast { it.id in roots }
         val list = nodes.toMutableList()
         list.add(topIdx + 1, g)
@@ -1243,7 +1322,7 @@ class EditorState(initial: Document) {
         val horizontal = (selectionBounds?.width ?: 0f) > (selectionBounds?.height ?: 0f)
         updateNode(fid) {
             it.copy(
-                name = "Автолэйаут ${countOf(NodeType.FRAME)}",
+                name = tr("Auto layout", "Автолэйаут") + " ${countOf(NodeType.FRAME)}",
                 fills = emptyList(),
                 layout = AutoLayout(direction = if (horizontal) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL),
             )
@@ -1253,7 +1332,7 @@ class EditorState(initial: Document) {
     fun insertImage(bytes: ByteArray) {
         val bmp = decodeImage(bytes)
         if (bmp == null) {
-            toast("Не удалось открыть изображение")
+            toast(tr("Couldn’t open this image", "Не удалось открыть изображение"))
             return
         }
         val imgId = newId()
@@ -1267,7 +1346,7 @@ class EditorState(initial: Document) {
         val node = Node(
             id = newId(),
             type = NodeType.IMAGE,
-            name = "Изображение ${countOf(NodeType.IMAGE) + 1}",
+            name = tr("Image", "Изображение") + " ${countOf(NodeType.IMAGE) + 1}",
             parentId = parent?.id,
             x = pixel(center.x - w / 2f),
             y = pixel(center.y - h / 2f),
@@ -1381,7 +1460,7 @@ class EditorState(initial: Document) {
 
     fun addPage() {
         checkpoint()
-        val p = Page(id = newId(), name = "Страница ${document.pages.size + 1}")
+        val p = Page(id = newId(), name = tr("Page", "Страница") + " ${document.pages.size + 1}")
         document = document.copy(pages = document.pages + p, updatedAt = nowMillis())
         selectPage(p.id)
     }
@@ -1397,7 +1476,7 @@ class EditorState(initial: Document) {
         checkpoint()
         val roots = src.nodes.filter { it.parentId == null }.map { it.id }
         val (copies, _) = src.nodes.copySubtrees(roots)
-        val p = Page(id = newId(), name = src.name + " (копия)", nodes = copies, background = src.background)
+        val p = Page(id = newId(), name = src.name + tr(" copy", " (копия)"), nodes = copies, background = src.background)
         val idx = document.pages.indexOfFirst { it.id == id }
         val pages = document.pages.toMutableList().apply { add(idx + 1, p) }
         document = document.copy(pages = pages, updatedAt = nowMillis())
@@ -1406,7 +1485,7 @@ class EditorState(initial: Document) {
 
     fun deletePage(id: String) {
         if (document.pages.size <= 1) {
-            toast("Нельзя удалить единственную страницу")
+            toast(tr("A file needs at least one page", "Нельзя удалить единственную страницу"))
             return
         }
         checkpoint()

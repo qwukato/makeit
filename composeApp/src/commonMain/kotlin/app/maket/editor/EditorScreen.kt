@@ -3,6 +3,8 @@ package app.maket.editor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,23 +30,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.automirrored.outlined.Redo
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -55,7 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,7 +80,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -93,15 +93,16 @@ import app.maket.model.ZOrder
 import app.maket.platform.PlatformBackHandler
 import app.maket.platform.isDesktopPlatform
 import app.maket.platform.pickImageBytes
+import app.maket.ui.Motion
 import app.maket.ui.components.RenameDialog
 import app.maket.ui.components.TipIconButton
+import app.maket.ui.icons.MaketIcons
+import app.maket.ui.tr
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-
-private enum class Sheet { LAYERS, DESIGN }
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -111,14 +112,15 @@ fun EditorScreen(
     onSettingsChange: (AppSettings) -> Unit,
     onSave: (Document) -> Unit,
     onExit: (Document) -> Unit,
+    initialSelection: Set<String> = emptySet(),
 ) {
-    val state = remember(initial.id) { EditorState(initial) }
+    val state = remember(initial.id) { EditorState(initial).apply { selection = initialSelection } }
     state.settings = settings
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
     val rootFocus = remember { FocusRequester() }
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
     var renamingDoc by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(true) }
@@ -159,6 +161,7 @@ fun EditorScreen(
 
     PlatformBackHandler(enabled = !state.presenting) {
         when {
+            drawer.isOpen -> scope.launch { drawer.close() }
             state.editingTextId != null -> state.finishTextEditing()
             state.contextMenuAt != null -> state.contextMenuAt = null
             state.penPoints.isNotEmpty() -> state.finishPen(close = false)
@@ -196,119 +199,138 @@ fun EditorScreen(
                 }
             }
         }
-
-        Column(Modifier.fillMaxSize().imePadding()) {
-            EditorTopBar(
-                state = state,
-                expanded = expanded,
-                settings = settings,
-                onSettingsChange = onSettingsChange,
-                onBack = ::exit,
-                onRename = { renamingDoc = true },
-                onLayers = { if (expanded) showLayersPanel = !showLayersPanel else sheet = Sheet.LAYERS },
-                onShortcuts = { showShortcuts = true },
-                onInsertImage = ::insertImage,
-            )
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (expanded && showLayersPanel) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(264.dp).fillMaxHeight()) {
-                        LayersPanel(state, Modifier.fillMaxSize())
-                    }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
-
-                    // Hints & tool tips at the top
-                    Column(
-                        Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp).widthIn(max = 520.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AnimatedVisibility(settings.showHints, enter = fadeIn(), exit = fadeOut()) {
-                            HintCard(expanded) { onSettingsChange(settings.copy(showHints = false)) }
-                        }
-                        AnimatedVisibility(state.tool != Tool.SELECT, enter = fadeIn(), exit = fadeOut()) {
-                            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.inverseSurface) {
-                                Text(
-                                    state.tool.hint(),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.inverseOnSurface,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (state.nodes.isEmpty() && state.tool == Tool.SELECT) {
-                        EmptyCanvas(state, Modifier.align(Alignment.Center))
-                    }
-
-                    // Bottom controls
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp, start = 8.dp, end = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        SnackbarHost(snackbar)
-                        AnimatedVisibility(
-                            state.penPoints.isNotEmpty(),
-                            enter = fadeIn() + slideInVertically { it / 2 },
-                            exit = fadeOut() + slideOutVertically { it / 2 },
-                        ) { PenBar(state) }
-                        if (!expanded) {
-                            AnimatedVisibility(
-                                state.selection.isNotEmpty() && state.editingTextId == null && state.penPoints.isEmpty(),
-                                enter = fadeIn() + slideInVertically { it / 2 },
-                                exit = fadeOut() + slideOutVertically { it / 2 },
-                            ) {
-                                var more by remember { mutableStateOf(false) }
-                                Box {
-                                    SelectionBar(
-                                        state,
-                                        onProperties = { sheet = Sheet.DESIGN },
-                                        onLayers = { sheet = Sheet.LAYERS },
-                                        onMore = { more = true },
-                                    )
-                                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                                        EditorMenuItems(state, onDismiss = { more = false }, onInsertImage = ::insertImage)
-                                    }
-                                }
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FloatingToolbar(state, expanded, onInsertImage = ::insertImage)
-                        }
-                    }
-                    if (expanded) {
-                        ZoomChip(state, Modifier.align(Alignment.BottomEnd).padding(16.dp))
-                    }
-                }
-                if (expanded) {
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(304.dp).fillMaxHeight()) {
-                        DesignPanel(state, compact = false, modifier = Modifier.fillMaxSize())
-                    }
+        val showDock = !expanded && state.selection.isNotEmpty() && state.editingTextId == null && state.penPoints.isEmpty()
+        if (!expanded) {
+            LaunchedEffect(state.selection, showDock) {
+                if (showDock) {
+                    kotlinx.coroutines.delay(320)
+                    state.ensureSelectionVisible()
                 }
             }
         }
 
-        if (!expanded && sheet != null) {
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-            ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = sheetState) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(0.8f)) {
-                    when (sheet) {
-                        Sheet.LAYERS -> LayersPanel(state, Modifier.fillMaxSize())
-                        Sheet.DESIGN -> DesignPanel(state, compact = true, modifier = Modifier.fillMaxSize())
-                        null -> {}
+        val content: @Composable () -> Unit = {
+            Column(Modifier.fillMaxSize().imePadding()) {
+                EditorTopBar(
+                    state = state,
+                    expanded = expanded,
+                    settings = settings,
+                    onSettingsChange = onSettingsChange,
+                    onBack = ::exit,
+                    onRename = { renamingDoc = true },
+                    onLayers = { if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() } },
+                    onShortcuts = { showShortcuts = true },
+                    onInsertImage = ::insertImage,
+                )
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    if (expanded && showLayersPanel) {
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(272.dp).fillMaxHeight()) {
+                            LayersPanel(state, Modifier.fillMaxSize())
+                        }
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
+
+                        // Hints at the top
+                        Column(
+                            Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp).widthIn(max = 520.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AnimatedVisibility(
+                                settings.showHints,
+                                enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { -it / 2 },
+                                exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 2 },
+                            ) {
+                                HintCard(expanded) { onSettingsChange(settings.copy(showHints = false)) }
+                            }
+                            AnimatedVisibility(
+                                state.tool != Tool.SELECT,
+                                enter = fadeIn(Motion.effects()) + scaleIn(Motion.fastSpatial(), initialScale = 0.85f),
+                                exit = fadeOut(Motion.effects()) + scaleOut(targetScale = 0.9f),
+                            ) {
+                                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.inverseSurface) {
+                                    Text(
+                                        state.tool.hint(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            state.nodes.isEmpty() && state.tool == Tool.SELECT,
+                            enter = fadeIn(Motion.effects()) + scaleIn(Motion.spatial(), initialScale = 0.92f),
+                            exit = fadeOut(Motion.effects()),
+                            modifier = Modifier.align(Alignment.Center),
+                        ) {
+                            EmptyCanvas(state)
+                        }
+
+                        // Bottom controls
+                        Column(
+                            Modifier.align(Alignment.BottomCenter).then(if (showDock) Modifier else Modifier.navigationBarsPadding())
+                                .padding(bottom = 16.dp, start = 8.dp, end = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SnackbarHost(snackbar)
+                            AnimatedVisibility(
+                                state.penPoints.isNotEmpty(),
+                                enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { it / 2 },
+                                exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { it / 2 },
+                            ) { PenBar(state) }
+                            AnimatedVisibility(
+                                visible = !showDock && state.editingTextId == null,
+                                enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSpatial) { it },
+                                exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { it },
+                            ) {
+                                FloatingToolbar(state, expanded, onInsertImage = ::insertImage)
+                            }
+                        }
+                        if (expanded) ZoomChip(state, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                    }
+                    if (expanded) {
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(320.dp).fillMaxHeight()) {
+                            DesignPanel(state, compact = false, modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
+                AnimatedVisibility(
+                    visible = showDock,
+                    enter = slideInVertically(Motion.intOffsetSpatial) { it } + fadeIn(Motion.effects()),
+                    exit = slideOutVertically(Motion.intOffsetSmooth) { it } + fadeOut(Motion.effects()),
+                ) {
+                    PropertyDock(state)
+                }
             }
+        }
+
+        if (expanded) {
+            content()
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawer,
+                gesturesEnabled = drawer.isOpen,
+                drawerContent = {
+                    ModalDrawerSheet(Modifier.width(320.dp)) {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(state.document.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        LayersPanel(state, Modifier.fillMaxSize(), onItemChosen = { scope.launch { drawer.close() } })
+                    }
+                },
+                content = content,
+            )
         }
     }
 
     if (renamingDoc) {
-        RenameDialog("Название файла", state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
+        RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
 }
@@ -328,37 +350,42 @@ private fun EditorTopBar(
     var more by remember { mutableStateOf(false) }
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        navigationIcon = { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "К файлам", onBack) },
+        navigationIcon = { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to files", "К файлам"), onBack) },
         title = {
-            Column(Modifier.clickable(onClick = onRename)) {
+            Column(Modifier.clickable(onClick = if (expanded) onRename else onLayers)) {
                 Text(state.document.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(state.page.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.page.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    if (!expanded) Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
         actions = {
-            TipIconButton(Icons.AutoMirrored.Outlined.Undo, "Отменить" + if (isDesktopPlatform) " (Ctrl+Z)" else "", { state.undo() }, enabled = state.canUndo)
-            TipIconButton(Icons.AutoMirrored.Outlined.Redo, "Повторить" + if (isDesktopPlatform) " (Ctrl+Shift+Z)" else "", { state.redo() }, enabled = state.canRedo)
-            TipIconButton(Icons.Outlined.Layers, if (expanded) "Показать/скрыть слои" else "Слои и страницы", onLayers)
-            if (expanded) TipIconButton(Icons.Outlined.PlayArrow, "Презентация", { state.finishTextEditing(); state.presenting = true })
+            TipIconButton(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить") + if (isDesktopPlatform) "  Ctrl+Z" else "", { state.undo() }, enabled = state.canUndo)
+            TipIconButton(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить") + if (isDesktopPlatform) "  Ctrl+Shift+Z" else "", { state.redo() }, enabled = state.canRedo)
+            TipIconButton(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), onLayers)
+            if (expanded) TipIconButton(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), { state.finishTextEditing(); state.presenting = true })
             Box {
-                TipIconButton(Icons.Outlined.MoreVert, "Ещё", { more = true })
+                TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     if (!expanded) {
-                        DropdownMenuItem(text = { Text("Презентация") }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) }, onClick = { more = false; state.finishTextEditing(); state.presenting = true })
+                        DropdownMenuItem(text = { Text(tr("Present", "Презентация")) }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) }, onClick = { more = false; state.finishTextEditing(); state.presenting = true })
                     }
-                    DropdownMenuItem(text = { Text("Переименовать файл") }, onClick = { more = false; onRename() })
-                    DropdownMenuItem(text = { Text("Вставить изображение") }, onClick = { more = false; onInsertImage() })
+                    DropdownMenuItem(text = { Text(tr("Rename file", "Переименовать файл")) }, onClick = { more = false; onRename() })
+                    DropdownMenuItem(text = { Text(tr("Place image", "Вставить изображение")) }, onClick = { more = false; onInsertImage() })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Показать всё") }, trailingIcon = { Shortcut("Shift+1") }, onClick = { more = false; state.zoomToFit() })
-                    DropdownMenuItem(text = { Text("К выделенному") }, trailingIcon = { Shortcut("Shift+2") }, onClick = { more = false; state.zoomToSelection() })
-                    DropdownMenuItem(text = { Text("Масштаб 100%") }, trailingIcon = { Shortcut("Shift+0") }, onClick = { more = false; state.zoomTo100() })
+                    DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { more = false; state.zoomToFit() })
+                    DropdownMenuItem(text = { Text(tr("Zoom to selection", "К выделенному")) }, trailingIcon = { Shortcut("Shift+2") }, onClick = { more = false; state.zoomToSelection() })
+                    DropdownMenuItem(text = { Text(tr("Zoom to 100%", "Масштаб 100%")) }, trailingIcon = { Shortcut("Shift+0") }, onClick = { more = false; state.zoomTo100() })
                     HorizontalDivider()
-                    CheckItem("Привязка к пикселям", settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
-                    CheckItem("Умные направляющие", settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
-                    CheckItem("Названия фреймов", settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
-                    CheckItem("Подсказки", settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Горячие клавиши") }, onClick = { more = false; onShortcuts() })
+                    CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
+                    CheckItem(tr("Smart guides", "Умные направляющие"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
+                    CheckItem(tr("Frame names", "Названия фреймов"), settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
+                    CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
+                    if (isDesktopPlatform) {
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text(tr("Keyboard shortcuts", "Горячие клавиши")) }, onClick = { more = false; onShortcuts() })
+                    }
                 }
             }
         },
@@ -397,75 +424,89 @@ fun EditorMenuItems(state: EditorState, onDismiss: () -> Unit, onInsertImage: ()
     val hasSel = state.selection.isNotEmpty()
     val d = onDismiss
     if (hasSel) {
-        MenuItem("Копировать", "Ctrl+C", onDismiss = d) { state.copy() }
-        MenuItem("Вырезать", "Ctrl+X", onDismiss = d) { state.cut() }
+        MenuItem(tr("Copy", "Копировать"), "Ctrl+C", onDismiss = d) { state.copy() }
+        MenuItem(tr("Cut", "Вырезать"), "Ctrl+X", onDismiss = d) { state.cut() }
     }
-    MenuItem("Вставить", "Ctrl+V", enabled = Clipboard.nodes.isNotEmpty(), onDismiss = d) { state.paste() }
+    MenuItem(tr("Paste", "Вставить"), "Ctrl+V", enabled = Clipboard.nodes.isNotEmpty(), onDismiss = d) { state.paste() }
     if (hasSel) {
-        MenuItem("Дублировать", "Ctrl+D", onDismiss = d) { state.duplicate() }
-        MenuItem("Удалить", "Del", onDismiss = d) { state.deleteSelection() }
+        MenuItem(tr("Duplicate", "Дублировать"), "Ctrl+D", onDismiss = d) { state.duplicate() }
+        MenuItem(tr("Delete", "Удалить"), "Del", onDismiss = d) { state.deleteSelection() }
         HorizontalDivider()
-        MenuItem("Сгруппировать", "Ctrl+G", onDismiss = d) { state.group() }
+        MenuItem(tr("Group selection", "Сгруппировать"), "Ctrl+G", onDismiss = d) { state.group() }
         val canUngroup = state.selectedNodes.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
-        if (canUngroup) MenuItem("Разгруппировать", "Ctrl+Shift+G", onDismiss = d) { state.ungroup() }
-        MenuItem("Обернуть во фрейм", "Ctrl+Alt+G", onDismiss = d) { state.wrapInFrame() }
-        MenuItem("Добавить автолэйаут", "Shift+A", onDismiss = d) { state.addAutoLayout() }
+        if (canUngroup) MenuItem(tr("Ungroup", "Разгруппировать"), "Ctrl+Shift+G", onDismiss = d) { state.ungroup() }
+        MenuItem(tr("Frame selection", "Обернуть во фрейм"), "Ctrl+Alt+G", onDismiss = d) { state.wrapInFrame() }
+        MenuItem(tr("Add auto layout", "Добавить автолэйаут"), "Shift+A", onDismiss = d) { state.addAutoLayout() }
         HorizontalDivider()
-        MenuItem("На передний план", "Ctrl+Shift+]", onDismiss = d) { state.reorder(ZOrder.FRONT) }
-        MenuItem("Переместить вперёд", "Ctrl+]", onDismiss = d) { state.reorder(ZOrder.FORWARD) }
-        MenuItem("Переместить назад", "Ctrl+[", onDismiss = d) { state.reorder(ZOrder.BACKWARD) }
-        MenuItem("На задний план", "Ctrl+Shift+[", onDismiss = d) { state.reorder(ZOrder.BACK) }
+        MenuItem(tr("Bring to front", "На передний план"), "Ctrl+Shift+]", onDismiss = d) { state.reorder(ZOrder.FRONT) }
+        MenuItem(tr("Bring forward", "Выше"), "Ctrl+]", onDismiss = d) { state.reorder(ZOrder.FORWARD) }
+        MenuItem(tr("Send backward", "Ниже"), "Ctrl+[", onDismiss = d) { state.reorder(ZOrder.BACKWARD) }
+        MenuItem(tr("Send to back", "На задний план"), "Ctrl+Shift+[", onDismiss = d) { state.reorder(ZOrder.BACK) }
         HorizontalDivider()
-        MenuItem("Отразить по горизонтали", "Shift+H", onDismiss = d) { state.flip(true) }
-        MenuItem("Отразить по вертикали", "Shift+V", onDismiss = d) { state.flip(false) }
-        MenuItem(if (state.selectedNodes.all { !it.visible }) "Показать" else "Скрыть", "Ctrl+Shift+H", onDismiss = d) { state.toggleVisible() }
-        MenuItem(if (state.selectedNodes.all { it.locked }) "Разблокировать" else "Заблокировать", "Ctrl+Shift+L", onDismiss = d) { state.toggleLocked() }
-        MenuItem("Показать выделенное", "Shift+2", onDismiss = d) { state.zoomToSelection() }
+        MenuItem(tr("Flip horizontal", "Отразить по горизонтали"), "Shift+H", onDismiss = d) { state.flip(true) }
+        MenuItem(tr("Flip vertical", "Отразить по вертикали"), "Shift+V", onDismiss = d) { state.flip(false) }
+        MenuItem(if (state.selectedNodes.all { !it.visible }) tr("Show", "Показать") else tr("Hide", "Скрыть"), "Ctrl+Shift+H", onDismiss = d) { state.toggleVisible() }
+        MenuItem(if (state.selectedNodes.all { it.locked }) tr("Unlock", "Разблокировать") else tr("Lock", "Заблокировать"), "Ctrl+Shift+L", onDismiss = d) { state.toggleLocked() }
+        MenuItem(tr("Zoom to selection", "Показать выделенное"), "Shift+2", onDismiss = d) { state.zoomToSelection() }
     } else {
-        MenuItem("Выделить всё", "Ctrl+A", onDismiss = d) { state.selectAll() }
-        MenuItem("Вставить изображение", "Ctrl+I", onDismiss = d) { onInsertImage() }
-        MenuItem("Показать всё", "Shift+1", onDismiss = d) { state.zoomToFit() }
+        MenuItem(tr("Select all", "Выделить всё"), "Ctrl+A", onDismiss = d) { state.selectAll() }
+        MenuItem(tr("Place image", "Вставить изображение"), "Ctrl+I", onDismiss = d) { onInsertImage() }
+        MenuItem(tr("Zoom to fit", "Показать всё"), "Shift+1", onDismiss = d) { state.zoomToFit() }
     }
 }
 
 @Composable
 private fun HintCard(expanded: Boolean, onDismiss: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp, end = 12.dp), verticalAlignment = Alignment.Top) {
             Icon(Icons.Outlined.Lightbulb, null, Modifier.padding(top = 2.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     if (isDesktopPlatform && expanded)
-                        "Колесо — прокрутка, Ctrl + колесо — масштаб, пробел или средняя кнопка — перемещение холста. Правая кнопка — меню. Клавиши: V, F, R, O, L, T, P."
+                        tr(
+                            "Scroll to pan, Ctrl + scroll to zoom, hold Space or the middle button to drag the canvas. Right-click for actions.",
+                            "Колесо — прокрутка, Ctrl + колесо — масштаб, пробел или средняя кнопка — двигать холст. Правая кнопка — меню.",
+                        )
                     else
-                        "Двумя пальцами — двигать и масштабировать холст. Долгое нажатие — меню. Двойное нажатие на текст — редактирование.",
+                        tr(
+                            "Pinch to zoom, drag with two fingers to move. Two-finger tap undoes. Long press opens actions.",
+                            "Щипок — масштаб, два пальца — двигать холст. Касание двумя пальцами — отмена. Долгое нажатие — действия.",
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Понятно") }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(tr("Got it", "Понятно")) }
             }
         }
     }
 }
 
 @Composable
-private fun EmptyCanvas(state: EditorState, modifier: Modifier) {
-    Surface(modifier = modifier.padding(24.dp).widthIn(max = 420.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Outlined.Tag, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(16.dp))
-            Text("Начните с фрейма", style = MaterialTheme.typography.titleLarge)
+private fun EmptyCanvas(state: EditorState) {
+    Surface(modifier = Modifier.padding(24.dp).widthIn(max = 400.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(64.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(MaketIcons.Frame, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(tr("Start with a frame", "Начните с фрейма"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Фрейм — это экран будущего интерфейса. Добавьте готовый размер или нарисуйте свой инструментом «Фрейм».",
+                tr(
+                    "A frame is a screen of your design. Add one in a ready-made size, or draw your own with the Frame tool.",
+                    "Фрейм — это экран будущего дизайна. Добавьте готовый размер или нарисуйте свой инструментом «Фрейм».",
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { val p = FramePresets[0]; state.insertPresetFrame(p.w, p.h, p.name) }) { Text("Телефон") }
-                OutlinedButton(onClick = { val p = FramePresets[6]; state.insertPresetFrame(p.w, p.h, p.name) }) { Text("Компьютер") }
+                FilledTonalButton(onClick = { val p = FramePresets[0]; state.insertPresetFrame(p.w, p.h, p.name) }) { Text(tr("Phone", "Телефон")) }
+                OutlinedButton(onClick = { val p = FramePresets[6]; state.insertPresetFrame(p.w, p.h, p.name) }) { Text(tr("Desktop", "Компьютер")) }
             }
         }
     }
@@ -475,18 +516,16 @@ private fun EmptyCanvas(state: EditorState, modifier: Modifier) {
 private fun ZoomChip(state: EditorState, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Surface(onClick = { open = true }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp) {
+        Surface(onClick = { open = true }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
             Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Увеличить") }, trailingIcon = { Shortcut("+") }, onClick = { state.zoomBy(1.25f) })
-            DropdownMenuItem(text = { Text("Уменьшить") }, trailingIcon = { Shortcut("−") }, onClick = { state.zoomBy(0.8f) })
+            DropdownMenuItem(text = { Text(tr("Zoom in", "Увеличить")) }, trailingIcon = { Shortcut("+") }, onClick = { state.zoomByAnimated(1.5f) })
+            DropdownMenuItem(text = { Text(tr("Zoom out", "Уменьшить")) }, trailingIcon = { Shortcut("−") }, onClick = { state.zoomByAnimated(1 / 1.5f) })
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("Показать всё") }, trailingIcon = { Shortcut("Shift+1") }, onClick = { open = false; state.zoomToFit() })
-            DropdownMenuItem(text = { Text("К выделенному") }, trailingIcon = { Shortcut("Shift+2") }, onClick = { open = false; state.zoomToSelection() })
-            listOf(50, 100, 200).forEach { z ->
-                DropdownMenuItem(text = { Text("$z%") }, onClick = { open = false; state.zoomAt(z / 100f, state.canvasCenter()) })
-            }
+            DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { open = false; state.zoomToFit() })
+            DropdownMenuItem(text = { Text(tr("Zoom to selection", "К выделенному")) }, trailingIcon = { Shortcut("Shift+2") }, onClick = { open = false; state.zoomToSelection() })
+            DropdownMenuItem(text = { Text("100%") }, trailingIcon = { Shortcut("Shift+0") }, onClick = { open = false; state.zoomTo100() })
         }
     }
 }
@@ -494,29 +533,38 @@ private fun ZoomChip(state: EditorState, modifier: Modifier) {
 @Composable
 private fun ShortcutsDialog(onDismiss: () -> Unit) {
     val rows = listOf(
-        "V" to "Выделение", "H" to "Рука", "F / A" to "Фрейм", "R" to "Прямоугольник", "O" to "Эллипс",
-        "L" to "Линия", "Shift+L" to "Стрелка", "T" to "Текст", "P" to "Перо", "Shift+P" to "Карандаш",
-        "Ctrl+Z / Ctrl+Shift+Z" to "Отменить / повторить", "Ctrl+C / X / V" to "Копировать / вырезать / вставить",
-        "Ctrl+D" to "Дублировать", "Ctrl+G / Ctrl+Shift+G" to "Группировать / разгруппировать",
-        "Ctrl+Alt+G" to "Обернуть во фрейм", "Shift+A" to "Автолэйаут", "Ctrl+[ / ]" to "Назад / вперёд по слоям",
-        "Стрелки (+Shift)" to "Сдвинуть на 1 (10) px", "Delete" to "Удалить", "Enter / Shift+Enter" to "Внутрь / к родителю",
-        "Shift+1 / 2 / 0" to "Всё / выделенное / 100%", "Ctrl+колесо, + / −" to "Масштаб", "Пробел + мышь" to "Двигать холст",
-        "Shift при перетаскивании" to "Пропорции / ось", "Alt при изменении размера" to "От центра", "Ctrl+клик" to "Выбрать внутри группы",
+        "V" to tr("Move", "Выделение"), "H" to tr("Hand", "Рука"), "F / A" to tr("Frame", "Фрейм"),
+        "R" to tr("Rectangle", "Прямоугольник"), "O" to tr("Ellipse", "Эллипс"), "L" to tr("Line", "Линия"),
+        "Shift+L" to tr("Arrow", "Стрелка"), "T" to tr("Text", "Текст"), "P" to tr("Pen", "Перо"), "Shift+P" to tr("Pencil", "Карандаш"),
+        "Ctrl+Z / Ctrl+Shift+Z" to tr("Undo / redo", "Отменить / повторить"),
+        "Ctrl+C / X / V" to tr("Copy / cut / paste", "Копировать / вырезать / вставить"),
+        "Ctrl+D" to tr("Duplicate", "Дублировать"),
+        "Ctrl+G / Ctrl+Shift+G" to tr("Group / ungroup", "Группировать / разгруппировать"),
+        "Ctrl+Alt+G" to tr("Frame selection", "Обернуть во фрейм"), "Shift+A" to tr("Auto layout", "Автолэйаут"),
+        "Ctrl+[ / ]" to tr("Send backward / forward", "Ниже / выше"),
+        tr("Arrows (+Shift)", "Стрелки (+Shift)") to tr("Nudge 1 (10) px", "Сдвиг на 1 (10) px"),
+        "Delete" to tr("Delete", "Удалить"), "Enter / Shift+Enter" to tr("Select children / parent", "Внутрь / к родителю"),
+        "Shift+1 / 2 / 0" to tr("Fit / selection / 100%", "Всё / выделенное / 100%"),
+        tr("Ctrl+scroll, + / −", "Ctrl+колесо, + / −") to tr("Zoom", "Масштаб"),
+        tr("Space + drag", "Пробел + мышь") to tr("Pan", "Двигать холст"),
+        tr("Shift while dragging", "Shift при перетаскивании") to tr("Keep ratio / axis", "Пропорции / ось"),
+        tr("Alt while resizing", "Alt при изменении") to tr("From center", "От центра"),
+        tr("Ctrl+click", "Ctrl+клик") to tr("Select inside group", "Внутрь группы"),
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Горячие клавиши") },
+        title = { Text(tr("Keyboard shortcuts", "Горячие клавиши")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 rows.forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Text(v, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Text(k, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Закрыть")) } },
     )
 }
 
@@ -549,8 +597,8 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.L -> if (shift) state.toggleLocked() else return false
             Key.RightBracket -> state.reorder(if (shift) ZOrder.FRONT else ZOrder.FORWARD)
             Key.LeftBracket -> state.reorder(if (shift) ZOrder.BACK else ZOrder.BACKWARD)
-            Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomBy(1.25f)
-            Key.Minus, Key.NumPadSubtract -> state.zoomBy(0.8f)
+            Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomByAnimated(1.5f)
+            Key.Minus, Key.NumPadSubtract -> state.zoomByAnimated(1 / 1.5f)
             Key.Zero -> state.zoomTo100()
             Key.I -> insertImage()
             else -> return false
@@ -587,8 +635,8 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         Key.One -> if (shift) state.zoomToFit() else return false
         Key.Two -> if (shift) state.zoomToSelection() else return false
         Key.Zero -> if (shift) state.zoomTo100() else return false
-        Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomBy(1.25f)
-        Key.Minus, Key.NumPadSubtract -> state.zoomBy(0.8f)
+        Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomByAnimated(1.5f)
+        Key.Minus, Key.NumPadSubtract -> state.zoomByAnimated(1 / 1.5f)
         else -> return false
     }
     return true

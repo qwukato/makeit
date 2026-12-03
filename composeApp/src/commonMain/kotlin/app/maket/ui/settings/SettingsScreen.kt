@@ -43,6 +43,10 @@ import app.maket.platform.PlatformBackHandler
 import app.maket.platform.supportsDynamicColor
 import app.maket.ui.theme.MaketLogo
 import app.maket.ui.theme.ThemeMode
+import app.maket.ui.AppLanguage
+import app.maket.ui.tr
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Vibration
 
 @Composable
 fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBack: () -> Unit) {
@@ -52,8 +56,8 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Настройки") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Назад") } },
+                title = { Text(tr("Settings", "Настройки")) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) } },
                 scrollBehavior = scroll,
             )
         },
@@ -63,13 +67,13 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                Group("Оформление")
+                Group(tr("Appearance", "Оформление"))
                 ListItem(
-                    headlineContent = { Text("Тема") },
+                    headlineContent = { Text(tr("Theme", "Тема")) },
                     leadingContent = { Icon(Icons.Outlined.DarkMode, null) },
                     supportingContent = {
                         SingleChoiceSegmentedButtonRow(Modifier.padding(top = 8.dp).fillMaxWidth()) {
-                            val opts = listOf(ThemeMode.SYSTEM to "Системная", ThemeMode.LIGHT to "Светлая", ThemeMode.DARK to "Тёмная")
+                            val opts = listOf(ThemeMode.SYSTEM to tr("System", "Системная"), ThemeMode.LIGHT to tr("Light", "Светлая"), ThemeMode.DARK to tr("Dark", "Тёмная"))
                             opts.forEachIndexed { i, (m, label) ->
                                 SegmentedButton(
                                     selected = settings.theme == m,
@@ -80,36 +84,56 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                         }
                     },
                 )
+                ListItem(
+                    headlineContent = { Text(tr("Language", "Язык")) },
+                    leadingContent = { Icon(Icons.Outlined.Language, null) },
+                    supportingContent = {
+                        SingleChoiceSegmentedButtonRow(Modifier.padding(top = 8.dp).fillMaxWidth()) {
+                            val opts = listOf(AppLanguage.EN to "English", AppLanguage.RU to "Русский")
+                            opts.forEachIndexed { i, (l, label) ->
+                                SegmentedButton(
+                                    selected = settings.language == l,
+                                    onClick = { onChange(settings.copy(language = l)) },
+                                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                                ) { Text(label, maxLines = 1) }
+                            }
+                        }
+                    },
+                )
                 if (supportsDynamicColor) {
                     SwitchItem(
                         Icons.Outlined.Palette,
-                        "Цвета обоев",
-                        "Брать цвета интерфейса из обоев (Material You) вместо лавандовой темы",
+                        tr("Wallpaper colors", "Цвета обоев"),
+                        tr("Use Material You colors from your wallpaper instead of lavender", "Брать цвета из обоев (Material You) вместо лавандовой темы"),
                         settings.dynamicColor,
                     ) { onChange(settings.copy(dynamicColor = it)) }
                 }
-                Group("Редактор")
-                SwitchItem(Icons.Outlined.GridOn, "Привязка к пикселям", "Координаты и размеры округляются до целых", settings.snapToPixels) {
+                Group(tr("Editor", "Редактор"))
+                SwitchItem(Icons.Outlined.GridOn, tr("Snap to pixels", "Привязка к пикселям"), tr("Positions and sizes snap to whole pixels", "Координаты и размеры округляются до целых"), settings.snapToPixels) {
                     onChange(settings.copy(snapToPixels = it))
                 }
-                SwitchItem(Icons.Outlined.Straighten, "Умные направляющие", "Подсказывают выравнивание по краям и центрам объектов", settings.smartGuides) {
+                SwitchItem(Icons.Outlined.Straighten, tr("Smart guides", "Умные направляющие"), tr("Show alignment lines to edges and centers", "Подсказывают выравнивание по краям и центрам"), settings.smartGuides) {
                     onChange(settings.copy(smartGuides = it))
                 }
-                SwitchItem(Icons.Outlined.Tag, "Названия фреймов", "Показывать подписи над фреймами на холсте", settings.showFrameNames) {
+                SwitchItem(Icons.Outlined.Tag, tr("Frame names", "Названия фреймов"), tr("Show labels above frames on the canvas", "Подписи над фреймами на холсте"), settings.showFrameNames) {
                     onChange(settings.copy(showFrameNames = it))
                 }
-                SwitchItem(Icons.Outlined.Lightbulb, "Подсказки", "Короткие советы по жестам и инструментам", settings.showHints) {
+                SwitchItem(Icons.Outlined.Lightbulb, tr("Tips", "Подсказки"), tr("Short hints about gestures and tools", "Короткие советы по жестам и инструментам"), settings.showHints) {
                     onChange(settings.copy(showHints = it))
                 }
-                Group("О приложении")
+                Group(tr("Feedback", "Отклик"))
+                SwitchItem(Icons.Outlined.Vibration, tr("Haptic feedback", "Виброотклик"), tr("Gentle vibration when you select, snap and create", "Лёгкая вибрация при выборе, привязке и создании"), settings.haptics) {
+                    onChange(settings.copy(haptics = it))
+                }
+                Group(tr("About", "О приложении"))
                 ListItem(
-                    headlineContent = { Text("Maket 1.0") },
-                    supportingContent = { Text("Редактор интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК (Compose Multiplatform).") },
+                    headlineContent = { Text("Maket 1.1") },
+                    supportingContent = { Text(tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК.")) },
                     leadingContent = { MaketLogo(40.dp) },
                 )
                 ListItem(
-                    headlineContent = { Text("Где хранятся файлы") },
-                    supportingContent = { Text("Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в папку «Pictures/Maket» или «Загрузки/Maket».") },
+                    headlineContent = { Text(tr("Where files are stored", "Где хранятся файлы")) },
+                    supportingContent = { Text(tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/Maket or Downloads/Maket.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Maket» или «Загрузки/Maket».")) },
                     leadingContent = { Icon(Icons.Outlined.Info, null) },
                 )
                 Spacer(Modifier.padding(16.dp))
@@ -134,7 +158,7 @@ private fun SwitchItem(icon: ImageVector, title: String, subtitle: String, check
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         leadingContent = { Icon(icon, null) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); onChange(it) }) },
         modifier = Modifier.clickable { onChange(!checked) },
     )
 }

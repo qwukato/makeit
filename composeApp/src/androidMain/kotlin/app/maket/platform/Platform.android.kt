@@ -30,6 +30,7 @@ import java.io.FileOutputStream
 /** Bridge between the Activity and common code. */
 object AndroidBridge {
     lateinit var appContext: Context
+    var view: android.view.View? = null
     var launchPicker: ((CompletableDeferred<Uri?>) -> Unit)? = null
 }
 
@@ -153,3 +154,20 @@ actual fun dynamicColorScheme(dark: Boolean): ColorScheme? {
 }
 
 actual fun appFontFamily(): FontFamily = FontFamily.Default
+
+actual fun platformHaptic(kind: app.maket.ui.Haptic) {
+    val v = AndroidBridge.view ?: return
+    val constant = when (kind) {
+        app.maket.ui.Haptic.TICK -> android.view.HapticFeedbackConstants.CLOCK_TICK
+        app.maket.ui.Haptic.CLICK -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+        app.maket.ui.Haptic.LONG_PRESS -> android.view.HapticFeedbackConstants.LONG_PRESS
+        app.maket.ui.Haptic.CONFIRM ->
+            if (Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.VIRTUAL_KEY
+        app.maket.ui.Haptic.REJECT ->
+            if (Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS
+    }
+    try {
+        v.performHapticFeedback(constant)
+    } catch (_: Throwable) {
+    }
+}

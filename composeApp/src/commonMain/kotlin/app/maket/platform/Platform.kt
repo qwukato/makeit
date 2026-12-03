@@ -51,3 +51,6 @@ expect fun dynamicColorScheme(dark: Boolean): ColorScheme?
 
 /** App UI font family (bundled Roboto on desktop, system Roboto on Android). */
 expect fun appFontFamily(): FontFamily
+
+/** Short vibration feedback. */
+expect fun platformHaptic(kind: app.maket.ui.Haptic)

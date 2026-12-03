@@ -197,14 +197,14 @@ fun ColorPickerContent(
         }
         // Swatches
         if (documentColors.isNotEmpty()) {
-            Text("В документе", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            Text(app.maket.ui.tr("In this file", "В документе"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 documentColors.take(16).forEach { c ->
                     ColorSwatch(c.toColor(), size = 28.dp) { update(c.toColor().toHsv()) }
                 }
             }
         }
-        Text("Палитра", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        Text(app.maket.ui.tr("Palette", "Палитра"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PaletteColors.forEach { c ->
                 ColorSwatch(c.toColor(), size = 28.dp) { update(c.toColor().toHsv().copy(a = currentHsv.a)) }
@@ -283,7 +283,7 @@ fun ColorPickerHost(
                     Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, top = 24.dp, end = 24.dp))
                     ColorPickerContent(initial, onChange, documentColors, Modifier.padding(horizontal = 8.dp))
                     Row(Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismiss) { Text("Готово") }
+                        TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Done", "Готово")) }
                     }
                 }
             }

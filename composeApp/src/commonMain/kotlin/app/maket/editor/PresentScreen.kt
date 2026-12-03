@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import app.maket.model.Node
 import app.maket.platform.PlatformBackHandler
 import kotlinx.coroutines.launch
+import app.maket.ui.tr
 import kotlin.math.min
 
 /** Full screen preview of the page's top-level frames; swipe or use arrows to move between them. */
@@ -90,9 +91,9 @@ fun PresentScreen(state: EditorState, onClose: () -> Unit) {
     ) {
         if (frames.isEmpty()) {
             Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Нет фреймов для показа", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(tr("No frames to present", "Нет фреймов для показа"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(
-                    "Презентация показывает фреймы верхнего уровня текущей страницы.",
+                    tr("Presentation shows the top-level frames of the current page.", "Презентация показывает фреймы верхнего уровня текущей страницы."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 8.dp),
@@ -128,11 +129,11 @@ fun PresentScreen(state: EditorState, onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FilledTonalIconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Закрыть презентацию") }
+                FilledTonalIconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Close presentation", "Закрыть презентацию")) }
                 if (frames.isNotEmpty()) {
                     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Text(
-                            "${frames[pager.currentPage.coerceIn(0, frames.size - 1)].name} · ${pager.currentPage + 1} из ${frames.size}",
+                            "${frames[pager.currentPage.coerceIn(0, frames.size - 1)].name} · ${pager.currentPage + 1} " + tr("of", "из") + " ${frames.size}",
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         )
@@ -144,10 +145,10 @@ fun PresentScreen(state: EditorState, onClose: () -> Unit) {
             AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
                 Row(Modifier.safeDrawingPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     FilledTonalIconButton(onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }, enabled = pager.currentPage > 0) {
-                        Icon(Icons.Outlined.ChevronLeft, "Предыдущий")
+                        Icon(Icons.Outlined.ChevronLeft, tr("Previous", "Предыдущий"))
                     }
                     FilledTonalIconButton(onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(frames.size - 1)) } }, enabled = pager.currentPage < frames.size - 1) {
-                        Icon(Icons.Outlined.ChevronRight, "Следующий")
+                        Icon(Icons.Outlined.ChevronRight, tr("Next", "Следующий"))
                     }
                 }
             }

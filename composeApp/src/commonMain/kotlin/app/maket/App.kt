@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,12 @@ import app.maket.platform.nowMillis
 import app.maket.ui.home.HomeScreen
 import app.maket.ui.settings.SettingsScreen
 import app.maket.ui.theme.MaketTheme
+import app.maket.ui.I18n
+import app.maket.ui.Haptics
+import app.maket.ui.tr
+import app.maket.model.Example
+import app.maket.editor.withFittedTexts
+import androidx.compose.ui.text.rememberTextMeasurer
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -46,6 +54,9 @@ fun App() {
         scope.launch { Repository.saveSettings(s) }
     }
 
+    I18n.language = settings.language
+    Haptics.enabled = settings.haptics
+
     MaketTheme(mode = settings.theme, dynamic = settings.dynamicColor) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
             var screen by remember { mutableStateOf<Screen>(Screen.Home) }
@@ -56,14 +67,27 @@ fun App() {
                 docs = Repository.listDocuments()
                 loaded = true
             }
-            LaunchedEffect(Unit) { refresh() }
+            val measurer = rememberTextMeasurer()
+            fun createExample(): Document = Example.document(nowMillis()).withFittedTexts(measurer)
+
+            LaunchedEffect(Unit) {
+                refresh()
+                if (!settings.seeded) {
+                    if (docs.isEmpty()) {
+                        Repository.save(createExample())
+                        refresh()
+                    }
+                    updateSettings(settings.copy(seeded = true))
+                }
+            }
 
             AnimatedContent(
                 targetState = screen,
                 contentKey = { s -> if (s is Screen.Editor) "editor-" + s.doc.id else s.toString() },
                 transitionSpec = {
-                    (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.96f))
-                        .togetherWith(fadeOut(tween(90)))
+                    val forward = targetState !is Screen.Home
+                    (fadeIn(tween(200, delayMillis = 60)) + scaleIn(spring(dampingRatio = 0.85f, stiffness = 380f), initialScale = if (forward) 0.92f else 1.06f))
+                        .togetherWith(fadeOut(tween(110)) + scaleOut(tween(160), targetScale = if (forward) 1.04f else 0.96f))
                 },
                 label = "screens",
             ) { s ->
@@ -79,7 +103,15 @@ fun App() {
                         },
                         onCreate = { t ->
                             val n = docs.size + 1
-                            val doc = createDocument(if (t.preset == null) "Без названия $n" else "${t.title} $n", t, nowMillis())
+                            val doc = createDocument(if (t.preset == null) tr("Untitled", "Без названия") + " $n" else "${t.title} $n", t, nowMillis())
+                            scope.launch {
+                                Repository.save(doc)
+                                refresh()
+                            }
+                            screen = Screen.Editor(doc)
+                        },
+                        onOpenExample = {
+                            val doc = createExample()
                             scope.launch {
                                 Repository.save(doc)
                                 refresh()
@@ -95,7 +127,7 @@ fun App() {
                         onDuplicate = { id ->
                             scope.launch {
                                 Repository.load(id)?.let {
-                                    Repository.save(it.copy(id = newId(), name = it.name + " (копия)", createdAt = nowMillis(), updatedAt = nowMillis()))
+                                    Repository.save(it.copy(id = newId(), name = it.name + tr(" copy", " (копия)"), createdAt = nowMillis(), updatedAt = nowMillis()))
                                 }
                                 refresh()
                             }

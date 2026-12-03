@@ -1,7 +1,20 @@
 package app.maket.editor
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -9,34 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowRightAlt
-import androidx.compose.material.icons.outlined.ChangeHistory
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Done
-import androidx.compose.material.icons.outlined.Gesture
-import androidx.compose.material.icons.outlined.HorizontalRule
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.NearMe
-import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.Timeline
-import androidx.compose.material.icons.outlined.Title
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -46,173 +37,132 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.maket.ui.components.TipIconButton
-import app.maket.ui.components.TipToggleButton
+import app.maket.platform.isDesktopPlatform
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.Motion
+import app.maket.ui.icons.MaketIcons
+import app.maket.ui.pressScale
+import app.maket.ui.tr
 
 fun Tool.icon(): ImageVector = when (this) {
-    Tool.SELECT -> Icons.Outlined.NearMe
-    Tool.HAND -> Icons.Outlined.PanTool
-    Tool.FRAME -> Icons.Outlined.Tag
-    Tool.RECT -> Icons.Outlined.CheckBoxOutlineBlank
-    Tool.ELLIPSE -> Icons.Outlined.RadioButtonUnchecked
-    Tool.LINE -> Icons.Outlined.HorizontalRule
-    Tool.ARROW -> Icons.AutoMirrored.Outlined.ArrowRightAlt
-    Tool.POLYGON -> Icons.Outlined.ChangeHistory
-    Tool.STAR -> Icons.Outlined.StarBorder
-    Tool.TEXT -> Icons.Outlined.Title
-    Tool.PEN -> Icons.Outlined.Timeline
-    Tool.PENCIL -> Icons.Outlined.Gesture
+    Tool.SELECT -> MaketIcons.Move
+    Tool.HAND -> MaketIcons.Hand
+    Tool.FRAME -> MaketIcons.Frame
+    Tool.RECT -> MaketIcons.Rectangle
+    Tool.ELLIPSE -> MaketIcons.Ellipse
+    Tool.LINE -> MaketIcons.Line
+    Tool.ARROW -> MaketIcons.Arrow
+    Tool.POLYGON -> MaketIcons.Polygon
+    Tool.STAR -> MaketIcons.Star
+    Tool.TEXT -> MaketIcons.Text
+    Tool.PEN -> MaketIcons.Pen
+    Tool.PENCIL -> MaketIcons.Pencil
 }
 
-fun Tool.tooltip(): String = if (shortcut.isEmpty()) label else "$label ($shortcut)"
+fun Tool.tooltip(): String = if (shortcut.isEmpty() || !isDesktopPlatform) label else "$label  $shortcut"
 
 fun Tool.hint(): String = when (this) {
-    Tool.SELECT -> "Нажмите, чтобы выбрать. Тяните, чтобы переместить."
-    Tool.HAND -> "Тяните, чтобы двигать холст"
-    Tool.FRAME -> "Протяните, чтобы нарисовать фрейм (экран)"
-    Tool.RECT, Tool.ELLIPSE, Tool.POLYGON, Tool.STAR -> "Протяните, чтобы нарисовать. Нажатие — фигура 100×100"
-    Tool.LINE, Tool.ARROW -> "Протяните от начала до конца"
-    Tool.TEXT -> "Нажмите, где должен быть текст"
-    Tool.PEN -> "Ставьте точки нажатиями. Нажмите на первую точку, чтобы замкнуть"
-    Tool.PENCIL -> "Рисуйте пальцем или мышью"
+    Tool.SELECT -> tr("Tap to select, drag to move", "Нажмите, чтобы выбрать, тяните, чтобы двигать")
+    Tool.HAND -> tr("Drag to move around the canvas", "Тяните, чтобы двигать холст")
+    Tool.FRAME -> tr("Drag to draw a frame — a screen of your app", "Протяните, чтобы нарисовать фрейм — экран приложения")
+    Tool.RECT, Tool.ELLIPSE, Tool.POLYGON, Tool.STAR -> tr("Drag to draw · tap for a 100×100 shape", "Протяните, чтобы нарисовать · нажатие — фигура 100×100")
+    Tool.LINE, Tool.ARROW -> tr("Drag from start to end", "Протяните от начала до конца")
+    Tool.TEXT -> tr("Tap where the text should go", "Нажмите, где должен быть текст")
+    Tool.PEN -> tr("Tap to add points · tap the first point to close", "Ставьте точки · нажмите на первую, чтобы замкнуть")
+    Tool.PENCIL -> tr("Draw freely with your finger", "Рисуйте пальцем")
 }
 
+/** Expressive tool button: the selected tool morphs into a wider, squarer primary pill. */
 @Composable
-private fun ToolButton(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-) {
+fun ToolButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit, size: Dp = 48.dp) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val width by animateDpAsState(if (selected) size + 12.dp else size, Motion.fastSpatial(), label = "w")
+    val corner by animateDpAsState(if (selected) 16.dp else size / 2, Motion.fastSpatial(), label = "r")
+    val bg by animateColorAsState(if (selected) colors.primary else Color.Transparent, Motion.effects(), label = "bg")
+    val fg by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, Motion.effects(), label = "fg")
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        IconToggleButton(
-            checked = selected,
-            onCheckedChange = { onClick() },
-            modifier = Modifier.size(44.dp),
-            colors = IconButtonDefaults.iconToggleButtonColors(
-                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
+        Box(
+            Modifier
+                .pressScale(interaction, 0.88f)
+                .size(width, size)
+                .clip(RoundedCornerShape(corner))
+                .background(bg)
+                .clickable(interactionSource = interaction, indication = ripple(), onClick = {
+                    Haptics.play(Haptic.TICK)
+                    onClick()
+                }),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = label)
+            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(24.dp))
         }
     }
 }
 
-/** M3 Expressive style floating toolbar with drawing tools. */
+@Composable
+private fun SubToolbar(tools: List<Tool>, state: EditorState, onPick: (Tool) -> Unit) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
+        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            tools.forEach { t -> ToolButton(t.icon(), t.tooltip(), state.tool == t, { onPick(t) }, size = 44.dp) }
+        }
+    }
+}
+
+/** M3 Expressive floating toolbar. Shape and drawing variants slide out above it — no hidden menus. */
 @Composable
 fun FloatingToolbar(state: EditorState, expanded: Boolean, onInsertImage: () -> Unit, modifier: Modifier = Modifier) {
-    var shapesOpen by remember { mutableStateOf(false) }
-    var drawOpen by remember { mutableStateOf(false) }
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shadowElevation = 3.dp,
-    ) {
-        Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AnimatedVisibility(
+            visible = state.tool in ShapeTools,
+            enter = expandVertically(Motion.intSizeSpatial, expandFrom = Alignment.Bottom) + scaleIn(Motion.fastSpatial(), initialScale = 0.8f) + fadeIn(Motion.effects()),
+            exit = shrinkVertically(Motion.intSizeSmooth, shrinkTowards = Alignment.Bottom) + scaleOut(targetScale = 0.9f) + fadeOut(Motion.effects()),
         ) {
-            ToolButton(Tool.SELECT.icon(), Tool.SELECT.tooltip(), state.tool == Tool.SELECT, { state.tool = Tool.SELECT })
-            if (expanded) ToolButton(Tool.HAND.icon(), Tool.HAND.tooltip(), state.tool == Tool.HAND, { state.tool = Tool.HAND })
-            ToolButton(Tool.FRAME.icon(), Tool.FRAME.tooltip(), state.tool == Tool.FRAME, { state.tool = Tool.FRAME })
-            Box {
-                val shapeSelected = state.tool in ShapeTools
-                val current = if (shapeSelected) state.tool else state.lastShapeTool
-                ToolButton(
-                    current.icon(),
-                    current.tooltip() + " · ещё фигуры",
-                    shapeSelected,
-                    onClick = { if (shapeSelected) shapesOpen = true else state.tool = current },
-                )
-                DropdownMenu(expanded = shapesOpen, onDismissRequest = { shapesOpen = false }) {
-                    ShapeTools.forEach { t ->
-                        DropdownMenuItem(
-                            text = { Text(t.label) },
-                            leadingIcon = { Icon(t.icon(), null) },
-                            trailingIcon = { if (t.shortcut.isNotEmpty()) Text(t.shortcut, style = MaterialTheme.typography.labelMedium) },
-                            onClick = {
-                                shapesOpen = false
-                                state.tool = t
-                                state.lastShapeTool = t
-                            },
-                        )
-                    }
-                }
-            }
-            ToolButton(Tool.TEXT.icon(), Tool.TEXT.tooltip(), state.tool == Tool.TEXT, { state.tool = Tool.TEXT })
-            Box {
-                val drawSelected = state.tool in DrawTools
-                val current = if (drawSelected) state.tool else state.lastDrawTool
-                ToolButton(
-                    current.icon(),
-                    current.tooltip() + " · ещё",
-                    drawSelected,
-                    onClick = { if (drawSelected) drawOpen = true else state.tool = current },
-                )
-                DropdownMenu(expanded = drawOpen, onDismissRequest = { drawOpen = false }) {
-                    DrawTools.forEach { t ->
-                        DropdownMenuItem(
-                            text = { Text(t.label) },
-                            leadingIcon = { Icon(t.icon(), null) },
-                            trailingIcon = { Text(t.shortcut, style = MaterialTheme.typography.labelMedium) },
-                            onClick = {
-                                drawOpen = false
-                                state.finishPen(close = false)
-                                state.tool = t
-                                state.lastDrawTool = t
-                            },
-                        )
-                    }
-                }
-            }
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            ToolButton(Icons.Outlined.Image, "Изображение", false, onInsertImage)
+            SubToolbar(ShapeTools, state) { t -> state.tool = t; state.lastShapeTool = t }
         }
-    }
-}
-
-/** Contextual bar for the current selection on phones. */
-@Composable
-fun SelectionBar(
-    state: EditorState,
-    onProperties: () -> Unit,
-    onLayers: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 2.dp,
-    ) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = onProperties) {
-                Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Свойства")
+        AnimatedVisibility(
+            visible = state.tool in DrawTools,
+            enter = expandVertically(Motion.intSizeSpatial, expandFrom = Alignment.Bottom) + scaleIn(Motion.fastSpatial(), initialScale = 0.8f) + fadeIn(Motion.effects()),
+            exit = shrinkVertically(Motion.intSizeSmooth, shrinkTowards = Alignment.Bottom) + scaleOut(targetScale = 0.9f) + fadeOut(Motion.effects()),
+        ) {
+            SubToolbar(DrawTools, state) { t ->
+                if (t != Tool.PEN) state.finishPen(close = false)
+                state.tool = t
+                state.lastDrawTool = t
             }
-            TipToggleButton(Icons.Outlined.SelectAll, "Выбор нескольких", state.multiSelect, { state.multiSelect = it }, size = 44.dp)
-            TipIconButton(Icons.Outlined.ContentCopy, "Дублировать", { state.duplicate() })
-            TipIconButton(Icons.Outlined.Delete, "Удалить", { state.deleteSelection() })
-            TipIconButton(Icons.Outlined.MoreHoriz, "Ещё", onMore)
+        }
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 6.dp) {
+            Row(
+                Modifier.padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolButton(Tool.SELECT.icon(), Tool.SELECT.tooltip(), state.tool == Tool.SELECT, { state.tool = Tool.SELECT })
+                if (expanded) ToolButton(Tool.HAND.icon(), Tool.HAND.tooltip(), state.tool == Tool.HAND, { state.tool = Tool.HAND })
+                ToolButton(Tool.FRAME.icon(), Tool.FRAME.tooltip(), state.tool == Tool.FRAME, { state.tool = Tool.FRAME })
+                val shapeTool = if (state.tool in ShapeTools) state.tool else state.lastShapeTool
+                ToolButton(shapeTool.icon(), tr("Shapes", "Фигуры"), state.tool in ShapeTools, { state.tool = shapeTool })
+                ToolButton(Tool.TEXT.icon(), Tool.TEXT.tooltip(), state.tool == Tool.TEXT, { state.tool = Tool.TEXT })
+                val drawTool = if (state.tool in DrawTools) state.tool else state.lastDrawTool
+                ToolButton(drawTool.icon(), tr("Draw", "Рисование"), state.tool in DrawTools, { state.tool = drawTool })
+                VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                ToolButton(MaketIcons.Image, tr("Place image", "Вставить изображение"), false, onInsertImage)
+            }
         }
     }
 }
@@ -220,31 +170,19 @@ fun SelectionBar(
 /** Bar shown while drawing with the pen. */
 @Composable
 fun PenBar(state: EditorState, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp) {
+    Surface(modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { state.penPoints = emptyList(); state.penHover = null }) {
                 Icon(Icons.Outlined.Close, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Отмена")
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Cancel", "Отмена"))
             }
-            TextButton(onClick = { state.finishPen(close = true) }, enabled = state.penPoints.size >= 3) { Text("Замкнуть") }
+            TextButton(onClick = { state.finishPen(close = true) }, enabled = state.penPoints.size >= 3) { Text(tr("Close shape", "Замкнуть")) }
             FilledTonalButton(onClick = { state.finishPen(close = false) }, enabled = state.penPoints.size >= 2) {
                 Icon(Icons.Outlined.Done, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Готово")
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Done", "Готово"))
             }
-        }
-    }
-}
-
-/** Compact multi-select toggle shown on touch screens. */
-@Composable
-fun MultiSelectChip(state: EditorState, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = CircleShape, color = if (state.multiSelect) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp) {
-        TextButton(onClick = { state.multiSelect = !state.multiSelect }) {
-            Icon(Icons.Outlined.SelectAll, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(if (state.multiSelect) "Несколько: вкл" else "Несколько")
         }
     }
 }

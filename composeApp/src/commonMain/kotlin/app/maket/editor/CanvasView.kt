@@ -70,6 +70,11 @@ import app.maket.model.corners
 import app.maket.model.hitSelf
 import app.maket.model.isEffectivelyLocked
 import app.maket.model.rotatePoint
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.tr
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -123,15 +128,33 @@ fun EditorCanvas(
         else -> PointerIcon.Default
     }
 
+    LaunchedEffect(state.viewTarget) {
+        val target = state.viewTarget ?: return@LaunchedEffect
+        val s0 = state.scale
+        val o0 = state.offset
+        val anim = Animatable(0f)
+        anim.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 260f)) {
+            val t = value
+            state.scale = s0 + (target.scale - s0) * t
+            state.offset = Offset(o0.x + (target.offset.x - o0.x) * t, o0.y + (target.offset.y - o0.y) * t)
+        }
+        state.viewTarget = null
+    }
+
     Box(
         modifier
             .clipToBounds()
             .onSizeChanged {
-                val first = state.canvasSize == Size.Zero
+                val old = state.canvasSize
+                val first = old == Size.Zero
                 state.canvasSize = it.toSize()
                 if (first && !state.initialFitDone && it.width > 0) {
                     state.initialFitDone = true
-                    state.zoomToFit()
+                    state.refitTexts()
+                    state.zoomToFit(animate = false)
+                } else if (!first) {
+                    // Keep the centre of the view in place when panels open or close
+                    state.offset += Offset((it.width - old.width) / 2f, (it.height - old.height) / 2f)
                 }
             }
     ) {
@@ -251,6 +274,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val ev0 = currentEvent
+        state.viewTarget = null
         onCanvasFocus()
         state.contextMenuAt = null
         val touch = down.type == PointerType.Touch
@@ -295,6 +319,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                         if (target.id !in state.selection) {
                             if (shift) state.selection = state.selection + target.id else state.selection = setOf(target.id)
                             selectedOnDown = true
+                            Haptics.play(Haptic.TICK)
                         }
                         intent = Intent.MOVE
                     } else if (inSelBox && !shift) {
@@ -335,7 +360,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
 
         when (phase) {
             Phase1.Multi -> {
-                transformLoop(state)
+                transformLoop(state, down.uptimeMillis)
                 return@awaitEachGesture
             }
             Phase1.LongPress -> {
@@ -343,6 +368,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                 val hit = state.hitTest(startWorld, true)?.let { state.selectable(it, false) }
                 if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
                 state.contextMenuAt = startPos
+                Haptics.play(Haptic.LONG_PRESS)
                 // swallow the rest of the gesture
                 while (true) {
                     val ev = awaitPointerEvent()
@@ -378,7 +404,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
             val ev = awaitPointerEvent()
             if (ev.changes.count { it.pressed } >= 2 && touch) {
                 state.cancelGesture()
-                transformLoop(state)
+                transformLoop(state, -1L)
                 return@awaitEachGesture
             }
             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -416,16 +442,38 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
 }
 
 
-private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.transformLoop(state: EditorState) {
+/**
+ * Two (or more) finger gesture: pan + pinch zoom. A quick tap with two fingers undoes, with three fingers redoes.
+ * [startTime] < 0 disables the tap shortcuts (gesture started as a one finger drag).
+ */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.transformLoop(state: EditorState, startTime: Long) {
+    var maxPointers = 0
+    var travel = 0f
+    var zoomTotal = 1f
+    var endTime = startTime
     while (true) {
         val ev = awaitPointerEvent()
+        maxPointers = max(maxPointers, ev.changes.count { it.pressed })
+        endTime = ev.changes.maxOfOrNull { it.uptimeMillis } ?: endTime
         if (ev.changes.none { it.pressed }) break
         val zoom = ev.calculateZoom()
         val pan = ev.calculatePan()
         val c = ev.calculateCentroid(useCurrent = true)
+        travel += pan.getDistance()
+        if (zoom.isFinite() && zoom > 0f) zoomTotal *= zoom
         state.panBy(pan)
         if (c != Offset.Unspecified && zoom != 1f && zoom.isFinite() && zoom > 0f) state.zoomAt(state.scale * zoom, c)
         ev.changes.forEach { it.consume() }
+    }
+    val quick = startTime >= 0 && endTime - startTime < 300
+    if (quick && travel < 24f * state.density && kotlin.math.abs(zoomTotal - 1f) < 0.08f) {
+        if (maxPointers == 2 && state.canUndo) {
+            state.undo()
+            state.toast(tr("Undo", "Отменено"))
+        } else if (maxPointers >= 3 && state.canRedo) {
+            state.redo()
+            state.toast(tr("Redo", "Повторено"))
+        }
     }
 }
 
