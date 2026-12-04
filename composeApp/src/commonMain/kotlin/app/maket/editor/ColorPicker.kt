@@ -496,7 +496,7 @@ fun InlineColorPicker(color: Long, onColor: (Long, String) -> Unit, keyPrefix: S
     val hueColor = Color.hsv(hsv.h.coerceIn(0f, 359.99f), 1f, 1f)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Canvas(
-            Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().height(128.dp)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -511,8 +511,10 @@ fun InlineColorPicker(color: Long, onColor: (Long, String) -> Unit, keyPrefix: S
                     }
                 }
         ) {
-            drawRect(Brush.horizontalGradient(listOf(Color.White, hueColor)))
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+            // Gradients are clipped to the rounded pad; the knob is not, so it never gets cut at the edges
+            val r = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx())
+            drawRoundRect(Brush.horizontalGradient(listOf(Color.White, hueColor)), cornerRadius = r)
+            drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)), cornerRadius = r)
             val p = Offset(hsv.s * size.width, (1f - hsv.v) * size.height)
             drawCircle(hsv.copy(a = 1f).toColor(), 9.dp.toPx(), p)
             drawCircle(Color.White, 11.dp.toPx(), p, style = Stroke(3.dp.toPx()))
