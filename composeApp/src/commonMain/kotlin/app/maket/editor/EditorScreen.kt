@@ -245,7 +245,7 @@ fun EditorScreen(
                 }
             }
         }
-        val hasSelection = state.selection.isNotEmpty() && state.editingTextId == null && state.editingPathId == null
+        val hasSelection = state.selection.isNotEmpty() && state.editingPathId == null
         val showDock = !expanded && hasSelection && state.dockOpen
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         // Tell the viewport how much of the canvas is covered by floating chrome

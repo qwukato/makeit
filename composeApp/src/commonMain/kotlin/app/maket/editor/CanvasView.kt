@@ -491,8 +491,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                 handle = state.handleAt(startPos, touch)
                 if (handle != null) {
                     intent = if (handle.rotate) Intent.ROTATE else Intent.RESIZE
-                } else if (state.selectMode == SelectMode.AREA) {
-                    // Area mode: every drag draws a selection box, taps still pick layers
+                } else if (state.selectMode == SelectMode.AREA && !(state.selection.isNotEmpty() && state.selectionBounds?.contains(startWorld) == true)) {
+                    // Area mode: drags draw a selection box (dragging inside the current selection still moves it)
                     target = state.hitTest(startWorld, touch)?.let { state.selectable(it, ctrl) }
                     intent = Intent.MARQUEE
                 } else {
@@ -618,7 +618,14 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                     Intent.MOVE -> state.endMove(w)
                     Intent.RESIZE -> state.endResize()
                     Intent.ROTATE -> state.endRotate()
-                    Intent.MARQUEE -> state.endMarquee()
+                    Intent.MARQUEE -> {
+                        state.endMarquee()
+                        // Area selection is a one-shot: once something is picked, go back to the normal cursor
+                        if (state.selectMode == SelectMode.AREA && state.selection.isNotEmpty()) {
+                            state.selectMode = SelectMode.NORMAL
+                            state.toast(tr("Selected ${state.selection.size} — back to the normal cursor", "Выбрано: ${state.selection.size} — курсор снова обычный"))
+                        }
+                    }
                     Intent.CREATE -> state.endCreate()
                     Intent.PENCIL -> state.endPencil()
                     else -> {}

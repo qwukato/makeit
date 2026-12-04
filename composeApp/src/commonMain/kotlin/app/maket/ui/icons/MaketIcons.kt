@@ -286,6 +286,14 @@ object MaketIcons {
             circle(6.5f, 19.5f, 1f); circle(12f, 20f, 0.8f); circle(17f, 19.5f, 1f)
         }
     }
+    val Icons = icon("Icons") {
+        stroke {
+            circle(7.5f, 7.5f, 3.75f)
+            roundRect(13.25f, 3.75f, 20.25f, 10.75f, 1.5f)
+            moveTo(7.5f, 13.5f); lineTo(11.25f, 20.25f); lineTo(3.75f, 20.25f); close()
+        }
+        fill { moveTo(16.75f, 13.25f); lineTo(17.9f, 15.6f); lineTo(20.5f, 16f); lineTo(18.6f, 17.8f); lineTo(19.1f, 20.4f); lineTo(16.75f, 19.2f); lineTo(14.4f, 20.4f); lineTo(14.9f, 17.8f); lineTo(13f, 16f); lineTo(15.6f, 15.6f); close() }
+    }
     val Components = icon("Components") {
         stroke {
             moveTo(12f, 2.75f); lineTo(15.25f, 6f); lineTo(12f, 9.25f); lineTo(8.75f, 6f); close()

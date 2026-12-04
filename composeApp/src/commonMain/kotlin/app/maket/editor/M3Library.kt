@@ -98,7 +98,7 @@ private class B(val o: Offset) {
     fun frame(
         name: String, x: Float, y: Float, w: Float, h: Float, parent: String? = null,
         fill: Long? = null, radius: Float = 0f, stroke: StrokeStyle? = null, layout: AutoLayout? = null,
-        effects: List<Effect> = emptyList(), clip: Boolean = true,
+        effects: List<Effect> = emptyList(), clip: Boolean = false,
     ) = add(Node(
         newId(), NodeType.FRAME, name, parent, o.x + x, o.y + y, w, h,
         fills = listOfNotNull(fill?.let { Fill(it) }), strokes = listOfNotNull(stroke), cornerRadius = radius,

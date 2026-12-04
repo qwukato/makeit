@@ -1,6 +1,13 @@
 package app.maket.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.LightMode
+import app.maket.ui.components.ConnectedToggle
+import app.maket.ui.components.SegmentedGroup
+import app.maket.ui.components.SegmentedItem
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,100 +77,112 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                Group(tr("Appearance", "Оформление"))
-                ListItem(
-                    headlineContent = { Text(tr("Theme", "Тема")) },
-                    leadingContent = { Icon(Icons.Outlined.DarkMode, null) },
-                    supportingContent = {
-                        SingleChoiceSegmentedButtonRow(Modifier.padding(top = 8.dp).fillMaxWidth()) {
-                            val opts = listOf(ThemeMode.SYSTEM to tr("System", "Системная"), ThemeMode.LIGHT to tr("Light", "Светлая"), ThemeMode.DARK to tr("Dark", "Тёмная"))
-                            opts.forEachIndexed { i, (m, label) ->
-                                SegmentedButton(
-                                    selected = settings.theme == m,
-                                    onClick = { onChange(settings.copy(theme = m)) },
-                                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                                ) { Text(label, maxLines = 1) }
-                            }
+            Column(
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                Spacer(Modifier.height(0.dp))
+                SegmentedGroup(title = tr("Appearance", "Оформление")) {
+                    item {
+                        SegmentedItem(tr("Theme", "Тема"), icon = Icons.Outlined.DarkMode, below = {
+                            val opts = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+                            ConnectedToggle(
+                                listOf(tr("System", "Системная"), tr("Light", "Светлая"), tr("Dark", "Тёмная")),
+                                opts.indexOf(settings.theme),
+                                { onChange(settings.copy(theme = opts[it])) },
+                                icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+                            )
+                        })
+                    }
+                    item {
+                        SegmentedItem(tr("Language", "Язык"), icon = Icons.Outlined.Language, below = {
+                            val opts = listOf(AppLanguage.EN, AppLanguage.RU)
+                            ConnectedToggle(listOf("English", "Русский"), opts.indexOf(settings.language), { onChange(settings.copy(language = opts[it])) })
+                        })
+                    }
+                    item {
+                        SegmentedItem(
+                            tr("Interface size", "Размер интерфейса"),
+                            supporting = tr("Make buttons and text smaller or larger", "Кнопки и текст меньше или крупнее"),
+                            icon = Icons.Outlined.FormatSize,
+                            trailing = {
+                                Text("${(settings.uiScale * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            },
+                            below = {
+                                val steps = listOf(0.8f, 0.85f, 0.92f, 1f, 1.1f, 1.2f)
+                                val labels = listOf("80", "85", "92", "100", "110", "120")
+                                val idx = steps.indices.minByOrNull { kotlin.math.abs(steps[it] - settings.uiScale) } ?: 2
+                                ConnectedToggle(labels, idx, { onChange(settings.copy(uiScale = steps[it])) }, height = 40.dp)
+                            },
+                        )
+                    }
+                    if (supportsDynamicColor) {
+                        item {
+                            SwitchRowItem(
+                                Icons.Outlined.Palette,
+                                tr("Wallpaper colors", "Цвета обоев"),
+                                tr("Use Material You colors from your wallpaper instead of lavender", "Брать цвета из обоев (Material You) вместо лавандовой темы"),
+                                settings.dynamicColor,
+                            ) { onChange(settings.copy(dynamicColor = it)) }
                         }
-                    },
-                )
-                ListItem(
-                    headlineContent = { Text(tr("Language", "Язык")) },
-                    leadingContent = { Icon(Icons.Outlined.Language, null) },
-                    supportingContent = {
-                        SingleChoiceSegmentedButtonRow(Modifier.padding(top = 8.dp).fillMaxWidth()) {
-                            val opts = listOf(AppLanguage.EN to "English", AppLanguage.RU to "Русский")
-                            opts.forEachIndexed { i, (l, label) ->
-                                SegmentedButton(
-                                    selected = settings.language == l,
-                                    onClick = { onChange(settings.copy(language = l)) },
-                                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                                ) { Text(label, maxLines = 1) }
-                            }
+                    }
+                }
+                SegmentedGroup(title = tr("Editor", "Редактор")) {
+                    item {
+                        SwitchRowItem(Icons.Outlined.Straighten, tr("Magnet", "Магнит"), tr("Snap to edges, centers, points, 45° angles and square sizes", "Привязка к краям, центрам, точкам, углам 45° и квадрату"), settings.smartGuides) {
+                            onChange(settings.copy(smartGuides = it))
                         }
-                    },
-                )
-                ListItem(
-                    headlineContent = { Text(tr("Interface size", "Размер интерфейса")) },
-                    leadingContent = { Icon(Icons.Outlined.FormatSize, null) },
-                    supportingContent = {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(tr("Compact", "Компактно"), style = MaterialTheme.typography.labelMedium)
-                                androidx.compose.material3.Slider(
-                                    value = settings.uiScale,
-                                    onValueChange = { onChange(settings.copy(uiScale = (it * 20).roundToInt() / 20f)) },
-                                    valueRange = 0.8f..1.2f,
-                                    steps = 7,
-                                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                                )
-                                Text(tr("Large", "Крупно"), style = MaterialTheme.typography.labelMedium)
-                            }
-                            Text("${(settings.uiScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    item {
+                        SwitchRowItem(Icons.Outlined.GridOn, tr("Snap to pixels", "Привязка к пикселям"), tr("Positions and sizes snap to whole pixels", "Координаты и размеры округляются до целых"), settings.snapToPixels) {
+                            onChange(settings.copy(snapToPixels = it))
                         }
-                    },
-                )
-                if (supportsDynamicColor) {
-                    SwitchItem(
-                        Icons.Outlined.Palette,
-                        tr("Wallpaper colors", "Цвета обоев"),
-                        tr("Use Material You colors from your wallpaper instead of lavender", "Брать цвета из обоев (Material You) вместо лавандовой темы"),
-                        settings.dynamicColor,
-                    ) { onChange(settings.copy(dynamicColor = it)) }
+                    }
+                    item {
+                        SwitchRowItem(Icons.Outlined.Tag, tr("Frame names", "Названия фреймов"), tr("Show labels above frames on the canvas", "Подписи над фреймами на холсте"), settings.showFrameNames) {
+                            onChange(settings.copy(showFrameNames = it))
+                        }
+                    }
+                    item {
+                        SwitchRowItem(Icons.Outlined.Lightbulb, tr("Tips", "Подсказки"), tr("Short hints about gestures and tools", "Короткие советы по жестам и инструментам"), settings.showHints) {
+                            onChange(settings.copy(showHints = it))
+                        }
+                    }
+                    item {
+                        SwitchRowItem(Icons.Outlined.Vibration, tr("Haptic feedback", "Виброотклик"), tr("Gentle vibration when you select, snap and create", "Лёгкая вибрация при выборе, привязке и создании"), settings.haptics) {
+                            onChange(settings.copy(haptics = it))
+                        }
+                    }
                 }
-                Group(tr("Editor", "Редактор"))
-                SwitchItem(Icons.Outlined.GridOn, tr("Snap to pixels", "Привязка к пикселям"), tr("Positions and sizes snap to whole pixels", "Координаты и размеры округляются до целых"), settings.snapToPixels) {
-                    onChange(settings.copy(snapToPixels = it))
+                SegmentedGroup(title = tr("About", "О приложении")) {
+                    item {
+                        SegmentedItem(
+                            "Makeit 1.3",
+                            supporting = tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК."),
+                            leading = { MaketLogo(40.dp) },
+                        )
+                    }
+                    item {
+                        SegmentedItem(
+                            tr("Where files are stored", "Где хранятся файлы"),
+                            supporting = tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/Makeit or Downloads/Makeit.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Makeit» или «Загрузки/Makeit»."),
+                            icon = Icons.Outlined.Info,
+                        )
+                    }
                 }
-                SwitchItem(Icons.Outlined.Straighten, tr("Magnet", "Магнит"), tr("Snap to edges, centers, points, 45° angles and square sizes. Off — nothing snaps at all", "Привязка к краям, центрам, точкам, углам 45° и квадрату. Выкл. — ничего не прилипает"), settings.smartGuides) {
-                    onChange(settings.copy(smartGuides = it))
-                }
-                SwitchItem(Icons.Outlined.Tag, tr("Frame names", "Названия фреймов"), tr("Show labels above frames on the canvas", "Подписи над фреймами на холсте"), settings.showFrameNames) {
-                    onChange(settings.copy(showFrameNames = it))
-                }
-                SwitchItem(Icons.Outlined.Lightbulb, tr("Tips", "Подсказки"), tr("Short hints about gestures and tools", "Короткие советы по жестам и инструментам"), settings.showHints) {
-                    onChange(settings.copy(showHints = it))
-                }
-                Group(tr("Feedback", "Отклик"))
-                SwitchItem(Icons.Outlined.Vibration, tr("Haptic feedback", "Виброотклик"), tr("Gentle vibration when you select, snap and create", "Лёгкая вибрация при выборе, привязке и создании"), settings.haptics) {
-                    onChange(settings.copy(haptics = it))
-                }
-                Group(tr("About", "О приложении"))
-                ListItem(
-                    headlineContent = { Text("Makeit 1.2") },
-                    supportingContent = { Text(tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК.")) },
-                    leadingContent = { MaketLogo(40.dp) },
-                )
-                ListItem(
-                    headlineContent = { Text(tr("Where files are stored", "Где хранятся файлы")) },
-                    supportingContent = { Text(tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/Makeit or Downloads/Makeit.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Makeit» или «Загрузки/Makeit».")) },
-                    leadingContent = { Icon(Icons.Outlined.Info, null) },
-                )
-                Spacer(Modifier.padding(16.dp))
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
+}
+
+@Composable
+private fun SwitchRowItem(icon: ImageVector, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentedItem(
+        title, supporting = subtitle, icon = icon,
+        onClick = { onChange(!checked) },
+        trailing = { Switch(checked = checked, onCheckedChange = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); onChange(it) }) },
+    )
 }
 
 @Composable

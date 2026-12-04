@@ -96,6 +96,14 @@ enum class Tool(val shortcut: String) {
             PEN -> tr("Pen", "Перо")
             PENCIL -> tr("Pencil", "Карандаш")
         }
+
+    /** Fits under a small tile. */
+    val shortLabel: String
+        get() = when (this) {
+            RECT -> tr("Rectangle", "Прямоуг.")
+            POLYGON -> tr("Polygon", "Многоуг.")
+            else -> label
+        }
 }
 
 enum class SelectMode {
@@ -162,6 +170,8 @@ class EditorState(initial: Document) {
     var cursorVariants by mutableStateOf(false)
     /** Component library panel. */
     var libraryOpen by mutableStateOf(false)
+    /** Library tab: 0 components, 1 shapes, 2 icons, 3 this file. */
+    var libraryTab by mutableStateOf(0)
     var multiSelect: Boolean
         get() = selectMode == SelectMode.MULTI
         set(v) {

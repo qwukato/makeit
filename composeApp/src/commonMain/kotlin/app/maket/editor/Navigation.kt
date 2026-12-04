@@ -2,6 +2,13 @@ package app.maket.editor
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import app.maket.model.title
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -83,19 +90,42 @@ fun FrameChip(state: EditorState, f: app.maket.model.Node) {
 @Composable
 private fun InsertTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier
-            .pressScale(interaction, 0.92f)
-            .clip(MaterialTheme.shapes.large)
+            .pressScale(interaction, 0.94f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surfaceContainerHigh)
             .combinedClickable(interactionSource = interaction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onClick() })
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(64.dp, 48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
-        }
+        Icon(icon, null, Modifier.size(26.dp), tint = colors.onSurface)
         Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
+        Text(
+            label,
+            style = if (label.length > 9) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Big entry into the component library (M3 / M3 Expressive components, shapes, icons). */
+@Composable
+private fun LibraryEntry(icon: ImageVector, title: String, subtitle: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, shape: RoundedCornerShape, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .pressScale(interaction, 0.96f)
+            .clip(shape)
+            .background(container)
+            .combinedClickable(interactionSource = interaction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onClick() })
+            .padding(16.dp),
+    ) {
+        Icon(icon, null, Modifier.size(28.dp), tint = content)
+        Spacer(Modifier.height(20.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -105,21 +135,34 @@ private fun PresetCard(p: FramePreset, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier
-            .width(112.dp)
+            .width(124.dp)
             .pressScale(interaction, 0.95f)
-            .clip(MaterialTheme.shapes.large)
+            .clip(RoundedCornerShape(24.dp))
             .background(colors.surfaceContainerHigh)
             .combinedClickable(interactionSource = interaction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onClick() })
             .padding(12.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
-            val k = min(56f / p.w, 64f / p.h)
+        Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.Center) {
+            val k = min(92f / p.w, 80f / p.h)
+            val w = (p.w * k).dp
+            val h = (p.h * k).dp
+            val corner = if (p.group == app.maket.model.PresetGroup.PHONE) 8.dp else 4.dp
             Box(
                 Modifier
-                    .size((p.w * k).dp, (p.h * k).dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(colors.surfaceContainerLowest)
-            )
+                    .size(w, h)
+                    .clip(RoundedCornerShape(corner))
+                    .background(colors.outlineVariant)
+                    .padding(2.dp)
+                    .clip(RoundedCornerShape(corner - 2.dp))
+                    .background(colors.surface)
+            ) {
+                // A little content sketch so the size reads at a glance
+                Column(Modifier.padding(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.fillMaxWidth(0.5f).height(3.dp).clip(CircleShape).background(colors.primary))
+                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(3.dp)).background(colors.secondaryContainer))
+                    Box(Modifier.fillMaxWidth(0.8f).height(3.dp).clip(CircleShape).background(colors.outlineVariant))
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -127,57 +170,99 @@ private fun PresetCard(p: FramePreset, onClick: () -> Unit) {
     }
 }
 
-/** Insert panel behind the toolbar FAB: frames by device, elements, image and pages — all one tap. */
+/** Insert panel behind the toolbar FAB: library, frames by device, elements and pages. */
 @Composable
 fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colors = MaterialTheme.colorScheme
     fun center() = state.toWorld(state.canvasCenter())
     fun done(action: () -> Unit) {
         onDismiss()
         action()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Text(tr("Insert", "Добавить"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
-        Text(
-            tr("Frames", "Фреймы"),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 8.dp),
-        )
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(FramePresets) { p ->
-                PresetCard(p) { done { state.insertPresetFrame(p.w, p.h, p.name) } }
-            }
-        }
-        Text(
-            tr("Elements", "Элементы"),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp),
-        )
-        val tools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
-        val entries: List<Triple<ImageVector, String, () -> Unit>> = tools.map { t -> Triple(t.icon(), t.label) { done { state.createAt(center(), t) } } } +
-            listOf(
-                Triple(MaketIcons.Text, tr("Text", "Текст")) { done { state.createText(center()) } },
-                Triple(MaketIcons.Image, tr("Image", "Изображение")) { done { onInsertImage() } },
-            )
-        entries.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                row.forEach { (icon, label, action) -> InsertTile(icon, label, Modifier.weight(1f), action) }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-        Text(
-            tr("Page", "Страница"),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp),
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            InsertTile(MaketIcons.Layers, tr("New page", "Новая страница"), Modifier.weight(1f)) { done { state.addPage() } }
-            InsertTile(MaketIcons.Size, tr("Fit all", "Показать всё"), Modifier.weight(1f)) { done { state.zoomToFit() } }
-            Spacer(Modifier.weight(2f))
-        }
-        Spacer(Modifier.height(24.dp))
+    fun openLibrary(tab: Int) = done {
+        state.libraryTab = tab
+        state.libraryOpen = true
+        state.dockOpen = false
     }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(tr("Add", "Добавить"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
+            // Library: connected cards — big one for components, two for shapes and icons
+            Row(Modifier.fillMaxWidth().height(132.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                LibraryEntry(
+                    MaketIcons.Components, tr("Components", "Компоненты"), tr("M3 and M3 Expressive", "M3 и M3 Expressive"),
+                    colors.primaryContainer, colors.onPrimaryContainer,
+                    RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 8.dp, bottomEnd = 8.dp),
+                    Modifier.weight(1.4f).fillMaxHeight(),
+                ) { openLibrary(0) }
+                LibraryEntry(
+                    MaketIcons.Star, tr("Shapes", "Фигуры"), tr("Expressive", "Expressive"),
+                    colors.tertiaryContainer, colors.onTertiaryContainer,
+                    RoundedCornerShape(8.dp),
+                    Modifier.weight(1f).fillMaxHeight(),
+                ) { openLibrary(1) }
+                LibraryEntry(
+                    MaketIcons.Icons, tr("Icons", "Иконки"), tr("Material", "Material"),
+                    colors.secondaryContainer, colors.onSecondaryContainer,
+                    RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp, topStart = 8.dp, bottomStart = 8.dp),
+                    Modifier.weight(1f).fillMaxHeight(),
+                ) { openLibrary(2) }
+            }
+            Section(tr("Frames", "Фреймы"))
+            var group by remember { mutableStateOf(app.maket.model.PresetGroup.PHONE) }
+            val groups = app.maket.model.PresetGroup.entries
+            app.maket.ui.components.ConnectedToggle(
+                groups.map { it.title() }, groups.indexOf(group), { group = groups[it] },
+                Modifier.padding(horizontal = 16.dp), height = 40.dp,
+            )
+            Spacer(Modifier.height(12.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(FramePresets.filter { it.group == group }, key = { it.name }) { p ->
+                    PresetCard(p) { done { state.insertPresetFrame(p.w, p.h, p.name) } }
+                }
+            }
+            Section(tr("Elements", "Элементы"))
+            val tools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
+            val entries: List<Triple<ImageVector, String, () -> Unit>> = tools.map { t -> Triple(t.icon(), t.shortLabel) { done { state.createAt(center(), t) } } } +
+                listOf(
+                    Triple(MaketIcons.Text, tr("Text", "Текст")) { done { state.createText(center()) } },
+                    Triple(MaketIcons.Image, tr("Image", "Картинка")) { done { onInsertImage() } },
+                )
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                entries.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (icon, label, action) -> InsertTile(icon, label, Modifier.weight(1f), action) }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            Section(tr("Page", "Страница"))
+            app.maket.ui.components.SegmentedGroup(Modifier.padding(horizontal = 16.dp), color = colors.surfaceContainerHigh) {
+                item {
+                    app.maket.ui.components.SegmentedItem(
+                        tr("New page", "Новая страница"), supporting = tr("A clean page in this file", "Чистая страница в этом файле"),
+                        icon = MaketIcons.Layers, onClick = { done { state.addPage() } },
+                    )
+                }
+                item {
+                    app.maket.ui.components.SegmentedItem(
+                        tr("Fit everything", "Показать всё"), supporting = tr("Zoom to see the whole page", "Масштаб, чтобы видеть всю страницу"),
+                        icon = MaketIcons.Size, onClick = { done { state.zoomToFit() } },
+                    )
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 10.dp),
+    )
 }
