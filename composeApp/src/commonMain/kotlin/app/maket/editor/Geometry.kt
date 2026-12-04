@@ -255,7 +255,9 @@ fun Node.pointContour(l: Float, t: Float): Contour {
 
 fun Node.radiusAt(i: Int): Float {
     val v = cornerRadii.getOrNull(i)
-    return if (v != null && v >= 0f) v else cornerRadius
+    if (v != null && v >= 0f) return v
+    if (type == NodeType.STAR && i % 2 == 1 && innerCorner >= 0f) return innerCorner
+    return cornerRadius
 }
 
 @Suppress("unused")

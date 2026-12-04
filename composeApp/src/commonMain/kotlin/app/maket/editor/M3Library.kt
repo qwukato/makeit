@@ -3,6 +3,11 @@ package app.maket.editor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
@@ -19,6 +24,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
@@ -64,10 +70,12 @@ object M3 {
 }
 
 enum class LibCategory {
-    BUTTONS, FAB, CHIPS, SELECTION, INPUTS, NAVIGATION, CONTAINMENT, COMMUNICATION;
+    EXPRESSIVE, BUTTONS, FAB, CHIPS, SELECTION, INPUTS, NAVIGATION, CONTAINMENT, COMMUNICATION, PICKERS;
 
     val title: String
         get() = when (this) {
+            EXPRESSIVE -> tr("M3 Expressive", "M3 Expressive")
+            PICKERS -> tr("Pickers & menus", "Пикеры и меню")
             BUTTONS -> tr("Buttons", "Кнопки")
             FAB -> tr("FAB", "FAB")
             CHIPS -> tr("Chips", "Чипы")
@@ -94,6 +102,18 @@ private class B(val o: Offset) {
     val nodes = mutableListOf<Node>()
 
     private fun add(n: Node): String { nodes += n; return n.id }
+
+    /** Places a ready node (its own x/y relative to this component) inside [parent]. */
+    fun node(n: Node, x: Float, y: Float, parent: String?): String = add(n.copy(x = o.x + x, y = o.y + y, parentId = parent))
+
+    /** Open or closed vector from a path drawn in local coordinates. */
+    fun path(name: String, x: Float, y: Float, parent: String?, p: Path, fill: Long? = null, stroke: StrokeStyle? = null, closed: Boolean = fill != null): String {
+        val b = p.getBounds()
+        return add(Node(
+            newId(), NodeType.PATH, name, parent, o.x + x + b.left, o.y + y + b.top, b.width.coerceAtLeast(0.01f), b.height.coerceAtLeast(0.01f),
+            segs = p.toSegs(Offset(b.left, b.top)), closed = closed, fills = listOfNotNull(fill?.let { Fill(it) }), strokes = listOfNotNull(stroke),
+        ))
+    }
 
     fun frame(
         name: String, x: Float, y: Float, w: Float, h: Float, parent: String? = null,
@@ -128,7 +148,7 @@ private class B(val o: Offset) {
         fun walk(g: VectorGroup) {
             g.forEach { c ->
                 when (c) {
-                    is VectorPath -> androidx.compose.ui.graphics.vector.PathParser().addPathNodes(c.pathData).toPath(path)
+                    is VectorPath -> path.addPath(androidx.compose.ui.graphics.vector.PathParser().addPathNodes(c.pathData).toPath())
                     is VectorGroup -> walk(c)
                 }
             }
@@ -450,5 +470,292 @@ val M3Library: List<LibItem> = listOf(
         val f = frame("Banner", 0f, 0f, 360f, 72f, fill = M3.secondaryContainer, radius = 16f)
         icon(Icons.Outlined.Info, 16f, 24f, f, M3.onSecondaryContainer)
         text("Text", 56f, 14f, tr("You're offline. Changes will sync later.", "Нет сети. Изменения синхронизируются позже."), f, 14f, 400, M3.onSecondaryContainer, width = 288f)
+    },
+
+    // ---------------------------------------------------------------- M3 Expressive
+    item("m3e-button-sizes", LibCategory.EXPRESSIVE, "Button sizes", "Размеры кнопок", "XS · S · M · L · XL", "XS · S · M · L · XL") {
+        val row = frame("Button sizes", 0f, 0f, 10f, 10f, layout = hug(gap = 12f, ph = 0f, pv = 0f))
+        val specs = listOf(Triple(32f, 12f, 14f), Triple(40f, 16f, 14f), Triple(56f, 24f, 16f), Triple(96f, 48f, 24f), Triple(136f, 64f, 32f))
+        listOf("XS", "S", "M", "L", "XL").forEachIndexed { i, l ->
+            val (h, ph, fs) = specs[i]
+            val f = frame("Button $l", 0f, 0f, 10f, h, row, fill = M3.primary, radius = h / 2f, layout = hug(ph = ph, pv = (h - fs * 1.2f) / 2f))
+            text("Label", 0f, 0f, tr("Label", "Кнопка"), f, fs, 500, M3.onPrimary)
+        }
+    },
+    item("m3e-square-buttons", LibCategory.EXPRESSIVE, "Square buttons", "Квадратные кнопки", "Shape morph · selected state", "Морфинг формы · выбранное") {
+        val row = frame("Square buttons", 0f, 0f, 10f, 10f, layout = hug(gap = 12f, ph = 0f, pv = 0f))
+        listOf(Triple(40f, 12f, 14f), Triple(56f, 16f, 16f), Triple(96f, 28f, 24f)).forEachIndexed { i, (h, r, fs) ->
+            val f = frame("Square button", 0f, 0f, 10f, h, row, fill = if (i == 1) M3.secondaryContainer else M3.primary, radius = r, layout = hug(ph = h * 0.45f, pv = (h - fs * 1.2f) / 2f))
+            text("Label", 0f, 0f, tr("Label", "Кнопка"), f, fs, 500, if (i == 1) M3.onSecondaryContainer else M3.onPrimary)
+        }
+    },
+    item("m3e-toggle-buttons", LibCategory.EXPRESSIVE, "Toggle buttons", "Кнопки-переключатели", "Round when off, square when on", "Круглая — выкл., квадратная — вкл.") {
+        val row = frame("Toggle buttons", 0f, 0f, 10f, 10f, layout = hug(gap = 12f, ph = 0f, pv = 0f))
+        val on = frame("Toggle · on", 0f, 0f, 10f, 40f, row, fill = M3.primary, radius = 12f, layout = hug(gap = 8f, ph = 16f, pv = 10f))
+        icon(Icons.Outlined.Check, 0f, 0f, on, M3.onPrimary, 18f)
+        text("Label", 0f, 0f, tr("Following", "Подписка"), on, 14f, 500, M3.onPrimary)
+        val off = frame("Toggle · off", 0f, 0f, 10f, 40f, row, fill = M3.surfaceContainer, radius = 20f, layout = hug(gap = 8f, ph = 16f, pv = 10f))
+        icon(Icons.Outlined.Add, 0f, 0f, off, M3.onSurfaceVariant, 18f)
+        text("Label", 0f, 0f, tr("Follow", "Подписаться"), off, 14f, 500, M3.onSurfaceVariant)
+    },
+    item("m3e-split", LibCategory.EXPRESSIVE, "Split button", "Разделённая кнопка", "Action + menu", "Действие и меню") {
+        val row = frame("Split button", 0f, 0f, 10f, 10f, layout = hug(gap = 2f, ph = 0f, pv = 0f))
+        val a = frame("Leading", 0f, 0f, 10f, 40f, row, fill = M3.primary, layout = hug(gap = 8f, ph = 16f, pv = 10f))
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(20f, 4f, 4f, 20f))
+        icon(Icons.Outlined.Edit, 0f, 0f, a, M3.onPrimary, 18f)
+        text("Label", 0f, 0f, tr("Edit", "Изменить"), a, 14f, 500, M3.onPrimary)
+        val b = frame("Trailing", 0f, 0f, 10f, 40f, row, fill = M3.primary, layout = hug(ph = 12f, pv = 10f))
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(4f, 20f, 20f, 4f))
+        icon(Icons.Outlined.KeyboardArrowDown, 0f, 0f, b, M3.onPrimary, 20f)
+    },
+    item("m3e-button-group", LibCategory.EXPRESSIVE, "Button group", "Группа кнопок", "Neighbours squeeze when pressed", "Соседи сжимаются при нажатии") {
+        val row = frame("Button group", 0f, 0f, 10f, 10f, layout = hug(gap = 8f, ph = 0f, pv = 0f))
+        listOf(Icons.Outlined.FormatBold to false, Icons.Outlined.FormatItalic to true, Icons.Outlined.FormatUnderlined to false).forEach { (ic, sel) ->
+            val f = frame("Icon button", 0f, 0f, 10f, 48f, row, fill = if (sel) M3.primary else M3.surfaceHigh, radius = if (sel) 14f else 24f, layout = hug(ph = if (sel) 20f else 12f, pv = 12f))
+            icon(ic, 0f, 0f, f, if (sel) M3.onPrimary else M3.onSurfaceVariant)
+        }
+    },
+    item("m3e-icon-button-sizes", LibCategory.EXPRESSIVE, "Icon button sizes", "Размеры кнопок-иконок", "Narrow · default · wide", "Узкая · обычная · широкая") {
+        val row = frame("Icon buttons", 0f, 0f, 10f, 10f, layout = hug(gap = 12f, ph = 0f, pv = 0f))
+        listOf(Triple(32f, 4f, 20f), Triple(40f, 8f, 24f), Triple(56f, 16f, 24f), Triple(96f, 32f, 32f)).forEach { (h, ph, ic) ->
+            val f = frame("Icon button", 0f, 0f, 10f, h, row, fill = M3.secondaryContainer, radius = h / 2f, layout = hug(ph = ph + (h - ic) / 4f, pv = (h - ic) / 2f))
+            icon(Icons.Outlined.FavoriteBorder, 0f, 0f, f, M3.onSecondaryContainer, ic)
+        }
+    },
+    item("m3e-fab-menu", LibCategory.EXPRESSIVE, "FAB menu", "Меню FAB", "Opens from a FAB", "Раскрывается из FAB") {
+        val col = frame("FAB menu", 0f, 0f, 10f, 10f, layout = hug(LayoutDirection.VERTICAL, gap = 4f, ph = 0f, pv = 0f).copy(align = LayoutAlign.END))
+        listOf(Icons.Outlined.Edit to tr("Note", "Заметка"), Icons.Outlined.Person to tr("Contact", "Контакт"), Icons.Outlined.Star to tr("Favorite", "Избранное")).forEach { (ic, l) ->
+            val f = frame("Menu item", 0f, 0f, 10f, 56f, col, fill = M3.primaryContainer, radius = 28f, layout = hug(gap = 12f, ph = 24f, pv = 16f))
+            icon(ic, 0f, 0f, f, M3.onPrimaryContainer)
+            text("Label", 0f, 0f, l, f, 16f, 500, M3.onPrimaryContainer)
+        }
+        val close = frame("Close FAB", 0f, 0f, 56f, 56f, col, fill = M3.primary, radius = 28f, layout = hug(ph = 16f, pv = 16f), effects = elevation(3))
+        icon(Icons.Outlined.Close, 0f, 0f, close, M3.onPrimary)
+    },
+    item("m3e-extended-fab-sizes", LibCategory.EXPRESSIVE, "Extended FAB sizes", "Размеры расширенной FAB", "Small · medium · large", "Малая · средняя · большая") {
+        val col = frame("Extended FABs", 0f, 0f, 10f, 10f, layout = hug(LayoutDirection.VERTICAL, gap = 12f, ph = 0f, pv = 0f).copy(align = LayoutAlign.START))
+        listOf(Triple(56f, 16f, 16f), Triple(80f, 20f, 22f), Triple(96f, 28f, 24f)).forEach { (h, r, fs) ->
+            val f = frame("Extended FAB", 0f, 0f, 10f, h, col, fill = M3.tertiaryContainer, radius = r, layout = hug(gap = 12f, ph = h * 0.3f, pv = (h - 24f) / 2f), effects = elevation(3))
+            icon(Icons.Outlined.Edit, 0f, 0f, f, M3.onTertiaryContainer, if (h > 70f) 28f else 24f)
+            text("Label", 0f, 0f, tr("Compose", "Написать"), f, fs, 500, M3.onTertiaryContainer)
+        }
+    },
+    item("m3e-floating-toolbar", LibCategory.EXPRESSIVE, "Floating toolbar", "Плавающая панель", "Tools that hover over content", "Инструменты поверх контента") {
+        val row = frame("Floating toolbar", 0f, 0f, 10f, 10f, layout = hug(gap = 8f, ph = 0f, pv = 0f))
+        val bar = frame("Toolbar", 0f, 0f, 10f, 64f, row, fill = M3.surfaceContainer, radius = 32f, layout = hug(gap = 4f, ph = 8f, pv = 8f), effects = elevation(3))
+        listOf(Icons.Outlined.Edit, Icons.Outlined.Mic, Icons.Outlined.Share, Icons.Outlined.MoreVert).forEachIndexed { i, ic ->
+            val b = frame("Icon button", 0f, 0f, 48f, 48f, bar, fill = if (i == 0) M3.secondaryContainer else null, radius = 24f, layout = hug(ph = 12f, pv = 12f))
+            icon(ic, 0f, 0f, b, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+        }
+        val fab = frame("FAB", 0f, 0f, 64f, 64f, row, fill = M3.primaryContainer, radius = 16f, layout = hug(ph = 20f, pv = 20f), effects = elevation(3))
+        icon(Icons.Outlined.Add, 0f, 0f, fab, M3.onPrimaryContainer)
+    },
+    item("m3e-floating-toolbar-vibrant", LibCategory.EXPRESSIVE, "Vibrant toolbar", "Яркая панель", "Floating, in primary colours", "Плавающая, основной цвет") {
+        val bar = frame("Vibrant toolbar", 0f, 0f, 10f, 64f, fill = M3.primaryContainer, radius = 32f, layout = hug(gap = 4f, ph = 8f, pv = 8f), effects = elevation(3))
+        listOf(Icons.Outlined.FormatBold, Icons.Outlined.FormatItalic, Icons.Outlined.FormatUnderlined, Icons.Outlined.Edit).forEachIndexed { i, ic ->
+            val b = frame("Icon button", 0f, 0f, 48f, 48f, bar, fill = if (i == 1) M3.primary else null, radius = 24f, layout = hug(ph = 12f, pv = 12f))
+            icon(ic, 0f, 0f, b, if (i == 1) M3.onPrimary else M3.onPrimaryContainer)
+        }
+    },
+    item("m3e-docked-toolbar", LibCategory.EXPRESSIVE, "Docked toolbar", "Закреплённая панель", "Full width at the bottom", "Во всю ширину снизу") {
+        val f = frame("Docked toolbar", 0f, 0f, 412f, 64f, fill = M3.surfaceContainer)
+        listOf(Icons.Outlined.Home, Icons.Outlined.Search, Icons.Outlined.Add, Icons.Outlined.Notifications, Icons.Outlined.Person).forEachIndexed { i, ic ->
+            val cx = 412f / 5f * (i + 0.5f)
+            if (i == 2) {
+                val b = frame("FAB", cx - 28f, 4f, 56f, 56f, f, fill = M3.primaryContainer, radius = 16f, layout = hug(ph = 16f, pv = 16f))
+                icon(ic, 0f, 0f, b, M3.onPrimaryContainer)
+            } else icon(ic, cx - 12f, 20f, f, M3.onSurfaceVariant)
+        }
+    },
+    item("m3e-navbar", LibCategory.EXPRESSIVE, "Flexible navigation bar", "Гибкая панель навигации", "Short bar, label beside icon", "Короткая, подпись рядом") {
+        val f = frame("Navigation bar", 0f, 0f, 600f, 64f, fill = M3.surfaceContainer)
+        val items = listOf(Icons.Outlined.Home to tr("Home", "Главная"), Icons.Outlined.Search to tr("Search", "Поиск"), Icons.Outlined.Star to tr("Saved", "Избранное"), Icons.Outlined.Person to tr("Profile", "Профиль"))
+        val w = 600f / items.size
+        items.forEachIndexed { i, (ic, l) ->
+            val pill = frame("Item", w * i + 12f, 12f, w - 24f, 40f, f, fill = if (i == 0) M3.secondaryContainer else null, radius = 20f, layout = hug(gap = 4f, ph = 16f, pv = 8f))
+            icon(ic, 0f, 0f, pill, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+            text("Label", 0f, 0f, l, pill, 12f, 500, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+        }
+    },
+    item("m3e-rail-expanded", LibCategory.EXPRESSIVE, "Expanded navigation rail", "Раскрытая боковая навигация", "Replaces the drawer", "Вместо выдвижного меню") {
+        val f = frame("Navigation rail", 0f, 0f, 220f, 360f, fill = M3.surface)
+        icon(Icons.Outlined.Menu, 28f, 24f, f, M3.onSurfaceVariant)
+        val fab = frame("Extended FAB", 20f, 64f, 10f, 56f, f, fill = M3.primaryContainer, radius = 16f, layout = hug(gap = 8f, ph = 16f, pv = 16f))
+        icon(Icons.Outlined.Edit, 0f, 0f, fab, M3.onPrimaryContainer)
+        text("Label", 0f, 0f, tr("Compose", "Написать"), fab, 16f, 500, M3.onPrimaryContainer)
+        listOf(Icons.Outlined.Home to tr("Home", "Главная"), Icons.Outlined.Star to tr("Saved", "Избранное"), Icons.Outlined.Settings to tr("Settings", "Настройки")).forEachIndexed { i, (ic, l) ->
+            val row = frame("Item", 20f, 144f + i * 60f, 180f, 56f, f, fill = if (i == 0) M3.secondaryContainer else null, radius = 28f)
+            icon(ic, 16f, 16f, row, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+            text("Label", 52f, 18f, l, row, 14f, 500, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+        }
+    },
+    item("m3e-loading", LibCategory.EXPRESSIVE, "Loading indicator", "Индикатор загрузки", "Morphing shape in a container", "Меняющаяся фигура в контейнере") {
+        val row = frame("Loading indicators", 0f, 0f, 10f, 10f, layout = hug(gap = 16f, ph = 0f, pv = 0f))
+        val c = frame("Contained", 0f, 0f, 48f, 48f, row, fill = M3.primaryContainer, radius = 24f, layout = hug(ph = 8f, pv = 8f))
+        node(Node(newId(), NodeType.STAR, "Shape", null, 0f, 0f, 32f, 32f, sides = 10, innerRatio = 0.72f, cornerRadius = 2f, innerCorner = 1.5f, fills = listOf(Fill(M3.onPrimaryContainer))), 0f, 0f, c)
+        node(Node(newId(), NodeType.STAR, "Shape", null, 0f, 0f, 38f, 38f, sides = 8, innerRatio = 0.74f, cornerRadius = 5f, innerCorner = 4f, fills = listOf(Fill(M3.primary))), 0f, 0f, row)
+    },
+    item("m3e-wavy-linear", LibCategory.EXPRESSIVE, "Wavy progress", "Волнистый прогресс", "Linear, with a wave", "Линейный, волной") {
+        val f = frame("Wavy progress", 0f, 0f, 280f, 12f)
+        val wave = Path()
+        val len = 170f
+        wave.moveTo(2f, 6f)
+        var x = 2f
+        while (x < len) {
+            wave.quadraticTo(x + 5f, 1f, x + 10f, 6f)
+            wave.quadraticTo(x + 15f, 11f, x + 20f, 6f)
+            x += 20f
+        }
+        path("Active", 0f, 0f, f, wave, stroke = StrokeStyle(M3.primary, 4f, round = true))
+        rect("Track", len + 8f, 4f, 280f - len - 14f, 4f, f, M3.secondaryContainer, 2f)
+        dot("Stop", 274f, 4f, 4f, f, M3.primary)
+    },
+    item("m3e-wavy-circular", LibCategory.EXPRESSIVE, "Wavy circular progress", "Волнистый круговой", "Circular, with a wave", "Круговой, волной") {
+        val f = frame("Wavy circular progress", 0f, 0f, 48f, 48f)
+        val p = Path()
+        val c = 24f
+        val steps = 180
+        for (k in 0..steps) {
+            val t = k / steps.toFloat()
+            val a = -kotlin.math.PI / 2 + t * 2 * kotlin.math.PI * 0.72
+            val r = 19f + 1.6f * kotlin.math.sin(t * 2 * kotlin.math.PI * 7.2).toFloat()
+            val px = c + r * kotlin.math.cos(a).toFloat()
+            val py = c + r * kotlin.math.sin(a).toFloat()
+            if (k == 0) p.moveTo(px, py) else p.lineTo(px, py)
+        }
+        path("Active", 0f, 0f, f, p, stroke = StrokeStyle(M3.primary, 4f, round = true))
+        val arc = nodes.size
+        ring("Track", 5f, 5f, 38f, f, StrokeStyle(M3.secondaryContainer, 4f, dash = 26f, gap = 200f, round = true))
+        nodes[arc] = nodes[arc].copy(rotation = 172f)
+    },
+    item("m3e-wavy-slider", LibCategory.EXPRESSIVE, "Wavy slider", "Волнистый слайдер", "Expressive active track", "Выразительный активный трек") {
+        val f = frame("Wavy slider", 0f, 0f, 280f, 44f)
+        val wave = Path()
+        wave.moveTo(4f, 22f)
+        var x = 4f
+        while (x < 128f) {
+            wave.quadraticTo(x + 6f, 14f, x + 12f, 22f)
+            wave.quadraticTo(x + 18f, 30f, x + 24f, 22f)
+            x += 24f
+        }
+        path("Active track", 0f, 0f, f, wave, stroke = StrokeStyle(M3.primary, 6f, round = true))
+        rect("Handle", 140f, 2f, 4f, 40f, f, M3.primary, 2f)
+        rect("Inactive track", 152f, 14f, 128f, 16f, f, M3.secondaryContainer, 8f)
+        dot("Stop", 268f, 20f, 4f, f, M3.primary)
+    },
+    item("m3e-slider-inset", LibCategory.EXPRESSIVE, "Slider with icon", "Слайдер с иконкой", "Large track, inset icon", "Крупный трек, иконка внутри") {
+        val f = frame("Slider", 0f, 0f, 300f, 56f)
+        rect("Active track", 0f, 0f, 170f, 56f, f, M3.primary, 16f)
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(16f, 4f, 4f, 16f))
+        icon(Icons.Outlined.Notifications, 16f, 16f, f, M3.onPrimary)
+        rect("Handle", 176f, 0f, 4f, 56f, f, M3.primary, 2f)
+        rect("Inactive track", 186f, 0f, 114f, 56f, f, M3.secondaryContainer, 16f)
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(4f, 16f, 16f, 4f))
+    },
+    item("m3e-carousel", LibCategory.EXPRESSIVE, "Carousel", "Карусель", "Multi-browse layout", "Несколько карточек") {
+        val row = frame("Carousel", 0f, 0f, 10f, 10f, layout = hug(gap = 8f, ph = 16f, pv = 8f))
+        listOf(186f to 0xFFD0BCFF, 120f to 0xFFFFD8E4, 56f to 0xFFCCE8E7).forEach { (w, c) ->
+            val card = frame("Item", 0f, 0f, w, 200f, row, fill = c, radius = 28f, clip = true)
+            if (w > 150f) text("Label", 16f, 164f, tr("Mountains", "Горы"), card, 16f, 500, M3.onSurface)
+        }
+    },
+    item("m3e-segmented-list", LibCategory.EXPRESSIVE, "Segmented list", "Сегментированный список", "Grouped rows with gaps", "Группа строк с зазорами") {
+        val col = frame("Segmented list", 0f, 0f, 360f, 10f, layout = AutoLayout(LayoutDirection.VERTICAL, 2f, 0f, 0f, LayoutAlign.START, true))
+        val rows = listOf(Icons.Outlined.Notifications to tr("Notifications", "Уведомления"), Icons.Outlined.Lock to tr("Privacy", "Конфиденциальность"), Icons.Outlined.Info to tr("About", "О приложении"))
+        rows.forEachIndexed { i, (ic, l) ->
+            val r = frame(l, 0f, 0f, 360f, 72f, col, fill = M3.surfaceContainer)
+            nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(if (i == 0) 24f else 6f, if (i == 0) 24f else 6f, if (i == rows.lastIndex) 24f else 6f, if (i == rows.lastIndex) 24f else 6f))
+            val circle = frame("Icon", 16f, 16f, 40f, 40f, r, fill = M3.secondaryContainer, radius = 20f, layout = hug(ph = 8f, pv = 8f))
+            icon(ic, 0f, 0f, circle, M3.onSecondaryContainer)
+            text("Title", 72f, 24f, l, r, 16f, 500, M3.onSurface)
+            icon(Icons.Outlined.KeyboardArrowDown, 320f, 24f, r, M3.onSurfaceVariant)
+        }
+    },
+    item("m3e-search-app-bar", LibCategory.EXPRESSIVE, "Search app bar", "Панель с поиском", "Search front and centre", "Поиск в центре") {
+        val f = frame("Search app bar", 0f, 0f, 412f, 72f, fill = M3.surface)
+        icon(Icons.Outlined.Menu, 16f, 24f, f, M3.onSurface)
+        val bar = frame("Search", 56f, 12f, 300f, 48f, f, fill = M3.surfaceHigh, radius = 24f)
+        icon(Icons.Outlined.Search, 16f, 12f, bar, M3.onSurfaceVariant)
+        text("Hint", 52f, 13f, tr("Search", "Поиск"), bar, 16f, 400, M3.onSurfaceVariant)
+        dot("Avatar", 364f, 20f, 32f, f, M3.tertiaryContainer)
+    },
+    // ---------------------------------------------------------------- Pickers & menus
+    item("menu", LibCategory.PICKERS, "Menu", "Меню", "List of actions", "Список действий") {
+        val f = frame("Menu", 0f, 0f, 200f, 10f, fill = M3.surfaceContainer, radius = 16f, effects = elevation(2), layout = AutoLayout(LayoutDirection.VERTICAL, 0f, 0f, 8f, LayoutAlign.START, true))
+        listOf(Icons.Outlined.Edit to tr("Edit", "Изменить"), Icons.Outlined.Share to tr("Share", "Поделиться"), Icons.Outlined.Close to tr("Remove", "Убрать")).forEachIndexed { i, (ic, l) ->
+            val r = frame("Item", 0f, 0f, 200f, 48f, f, fill = if (i == 0) M3.secondaryContainer else null)
+            icon(ic, 12f, 12f, r, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+            text("Label", 48f, 14f, l, r, 14f, 500, if (i == 0) M3.onSecondaryContainer else M3.onSurface)
+        }
+    },
+    item("date-picker", LibCategory.PICKERS, "Date picker", "Выбор даты", "Month grid", "Сетка месяца") {
+        val f = frame("Date picker", 0f, 0f, 328f, 360f, fill = M3.surfaceHigh, radius = 28f, effects = elevation(3))
+        text("Label", 24f, 16f, tr("Select date", "Выберите дату"), f, 12f, 500, M3.onSurfaceVariant)
+        text("Headline", 24f, 36f, tr("Mon, Aug 17", "Пн, 17 авг."), f, 28f, 400, M3.onSurface)
+        rect("Divider", 0f, 84f, 328f, 1f, f, M3.outlineVariant)
+        text("Month", 24f, 98f, tr("August 2026", "Август 2026"), f, 14f, 500, M3.onSurfaceVariant)
+        val days = if (app.maket.ui.I18n.language == app.maket.ui.AppLanguage.RU) listOf("П", "В", "С", "Ч", "П", "С", "В") else listOf("S", "M", "T", "W", "T", "F", "S")
+        days.forEachIndexed { i, d -> text("Day", 12f + i * 44f, 132f, d, f, 13f, 400, M3.onSurface, width = 40f, align = TextAlignment.CENTER) }
+        for (k in 0 until 31) {
+            val col = (k + 5) % 7
+            val row = (k + 5) / 7
+            val x = 12f + col * 44f
+            val y = 160f + row * 36f
+            if (k == 16) dot("Selected", x, y - 4f, 40f, f, M3.primary)
+            if (k == 3) ring("Today", x, y - 4f, 40f, f, StrokeStyle(M3.primary, 1f, align = 1))
+            text("Date", x, y + 6f, "${k + 1}", f, 13f, if (k == 16) 500 else 400, if (k == 16) M3.onPrimary else if (k == 3) M3.primary else M3.onSurface, width = 40f, align = TextAlignment.CENTER)
+        }
+    },
+    item("time-picker", LibCategory.PICKERS, "Time picker", "Выбор времени", "Dial", "Циферблат") {
+        val f = frame("Time picker", 0f, 0f, 328f, 420f, fill = M3.surfaceHigh, radius = 28f, effects = elevation(3))
+        text("Label", 24f, 20f, tr("Select time", "Выберите время"), f, 12f, 500, M3.onSurfaceVariant)
+        val h = frame("Hours", 24f, 52f, 96f, 80f, f, fill = M3.primaryContainer, radius = 8f)
+        text("Value", 0f, 14f, "07", h, 48f, 400, M3.onPrimaryContainer, width = 96f, align = TextAlignment.CENTER)
+        text("Colon", 124f, 64f, ":", f, 48f, 400, M3.onSurface, width = 24f, align = TextAlignment.CENTER)
+        val m = frame("Minutes", 152f, 52f, 96f, 80f, f, fill = M3.surfaceHighest, radius = 8f)
+        text("Value", 0f, 14f, "30", m, 48f, 400, M3.onSurface, width = 96f, align = TextAlignment.CENTER)
+        val dial = frame("Dial", 40f, 156f, 248f, 248f, f, fill = M3.surfaceHighest, radius = 124f)
+        for (k in 1..12) {
+            val a = -kotlin.math.PI / 2 + k * kotlin.math.PI / 6
+            val cx = 124f + 96f * kotlin.math.cos(a).toFloat()
+            val cy = 124f + 96f * kotlin.math.sin(a).toFloat()
+            if (k == 7) dot("Selector", cx - 24f, cy - 24f, 48f, dial, M3.primary)
+            text("Hour", cx - 20f, cy - 10f, "$k", dial, 16f, 400, if (k == 7) M3.onPrimary else M3.onSurface, width = 40f, align = TextAlignment.CENTER)
+        }
+        dot("Centre", 120f, 120f, 8f, dial, M3.primary)
+        val hand = Path().apply { moveTo(124f, 124f); lineTo(124f + 72f * kotlin.math.cos(-kotlin.math.PI / 2 + 7 * kotlin.math.PI / 6).toFloat(), 124f + 72f * kotlin.math.sin(-kotlin.math.PI / 2 + 7 * kotlin.math.PI / 6).toFloat()) }
+        path("Hand", 0f, 0f, dial, hand, stroke = StrokeStyle(M3.primary, 2f))
+    },
+    item("drawer", LibCategory.PICKERS, "Navigation drawer", "Навигационное меню", "Side panel with destinations", "Боковая панель разделов") {
+        val f = frame("Navigation drawer", 0f, 0f, 300f, 360f, fill = M3.surfaceLow, effects = elevation(1))
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(0f, 16f, 16f, 0f))
+        text("Title", 28f, 24f, "Makeit", f, 14f, 500, M3.onSurfaceVariant)
+        listOf(Icons.Outlined.Home to tr("Home", "Главная"), Icons.Outlined.Star to tr("Starred", "Избранное"), Icons.Outlined.Notifications to tr("Updates", "Обновления"), Icons.Outlined.Settings to tr("Settings", "Настройки")).forEachIndexed { i, (ic, l) ->
+            val r = frame("Item", 12f, 60f + i * 56f, 276f, 56f, f, fill = if (i == 0) M3.secondaryContainer else null, radius = 28f)
+            icon(ic, 16f, 16f, r, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+            text("Label", 56f, 18f, l, r, 14f, 500, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)
+        }
+    },
+    item("side-sheet", LibCategory.PICKERS, "Side sheet", "Боковой лист", "Extra content at the side", "Доп. содержимое сбоку") {
+        val f = frame("Side sheet", 0f, 0f, 320f, 360f, fill = M3.surfaceLow, effects = elevation(1))
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(16f, 0f, 0f, 16f))
+        text("Title", 24f, 24f, tr("Filters", "Фильтры"), f, 22f, 400, M3.onSurfaceVariant)
+        icon(Icons.Outlined.Close, 280f, 26f, f, M3.onSurfaceVariant)
+        listOf(tr("Price", "Цена"), tr("Rating", "Рейтинг"), tr("Distance", "Расстояние")).forEachIndexed { i, l ->
+            text("Option", 24f, 84f + i * 48f, l, f, 16f, 400, M3.onSurface)
+            val sw = frame("Switch", 252f, 80f + i * 48f, 52f, 32f, f, fill = if (i == 0) M3.primary else M3.surfaceHighest, radius = 16f, stroke = if (i == 0) null else StrokeStyle(M3.outline, 2f, align = 1))
+            dot("Handle", if (i == 0) 24f else 8f, if (i == 0) 4f else 8f, if (i == 0) 24f else 16f, sw, if (i == 0) M3.onPrimary else M3.outline)
+        }
+        val b = frame("Button", 24f, 296f, 10f, 40f, f, fill = M3.primary, radius = 20f, layout = hug(ph = 24f, pv = 10f))
+        text("Label", 0f, 0f, tr("Apply", "Применить"), b, 14f, 500, M3.onPrimary)
+    },
+    item("tf-error", LibCategory.INPUTS, "Text field with error", "Поле с ошибкой", "Supporting text in red", "Подсказка красным") {
+        val f = frame("Text field · error", 0f, 0f, 280f, 84f)
+        rect("Outline", 0f, 8f, 280f, 56f, f, 0x00FFFFFFL, 4f, StrokeStyle(M3.error, 2f, align = 1))
+        rect("Label background", 12f, 0f, 76f, 16f, f, M3.surface)
+        text("Label", 16f, 0f, tr("Password", "Пароль"), f, 12f, 400, M3.error)
+        text("Value", 16f, 26f, "••••••", f, 16f, 400, M3.onSurface)
+        icon(Icons.Outlined.Info, 244f, 24f, f, M3.error)
+        text("Supporting", 16f, 68f, tr("At least 8 characters", "Минимум 8 символов"), f, 12f, 400, M3.error)
     },
 )

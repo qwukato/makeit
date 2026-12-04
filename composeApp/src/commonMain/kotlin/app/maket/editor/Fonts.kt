@@ -1,0 +1,143 @@
+package app.maket.editor
+
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import app.maket.platform.appDataDir
+import app.maket.platform.fontFromBytes
+import app.maket.platform.httpGet
+import app.maket.platform.listFileNames
+import app.maket.platform.readBinaryFile
+import app.maket.platform.unzip
+import app.maket.platform.writeBinaryFile
+
+/**
+ * Fonts the user added (from .ttf / .otf files, .zip archives or Google Fonts).
+ * Stored in the app folder as fonts/<Family>/<weight>[i].ttf, so every file can use them.
+ */
+object FontRegistry {
+    private val dir get() = appDataDir() + "/fonts"
+    private val families = HashMap<String, FontFamily>()
+    /** Family names, in the order they were added; observable. */
+    val names = mutableStateListOf<String>()
+    /** Bumps whenever a family changes, so text gets re-measured. */
+    val version = mutableStateOf(0)
+    private var loaded = false
+
+    fun ensure() {
+        if (loaded) return
+        loaded = true
+        listFileNames(dir).sorted().forEach { fam -> loadFamily(fam) }
+    }
+
+    fun family(name: String?): FontFamily? {
+        if (name == null) return null
+        ensure()
+        return families[name]
+    }
+
+    private fun loadFamily(fam: String) {
+        val files = listFileNames("$dir/$fam").filter { it.endsWith(".ttf") || it.endsWith(".otf") }
+        val fonts = files.mapNotNull { f ->
+            val bytes = readBinaryFile("$dir/$fam/$f") ?: return@mapNotNull null
+            val stem = f.substringBeforeLast('.')
+            val italic = stem.endsWith("i")
+            val w = stem.removeSuffix("i").toIntOrNull() ?: 400
+            fontFromBytes("$fam-$stem", bytes, w, italic)
+        }
+        if (fonts.isEmpty()) return
+        families[fam] = FontFamily(fonts)
+        if (fam !in names) names += fam
+        version.value++
+    }
+
+    /** Guesses weight and italic from a file name such as "Inter-SemiBoldItalic.ttf". */
+    fun styleFromName(file: String): Pair<Int, Boolean> {
+        val n = file.substringBeforeLast('.').lowercase().replace("-", "").replace("_", "").replace(" ", "")
+        val italic = "italic" in n || n.endsWith("it")
+        val w = when {
+            "thin" in n || "hairline" in n -> 100
+            "extralight" in n || "ultralight" in n -> 200
+            "light" in n -> 300
+            "medium" in n -> 500
+            "semibold" in n || "demibold" in n -> 600
+            "extrabold" in n || "ultrabold" in n -> 800
+            "black" in n || "heavy" in n -> 900
+            "bold" in n -> 700
+            else -> Regex("(\\d{3})").find(n)?.value?.toIntOrNull() ?: 400
+        }
+        return w to italic
+    }
+
+    /** Family name from a file name: "Inter-Bold.ttf" → "Inter". */
+    fun familyFromName(file: String): String {
+        val base = file.substringAfterLast('/').substringBeforeLast('.')
+        val cut = base.split('-', '_').first().replace(Regex("\\[.*]"), "")
+        return cut.ifBlank { base }.replace(Regex("([a-z])([A-Z])"), "$1 $2").trim()
+    }
+
+    private fun store(fam: String, weight: Int, italic: Boolean, bytes: ByteArray) {
+        val safe = fam.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifBlank { "Font" }
+        writeBinaryFile("$dir/$safe/$weight${if (italic) "i" else ""}.ttf", bytes)
+    }
+
+    /** Adds a .ttf/.otf or every font inside a .zip. Returns the families added. */
+    fun import(fileName: String, bytes: ByteArray): List<String> {
+        val entries = if (fileName.lowercase().endsWith(".zip")) unzip(bytes) else listOf(fileName to bytes)
+        val added = linkedSetOf<String>()
+        entries.filter { (n, _) -> n.lowercase().let { it.endsWith(".ttf") || it.endsWith(".otf") } && !n.contains("__MACOSX") }
+            .forEach { (n, b) ->
+                val fam = familyFromName(n)
+                val (w, it) = styleFromName(n)
+                store(fam, w, it, b)
+                added += fam.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim()
+            }
+        added.forEach { loadFamily(it) }
+        return added.toList()
+    }
+
+    /**
+     * Downloads a Google Fonts family (regular, medium, semibold, bold and italics when available).
+     * Uses the CSS API, which serves plain TrueType files to simple clients.
+     */
+    suspend fun downloadGoogleFont(family: String): Boolean {
+        val q = family.trim().replace(' ', '+')
+        val variants = listOf(
+            "https://fonts.googleapis.com/css2?family=$q:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700",
+            "https://fonts.googleapis.com/css2?family=$q:wght@400;500;600;700",
+            "https://fonts.googleapis.com/css2?family=$q",
+        )
+        var css: String? = null
+        for (u in variants) {
+            css = httpGet(u)?.decodeToString()
+            if (css != null && "@font-face" in css) break
+        }
+        if (css == null || "@font-face" !in css) return false
+        val blocks = css.split("@font-face").drop(1)
+        var any = false
+        for (b in blocks) {
+            val url = Regex("url\\((https://[^)]+)\\)").find(b)?.groupValues?.get(1) ?: continue
+            val w = Regex("font-weight:\\s*(\\d+)").find(b)?.groupValues?.get(1)?.toIntOrNull() ?: 400
+            val italic = Regex("font-style:\\s*italic").containsMatchIn(b)
+            val bytes = httpGet(url) ?: continue
+            store(family.trim(), w, italic, bytes)
+            any = true
+        }
+        if (any) loadFamily(family.trim().replace(Regex("[^A-Za-z0-9 ._-]"), "").trim())
+        return any
+    }
+}
+
+/** Popular Google Fonts offered in the font picker (any other family can be typed in). */
+val PopularGoogleFonts = listOf(
+    "Roboto", "Roboto Flex", "Roboto Serif", "Roboto Mono", "Inter", "Open Sans", "Montserrat", "Lato", "Poppins",
+    "Nunito", "Raleway", "Rubik", "Manrope", "Work Sans", "DM Sans", "Outfit", "Plus Jakarta Sans", "Figtree",
+    "Space Grotesk", "Sora", "Lexend", "Urbanist", "Onest", "Golos Text", "Unbounded", "Comfortaa", "Exo 2",
+    "Playfair Display", "Merriweather", "Lora", "PT Serif", "Noto Serif", "Source Serif 4", "EB Garamond",
+    "JetBrains Mono", "Fira Code", "IBM Plex Sans", "IBM Plex Mono", "Noto Sans", "PT Sans", "Ubuntu",
+    "Oswald", "Bebas Neue", "Anton", "Pacifico", "Caveat", "Lobster", "Comic Neue", "Press Start 2P",
+)
+
+@Suppress("unused")
+private fun keep(f: Font) = f

@@ -73,3 +73,19 @@ expect fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurredLayer(
     pixelScale: Float,
     content: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
 ): Boolean
+
+
+/** Downloads [url]; null on any error. Runs on the IO dispatcher. */
+expect suspend fun httpGet(url: String): ByteArray?
+
+/** Reads a file picked by the user (fonts and archives): name + bytes, or null if cancelled. */
+expect suspend fun pickAnyFile(mimeTypes: List<String>): Pair<String, ByteArray>?
+
+/** Lists the entries of a zip archive as (name, bytes). */
+expect fun unzip(bytes: ByteArray): List<Pair<String, ByteArray>>
+
+expect fun readBinaryFile(path: String): ByteArray?
+expect fun writeBinaryFile(path: String, bytes: ByteArray)
+
+/** Builds a font from file bytes; [key] must be unique per file. */
+expect fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boolean): androidx.compose.ui.text.font.Font?

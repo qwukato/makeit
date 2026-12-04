@@ -1,0 +1,226 @@
+package app.maket.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.maket.model.Fill
+import app.maket.model.Node
+import app.maket.model.NodeType
+import app.maket.model.center
+import app.maket.model.newId
+import app.maket.model.scaled
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.components.ConnectedToggle
+import app.maket.ui.tr
+import kotlinx.coroutines.launch
+
+/** An ImageVector as one path in its 24 × 24 box. */
+fun ImageVector.toPath24(): Path {
+    val path = Path()
+    fun walk(g: VectorGroup) {
+        g.forEach { c ->
+            when (c) {
+                is VectorPath -> path.addPath(androidx.compose.ui.graphics.vector.PathParser().addPathNodes(c.pathData).toPath())
+                is VectorGroup -> walk(c)
+            }
+        }
+    }
+    walk(root)
+    if (viewportWidth != 24f) path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(24f / viewportWidth, 24f / viewportWidth) })
+    return path
+}
+
+fun iconNode(path24: Path, name: String, size: Float, color: Long): Node {
+    val k = size / 24f
+    return Node(
+        newId(), NodeType.PATH, "Icon / $name", null, 0f, 0f, size, size,
+        segs = path24.toSegs(Offset.Zero).scaled(k, k), closed = true, fills = listOf(Fill(color)),
+    )
+}
+
+private fun String.isIconLayer() = startsWith("Icon / ")
+
+/** Inserts the icon, or swaps the selected icon layer for it (keeping size, colour and place). */
+fun EditorState.placeIcon(path24: Path, name: String) {
+    val sel = selectedNodes.singleOrNull()?.takeIf { it.type == NodeType.PATH && it.name.isIconLayer() }
+    if (sel != null) {
+        val fresh = iconNode(path24, name, kotlin.math.min(sel.w, sel.h).coerceAtLeast(4f), sel.fills.firstOrNull()?.color ?: M3.onSurface)
+        val c = sel.center()
+        val nn = sel.copy(name = fresh.name, segs = fresh.segs, w = fresh.w, h = fresh.h, x = c.x - fresh.w / 2f, y = c.y - fresh.h / 2f)
+        commit(nodes.map { if (it.id == sel.id) nn else it })
+        Haptics.play(Haptic.CONFIRM)
+        toast(tr("Icon replaced", "Иконка заменена"))
+        return
+    }
+    insertNodes(listOf(iconNode(path24, name, 48f, M3.onSurface)))
+    toast(tr("$name added", "Добавлено: $name"))
+}
+
+@Composable
+fun IconsTab(state: EditorState, query: String, compact: Boolean, onClose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var style by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val swapping = state.selectedNodes.singleOrNull()?.let { it.type == NodeType.PATH && it.name.isIconLayer() } == true
+    val q = query.trim().lowercase().replace(" ", "")
+    val bundled = BundledIcons.filter { q.isEmpty() || q in it.name.lowercase() }
+    val symbolStyle = when (style) { 2 -> 1; 3 -> 2; else -> 0 }
+    val symbolFill = style == 1
+    val online = if (MaterialSymbols.state == 2) {
+        val qq = query.trim().lowercase().replace(" ", "_")
+        MaterialSymbols.names.filter { qq.isEmpty() || qq in it }.take(if (qq.isEmpty()) 120 else 300)
+    } else emptyList()
+    Column {
+        ConnectedToggle(
+            listOf(tr("Outlined", "Контур"), tr("Filled", "Залитые"), tr("Rounded", "Скруглённые"), tr("Sharp", "Острые")),
+            style, { style = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), height = 40.dp,
+        )
+        if (swapping) {
+            Text(
+                tr("Tap an icon to replace the selected one", "Нажмите на иконку, чтобы заменить выбранную"),
+                style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(56.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (bundled.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) { Header(tr("On this device · ${bundled.size}", "На устройстве · ${bundled.size}")) }
+                items(bundled.size, key = { "b-" + bundled[it].name }) { i ->
+                    val ic = bundled[i]
+                    val v = ic.vector(style)
+                    IconTile(v, ic.name) {
+                        state.placeIcon(v.toPath24(), ic.name)
+                        if (compact && !swapping) onClose()
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Header(tr("All Material Symbols", "Все Material Symbols"))
+                    when (MaterialSymbols.state) {
+                        0, 3 -> {
+                            Text(
+                                if (MaterialSymbols.state == 3) tr("Couldn't load the list. Check your connection and try again.", "Не удалось загрузить список. Проверьте интернет и попробуйте снова.")
+                                else tr("More than 3000 symbols from Google, downloaded as you need them.", "Более 3000 символов от Google — загружаются по мере надобности."),
+                                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FilledTonalButton(onClick = { scope.launch { MaterialSymbols.state = 0; MaterialSymbols.loadNames() } }) {
+                                Icon(Icons.Outlined.CloudDownload, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(tr("Load all symbols", "Загрузить все символы"))
+                            }
+                        }
+                        1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(tr("Loading the list…", "Загружаю список…"), color = colors.onSurfaceVariant)
+                        }
+                        else -> if (online.isEmpty()) Text(tr("Nothing found", "Ничего не найдено"), color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+            items(online.size, key = { "s-$symbolStyle-$symbolFill-" + online[it] }) { i ->
+                val name = online[i]
+                SymbolTile(name, symbolStyle, symbolFill) { p ->
+                    state.placeIcon(p, name)
+                    if (compact && !swapping) onClose()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp))
+}
+
+@Composable
+private fun IconTile(v: ImageVector, name: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer).clickable { Haptics.play(Haptic.CLICK); onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(v, name, Modifier.size(24.dp), tint = colors.onSurface)
+    }
+}
+
+@Composable
+private fun SymbolTile(name: String, style: Int, fill: Boolean, onPick: (Path) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var path by remember(name, style, fill) { mutableStateOf<Path?>(null) }
+    var failed by remember(name, style, fill) { mutableStateOf(false) }
+    LaunchedEffect(name, style, fill) {
+        val p = MaterialSymbols.path(name, style, fill)
+        if (p == null) failed = true else path = p
+    }
+    Column(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer)
+            .clickable(enabled = path != null) { Haptics.play(Haptic.CLICK); path?.let(onPick) }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            val p = path
+            if (p != null) {
+                val tint = colors.onSurface
+                Canvas(Modifier.fillMaxSize()) {
+                    val k = size.width / 24f
+                    scale(k, k, Offset.Zero) { drawPath(p, tint) }
+                }
+            } else if (!failed) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp)
+            }
+        }
+        Text(name.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}

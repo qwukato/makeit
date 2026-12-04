@@ -38,6 +38,25 @@ object AndroidBridge {
     lateinit var appContext: Context
     var view: android.view.View? = null
     var launchPicker: ((CompletableDeferred<Uri?>) -> Unit)? = null
+    var launchDocPicker: ((List<String>, CompletableDeferred<Uri?>) -> Unit)? = null
+
+    suspend fun pickDocument(types: List<String>): Pair<String, ByteArray>? {
+        val launcher = launchDocPicker ?: return null
+        val deferred = CompletableDeferred<Uri?>()
+        withContext(Dispatchers.Main) { launcher(types.ifEmpty { listOf("*/*") }, deferred) }
+        val uri = deferred.await() ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = appContext.contentResolver
+                var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+                resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0)?.let { name = it }
+                }
+                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+                name to bytes
+            }.getOrNull()
+        }
+    }
 }
 
 actual val isDesktopPlatform: Boolean = false
@@ -253,3 +272,55 @@ actual fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurredLayer(
     }
     return ok
 }
+
+
+actual suspend fun httpGet(url: String): ByteArray? = kotlinx.coroutines.withContext(ioDispatcher) {
+    runCatching {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 10000
+        c.readTimeout = 20000
+        c.instanceFollowRedirects = true
+        try {
+            if (c.responseCode !in 200..299) null else c.inputStream.use { it.readBytes() }
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+}
+
+actual fun unzip(bytes: ByteArray): List<Pair<String, ByteArray>> = runCatching {
+    val out = mutableListOf<Pair<String, ByteArray>>()
+    java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
+        while (true) {
+            val e = z.nextEntry ?: break
+            if (!e.isDirectory) out += e.name to z.readBytes()
+        }
+    }
+    out
+}.getOrDefault(emptyList())
+
+actual fun readBinaryFile(path: String): ByteArray? = runCatching { java.io.File(path).takeIf { it.exists() }?.readBytes() }.getOrNull()
+
+actual fun writeBinaryFile(path: String, bytes: ByteArray) {
+    runCatching {
+        val f = java.io.File(path)
+        f.parentFile?.mkdirs()
+        f.writeBytes(bytes)
+    }
+}
+
+actual suspend fun pickAnyFile(mimeTypes: List<String>): Pair<String, ByteArray>? = AndroidBridge.pickDocument(mimeTypes)
+
+actual fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boolean): androidx.compose.ui.text.font.Font? = runCatching {
+    val ctx = AndroidBridge.appContext
+    val safe = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    val f = java.io.File(ctx.cacheDir, "fonts/$safe.ttf")
+    if (!f.exists() || f.length() != bytes.size.toLong()) {
+        f.parentFile?.mkdirs()
+        f.writeBytes(bytes)
+    }
+    androidx.compose.ui.text.font.Font(
+        f, androidx.compose.ui.text.font.FontWeight(weight.coerceIn(1, 1000)),
+        if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+    )
+}.getOrNull()

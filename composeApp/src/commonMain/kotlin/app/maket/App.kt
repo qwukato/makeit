@@ -47,6 +47,7 @@ sealed interface Screen {
 
 @Composable
 fun App() {
+    remember { app.maket.editor.FontRegistry.ensure(); 0 }
     var settings by remember { mutableStateOf(Repository.loadSettings()) }
     val scope = rememberCoroutineScope()
     val updateSettings: (AppSettings) -> Unit = { s ->

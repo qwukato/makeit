@@ -181,3 +181,56 @@ actual fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurredLayer(
     }
     return true
 }
+
+
+actual suspend fun httpGet(url: String): ByteArray? = kotlinx.coroutines.withContext(ioDispatcher) {
+    runCatching {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 10000
+        c.readTimeout = 20000
+        c.instanceFollowRedirects = true
+        try {
+            if (c.responseCode !in 200..299) null else c.inputStream.use { it.readBytes() }
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+}
+
+actual fun unzip(bytes: ByteArray): List<Pair<String, ByteArray>> = runCatching {
+    val out = mutableListOf<Pair<String, ByteArray>>()
+    java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
+        while (true) {
+            val e = z.nextEntry ?: break
+            if (!e.isDirectory) out += e.name to z.readBytes()
+        }
+    }
+    out
+}.getOrDefault(emptyList())
+
+actual fun readBinaryFile(path: String): ByteArray? = runCatching { java.io.File(path).takeIf { it.exists() }?.readBytes() }.getOrNull()
+
+actual fun writeBinaryFile(path: String, bytes: ByteArray) {
+    runCatching {
+        val f = java.io.File(path)
+        f.parentFile?.mkdirs()
+        f.writeBytes(bytes)
+    }
+}
+
+actual suspend fun pickAnyFile(mimeTypes: List<String>): Pair<String, ByteArray>? = kotlinx.coroutines.withContext(ioDispatcher) {
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Open", java.awt.FileDialog.LOAD)
+    dialog.isMultipleMode = false
+    dialog.isVisible = true
+    val file = dialog.file ?: return@withContext null
+    val f = java.io.File(dialog.directory, file)
+    runCatching { f.name to f.readBytes() }.getOrNull()
+}
+
+actual fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boolean): androidx.compose.ui.text.font.Font? = runCatching {
+    androidx.compose.ui.text.platform.Font(
+        identity = key, data = bytes,
+        weight = androidx.compose.ui.text.font.FontWeight(weight.coerceIn(1, 1000)),
+        style = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+    )
+}.getOrNull()

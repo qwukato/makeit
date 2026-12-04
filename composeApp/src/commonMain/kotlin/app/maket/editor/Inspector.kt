@@ -983,18 +983,30 @@ private fun TextBody(state: EditorState, n: Node) {
             Text(tr("Edit text", "Изменить текст"))
         }
     }
-    ChipRow(
-        FontKind.entries.map {
-            it to when (it) {
-                FontKind.SANS -> "Google Sans"
-                FontKind.ROBOTO -> "Roboto"
-                FontKind.SERIF -> tr("Serif", "С засечками")
-                FontKind.MONO -> tr("Mono", "Моноширинный")
-                FontKind.CURSIVE -> tr("Handwriting", "Рукописный")
-            }
-        },
-        n.font,
-    ) { f -> state.updateSelected { it.copy(font = f) } }
+    var fontsOpen by remember { mutableStateOf(false) }
+    val fontVersion by FontRegistry.version
+    Row(
+        Modifier
+            .padding(horizontal = H)
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable { fontsOpen = true }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(tr("Font", "Шрифт"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                n.fontTitle() + if (fontVersion < 0) "" else "",
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontRegistry.family(n.fontFamily) ?: n.font.family()),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Icon(Icons.Outlined.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (fontsOpen) FontPickerSheet(state) { fontsOpen = false }
     FieldRow {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             val opts = listOf(300 to tr("Light", "Тонкий"), 400 to tr("Regular", "Обычный"), 500 to tr("Medium", "Средний"), 700 to tr("Bold", "Жирный"))
@@ -1129,10 +1141,21 @@ private fun ShapeBody(state: EditorState, n: Node) {
     }
     ChipRow(listOf(3f, 4f, 5f, 6f, 8f, 12f).map { it to fmt(it) }, n.sides.toFloat()) { v -> state.updateSelected { it.copy(sides = v.roundToInt(), cornerRadii = emptyList()) } }
     if (star) {
-        SliderRow(tr("Inner radius", "Внутренний радиус"), (n.innerRatio * 100f).roundToInt().toFloat(), 5f..100f, "%") { v ->
-            state.updateSelected("ratio") { it.copy(innerRatio = v / 100f) }
+        SliderRow(tr("Depth", "Глубина"), 100f - (n.innerRatio * 100f).roundToInt(), 0f..95f, "%") { v ->
+            state.updateSelected("ratio") { it.copy(innerRatio = (100f - v) / 100f) }
         }
     }
+    val maxR = max(1f, min(n.w, n.h) / 2f).roundToInt().toFloat()
+    SliderRow(if (star) tr("Point rounding", "Скругление лучей") else tr("Corner rounding", "Скругление углов"), min(n.cornerRadius, maxR), 0f..maxR, fieldRange = 0f..10000f) { v ->
+        state.updateSelected("srad") { it.copy(cornerRadius = v, cornerRadii = emptyList()) }
+    }
+    if (star) {
+        val inner = if (n.innerCorner >= 0f) n.innerCorner else n.cornerRadius
+        SliderRow(tr("Valley rounding", "Скругление впадин"), min(inner, maxR), 0f..maxR, fieldRange = 0f..10000f) { v ->
+            state.updateSelected("irad") { it.copy(innerCorner = v, cornerRadii = emptyList()) }
+        }
+    }
+    Hint(tr("Pick a ready Material 3 Expressive shape in Add → Shapes, then tune it here.", "Готовые фигуры Material 3 Expressive — в «Добавить → Фигуры»; здесь их можно донастроить."))
 }
 
 // ---------------------------------------------------------------- effects

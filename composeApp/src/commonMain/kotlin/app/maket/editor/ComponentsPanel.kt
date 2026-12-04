@@ -94,7 +94,6 @@ private val PreviewBg = Color(0xFFF7F2FA)
 @Composable
 fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<LibCategory?>(null) }
     val measurer = rememberTextMeasurer()
@@ -147,7 +146,7 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
                 Column(Modifier.weight(1f)) {
                     Text(tr("Components", "Компоненты"), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        tr("Tap to add · ${M3Library.size} Material 3 components", "Нажмите, чтобы добавить · ${M3Library.size} компонентов M3"),
+                        tr("Material 3 and M3 Expressive · tap to add", "Material 3 и M3 Expressive · нажмите, чтобы добавить"),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -157,26 +156,25 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
             // Search
             SearchPill(query, { query = it }, Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(12.dp))
-            // Source
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                val mine = state.document.components.size
-                val opts = listOf(tr("Material 3", "Material 3"), tr("This file", "Этот файл") + if (mine > 0) " · $mine" else "")
-                opts.forEachIndexed { i, label ->
-                    SegmentedButton(
-                        selected = tab == i,
-                        onClick = { tab = i; Haptics.play(Haptic.TICK) },
-                        shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                    ) { Text(label, maxLines = 1) }
-                }
-            }
+            // Source: components · shapes · icons · this file
+            val mine = state.document.components.size
+            app.maket.ui.components.ConnectedToggle(
+                listOf(tr("Components", "Компоненты"), tr("Shapes", "Фигуры"), tr("Icons", "Иконки"), tr("Mine", "Мои") + if (mine > 0) " $mine" else ""),
+                state.libraryTab, { state.libraryTab = it },
+                Modifier.padding(horizontal = 16.dp), height = 40.dp,
+            )
             AnimatedContent(
-                targetState = tab,
+                targetState = state.libraryTab,
                 transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())) },
                 label = "lib-tab",
                 modifier = Modifier.weight(1f, fill = false),
             ) { t ->
-                if (t == 0) LibraryGrid(state, query, category, { category = it }, compact, onClose, measurer)
-                else SavedGrid(state, query, compact, onClose, measurer)
+                when (t) {
+                    0 -> LibraryGrid(state, query, category, { category = it }, compact, onClose, measurer)
+                    1 -> ShapesGrid(state, query, compact, onClose, measurer)
+                    2 -> IconsTab(state, query, compact, onClose)
+                    else -> SavedGrid(state, query, compact, onClose, measurer)
+                }
             }
         }
     }
@@ -192,7 +190,7 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
         Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(tr("Search components", "Поиск компонентов"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+            if (value.isEmpty()) Text(tr("Search", "Поиск"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
@@ -245,7 +243,7 @@ private fun LibraryGrid(
             EmptyNote(tr("Nothing found", "Ничего не найдено"), tr("Try another word or category.", "Попробуйте другое слово или категорию."))
             return@Column
         }
-        val grouped = items.groupBy { it.category }
+        val grouped = items.groupBy { it.category }.entries.sortedBy { it.key.ordinal }.associate { it.key to it.value }
         val gridState = rememberLazyGridState()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(152.dp),
@@ -414,5 +412,66 @@ private fun ComponentTile(
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun ShapesGrid(state: EditorState, query: String, compact: Boolean, onClose: () -> Unit, measurer: androidx.compose.ui.text.TextMeasurer) {
+    val list = ExpressiveShapes.filter { matches(query, it.title(), it.key) }
+    if (list.isEmpty()) {
+        EmptyNote(tr("Nothing found", "Ничего не найдено"), tr("Try another word.", "Попробуйте другое слово."))
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(100.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                tr("Material 3 Expressive shapes. Corner count, depth and rounding stay editable in Properties → Shape.", "Фигуры Material 3 Expressive. Число углов, глубину и скругления можно менять в «Свойства → Форма»."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        }
+        items(list.size, key = { list[it].key }) { i ->
+            val sh = list[i]
+            val nodes = remember(sh.key) { listOf(sh.build(100f)) }
+            ShapeTile(sh.title(), nodes, measurer) {
+                state.insertNodes(listOf(sh.build(160f)), sh.title())
+                state.toast(tr("${sh.title()} added", "Добавлено: ${sh.title()}"))
+                if (compact) onClose()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShapeTile(title: String, nodes: List<Node>, measurer: androidx.compose.ui.text.TextMeasurer, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val cache = remember { ImageCache() }
+    Column(
+        Modifier
+            .pressScale(interaction, 0.94f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surfaceContainer)
+            .combinedClickable(interactionSource = interaction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onClick() })
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(72.dp)) {
+            val b = unionBounds(nodes) ?: return@Canvas
+            val s = min(size.width / b.width, size.height / b.height) * 0.86f
+            val tree = buildTree(nodes)
+            val env = RenderEnv(measurer, emptyMap(), cache, pixelScale = s)
+            translate((size.width - b.width * s) / 2f, (size.height - b.height * s) / 2f) {
+                scale(s, s, Offset.Zero) {
+                    translate(-b.left, -b.top) { nodes.forEach { drawNode(it, tree, env) } }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
     }
 }

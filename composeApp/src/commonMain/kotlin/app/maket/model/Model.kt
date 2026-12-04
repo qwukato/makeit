@@ -152,6 +152,8 @@ data class Node(
     val cornerRadius: Float = 0f,
     /** Per-corner radii (rectangles: TL, TR, BR, BL; other shapes: by vertex). Negative / missing = [cornerRadius]. */
     val cornerRadii: List<Float> = emptyList(),
+    /** Stars: radius of the inner (valley) corners; negative = same as [cornerRadius]. */
+    val innerCorner: Float = -1f,
     val clip: Boolean = true,
     // Text
     val text: String = "",
@@ -159,6 +161,8 @@ data class Node(
     val fontWeight: Int = 400,
     val italic: Boolean = false,
     val font: FontKind = FontKind.SANS,
+    /** A family added by the user (file or Google Fonts); overrides [font] when available. */
+    val fontFamily: String? = null,
     val textAlign: TextAlignment = TextAlignment.LEFT,
     val letterSpacing: Float = 0f,
     val lineHeight: Float = 0f, // 0 = auto

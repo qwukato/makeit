@@ -1,6 +1,7 @@
 package app.maket.editor
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.Icons
@@ -340,7 +341,7 @@ fun ColorPickerContent(
                         ColorSwatch(
                             c.toColor(), size = 30.dp,
                             modifier = Modifier.pointerInput(c) {
-                                androidx.compose.foundation.gestures.detectTapGestures(
+                                detectTapGestures(
                                     onLongPress = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS); PaletteStore.removeColor(pi, c) },
                                     onTap = { update(c.toColor().toHsv()) },
                                 )

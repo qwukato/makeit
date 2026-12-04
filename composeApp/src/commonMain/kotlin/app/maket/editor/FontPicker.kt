@@ -1,0 +1,219 @@
+package app.maket.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.maket.model.FontKind
+import app.maket.platform.pickAnyFile
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.components.ConnectedToggle
+import app.maket.ui.tr
+import kotlinx.coroutines.launch
+
+fun FontKind.title(): String = when (this) {
+    FontKind.SANS -> "Google Sans"
+    FontKind.ROBOTO -> "Roboto"
+    FontKind.SERIF -> tr("Serif", "С засечками")
+    FontKind.MONO -> tr("Monospace", "Моноширинный")
+    FontKind.CURSIVE -> tr("Handwriting", "Рукописный")
+}
+
+/** Name of the font a text layer uses, as shown in the picker button. */
+fun app.maket.model.Node.fontTitle(): String = fontFamily?.takeIf { FontRegistry.family(it) != null } ?: font.title()
+
+/**
+ * Font browser: built-in fonts, fonts you added, Google Fonts (downloaded on demand) and
+ * your own .ttf / .otf files or .zip archives with fonts.
+ */
+@Composable
+fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val n = state.selectedNodes.singleOrNull()
+    var tab by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { FontRegistry.ensure() }
+    fun applyKind(k: FontKind) {
+        Haptics.play(Haptic.TICK)
+        state.updateSelected { it.copy(font = k, fontFamily = null) }
+        state.refitTexts()
+    }
+    fun applyFamily(name: String) {
+        Haptics.play(Haptic.TICK)
+        state.updateSelected { it.copy(fontFamily = name) }
+        state.refitTexts()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(tr("Fonts", "Шрифты"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp))
+            ConnectedToggle(listOf(tr("On device", "На устройстве"), "Google Fonts"), tab, { tab = it })
+            Spacer(Modifier.height(12.dp))
+            // Search
+            Row(
+                Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(colors.surfaceContainerHighest).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(if (tab == 1) tr("Any Google Fonts family", "Любое семейство Google Fonts") else tr("Search fonts", "Поиск шрифтов"), color = colors.onSurfaceVariant)
+                    BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary), modifier = Modifier.fillMaxWidth())
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            val q = query.trim().lowercase()
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (tab == 0) {
+                    item {
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    val file = pickAnyFile(listOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/zip", "application/octet-stream")) ?: return@launch
+                                    val added = FontRegistry.import(file.first, file.second)
+                                    if (added.isEmpty()) state.toast(tr("No .ttf or .otf fonts found in this file", "В файле не нашлось шрифтов .ttf или .otf"))
+                                    else {
+                                        state.toast(tr("Added: ${added.joinToString()}", "Добавлено: ${added.joinToString()}"))
+                                        if (n != null) applyFamily(added.first())
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        ) {
+                            Icon(Icons.Outlined.FileUpload, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("Add .ttf, .otf or .zip", "Добавить .ttf, .otf или .zip"))
+                        }
+                    }
+                    val custom = FontRegistry.names.filter { q.isEmpty() || q in it.lowercase() }
+                    val kinds = FontKind.entries.filter { q.isEmpty() || q in it.title().lowercase() }
+                    val all = custom.map { it to null as FontKind? } + kinds.map { it.title() to it }
+                    items(all.size) { i ->
+                        val (name, kind) = all[i]
+                        val fam: FontFamily = kind?.family() ?: FontRegistry.family(name) ?: FontFamily.Default
+                        val selected = if (kind != null) n?.fontFamily == null && n?.font == kind else n?.fontFamily == name
+                        FontRow(name, fam, selected, i == 0, i == all.lastIndex, subtitle = if (kind == null) tr("Added by you", "Добавлен вами") else tr("Built in", "Встроенный")) {
+                            if (kind != null) applyKind(kind) else applyFamily(name)
+                        }
+                    }
+                } else {
+                    val list = (if (q.isNotEmpty() && PopularGoogleFonts.none { it.lowercase() == q }) listOf(query.trim()) else emptyList()) +
+                        PopularGoogleFonts.filter { q.isEmpty() || q in it.lowercase() }
+                    items(list.size) { i ->
+                        val name = list[i]
+                        val have = FontRegistry.names.any { it.equals(name, ignoreCase = true) }
+                        FontRow(
+                            name, FontRegistry.family(name) ?: FontFamily.Default, n?.fontFamily.equals(name, true), i == 0, i == list.lastIndex,
+                            subtitle = when {
+                                busy == name -> tr("Downloading…", "Загрузка…")
+                                have -> tr("Downloaded · tap to use", "Загружен · нажмите, чтобы применить")
+                                else -> tr("Tap to download and use", "Нажмите, чтобы скачать и применить")
+                            },
+                            trailing = {
+                                when {
+                                    busy == name -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    have -> Icon(Icons.Outlined.Check, null, tint = colors.primary)
+                                    else -> Icon(Icons.Outlined.CloudDownload, null, tint = colors.onSurfaceVariant)
+                                }
+                            },
+                        ) {
+                            if (have) {
+                                applyFamily(FontRegistry.names.first { it.equals(name, true) })
+                            } else if (busy == null) {
+                                busy = name
+                                scope.launch {
+                                    val ok = FontRegistry.downloadGoogleFont(name)
+                                    busy = null
+                                    if (ok) {
+                                        val real = FontRegistry.names.firstOrNull { it.equals(name.trim(), true) } ?: name.trim()
+                                        applyFamily(real)
+                                        state.toast(tr("$real is ready", "$real загружен"))
+                                    } else {
+                                        state.toast(tr("Couldn't download “$name”. Check the name and your connection.", "Не удалось скачать «$name». Проверьте название и интернет."))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontRow(
+    name: String,
+    family: FontFamily,
+    selected: Boolean,
+    first: Boolean,
+    last: Boolean,
+    subtitle: String,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val outer = 24.dp
+    val inner = 6.dp
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(
+        topStart = if (first) outer else inner, topEnd = if (first) outer else inner,
+        bottomStart = if (last) outer else inner, bottomEnd = if (last) outer else inner,
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) colors.secondaryContainer else colors.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleLarge.copy(fontFamily = family), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) colors.onSecondaryContainer else colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        if (trailing != null) trailing() else if (selected) Icon(Icons.Outlined.Check, null, tint = colors.onSecondaryContainer)
+    }
+}

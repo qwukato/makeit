@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,9 +86,14 @@ fun Node.textStyle(scale: Float = 1f): TextStyle = TextStyle(
     fontSize = (fontSize * scale).sp,
     fontWeight = FontWeight(fontWeight.coerceIn(100, 900)),
     fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
-    fontFamily = font.family(),
+    fontFamily = FontRegistry.family(fontFamily) ?: font.family(),
     letterSpacing = (letterSpacing * scale).sp,
-    lineHeight = if (lineHeight > 0f) (lineHeight * scale).sp else TextUnit.Unspecified,
+    // "Auto" line height is a tight 1.2 em, trimmed at the top and bottom, so the box hugs the text
+    lineHeight = if (lineHeight > 0f) (lineHeight * scale).sp else 1.2.em,
+    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+        trim = if (lineHeight > 0f) androidx.compose.ui.text.style.LineHeightStyle.Trim.None else androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+    ),
     textAlign = when (textAlign) {
         TextAlignment.LEFT -> TextAlign.Left
         TextAlignment.CENTER -> TextAlign.Center
