@@ -261,7 +261,7 @@ val M3Library: List<LibItem> = listOf(
         val col = frame("Radio group", 0f, 0f, 10f, 10f, layout = hug(LayoutDirection.VERTICAL, gap = 4f, ph = 0f, pv = 0f).copy(align = LayoutAlign.START))
         listOf(true to tr("Light", "Светлая"), false to tr("Dark", "Тёмная")).forEach { (on, l) ->
             val row = frame("Radio", 0f, 0f, 10f, 10f, col, layout = hug(gap = 12f, ph = 10f, pv = 10f))
-            val ring = frame("Ring", 0f, 0f, 20f, 20f, row, radius = 10f, stroke = StrokeStyle(if (on) M3.primary else M3.onSurfaceVariant, 2f, align = 1), layout = hug(ph = 5f, pv = 5f))
+            val ring = frame("Ring", 0f, 0f, 20f, 20f, row, radius = 10f, stroke = StrokeStyle(if (on) M3.primary else M3.onSurfaceVariant, 2f, align = 1), layout = if (on) hug(ph = 5f, pv = 5f) else null)
             if (on) dot("Dot", 0f, 0f, 10f, ring, M3.primary)
             text("Label", 0f, 0f, l, row, 16f, 400, M3.onSurface)
         }
