@@ -88,7 +88,29 @@ enum class LibCategory {
 }
 
 /** One component of the library: [build] places it with its top-left at the given point. */
-class LibItem(val key: String, val category: LibCategory, val title: () -> String, val note: () -> String, val build: (Offset) -> List<Node>)
+class LibItem(val key: String, val category: LibCategory, val title: () -> String, val note: () -> String, val build: (Offset) -> List<Node>) {
+    /** Items that are variants of one component (switchable in Properties → Component). */
+    val group: String? get() = VariantGroups.entries.firstOrNull { key in it.value }?.key
+}
+
+private val VariantGroups = mapOf(
+    "button" to listOf("btn-filled", "btn-tonal", "btn-outlined", "btn-elevated", "btn-text", "btn-icon"),
+    "fab" to listOf("fab-small", "fab", "fab-large", "fab-extended"),
+    "chip" to listOf("chip-assist", "chip-input", "chip-suggestion"),
+    "card" to listOf("card-elevated", "card-filled", "card-outlined"),
+    "field" to listOf("tf-filled", "tf-outlined", "tf-error"),
+    "progress" to listOf("progress-linear", "m3e-wavy-linear", "progress-circular", "m3e-wavy-circular"),
+    "topbar" to listOf("topbar", "topbar-large", "m3e-search-app-bar"),
+    "navbar" to listOf("navbar", "m3e-navbar", "m3e-docked-toolbar"),
+    "rail" to listOf("rail", "m3e-rail-expanded", "drawer"),
+    "toolbar" to listOf("m3e-floating-toolbar", "m3e-floating-toolbar-vibrant"),
+    "slider" to listOf("slider", "m3e-wavy-slider", "m3e-slider-inset"),
+)
+
+fun LibItem.variants(): List<LibItem> {
+    val keys = VariantGroups[group ?: return emptyList()] ?: return emptyList()
+    return keys.mapNotNull { k -> M3Library.firstOrNull { it.key == k } }
+}
 
 private fun elevation(level: Int): List<Effect> = when (level) {
     0 -> emptyList()

@@ -5,6 +5,7 @@ import app.maket.model.LayoutDirection
 import app.maket.model.Node
 
 import app.maket.model.SavedComponent
+import app.maket.model.NodeType
 
 import app.maket.model.descendantIds
 import app.maket.model.newId
@@ -23,7 +24,7 @@ fun List<Node>.withFreshIds(newParent: String?): List<Node> {
 }
 
 /** Places ready-made nodes (top-left at 0,0) at the centre of the view, inside the frame under it if any. */
-fun EditorState.insertNodes(raw: List<Node>, name: String? = null) {
+fun EditorState.insertNodes(raw: List<Node>, name: String? = null, libKey: String? = null) {
     if (raw.isEmpty()) return
     val prepared = fitTexts(raw).normalized()
     val roots = prepared.filter { r -> prepared.none { it.id == r.parentId } }
@@ -41,7 +42,7 @@ fun EditorState.insertNodes(raw: List<Node>, name: String? = null) {
     dy = dy.roundToInt().toFloat()
     val placed = prepared.withFreshIds(frame?.id).map { it.copy(x = it.x + dx, y = it.y + dy) }
     val rootIds = placed.filter { r -> placed.none { it.id == r.parentId } }.map { it.id }
-    val named = if (name != null && rootIds.size == 1) placed.map { if (it.id == rootIds[0]) it.copy(name = name) else it } else placed
+    val named = if (rootIds.size == 1) placed.map { if (it.id == rootIds[0]) it.copy(name = name ?: it.name, libKey = libKey ?: it.libKey) else it } else placed
     commit(nodes + named)
     selection = rootIds.toSet()
     tool = Tool.SELECT
@@ -50,7 +51,7 @@ fun EditorState.insertNodes(raw: List<Node>, name: String? = null) {
 }
 
 fun EditorState.insertLibraryItem(item: LibItem) {
-    insertNodes(item.build(Offset.Zero))
+    insertNodes(item.build(Offset.Zero), libKey = item.key)
     toast(tr("${item.title()} added", "Добавлено: ${item.title()}"))
 }
 
@@ -92,3 +93,33 @@ fun EditorState.renameSavedComponent(id: String, name: String) {
     document = document.copy(components = document.components.map { if (it.id == id) it.copy(name = name.trim()) else it })
 }
 
+
+/** Swaps a library component for another variant, keeping its place and the texts typed into it. */
+fun EditorState.switchVariant(rootId: String, item: LibItem) {
+    val root = nodeMap[rootId] ?: return
+    val ids = setOf(rootId) + nodes.descendantIds(rootId)
+    val oldTexts = nodes.filter { it.id in ids && it.type == NodeType.TEXT }.map { it.text }
+    val built = item.build(Offset(root.x, root.y))
+    var ti = 0
+    val withTexts = built.map { n ->
+        if (n.type == NodeType.TEXT && ti < oldTexts.size) n.copy(text = oldTexts[ti++]) else n
+    }
+    val rootNew = withTexts.first { r -> withTexts.none { it.id == r.parentId } }
+    val adjusted = withTexts.map { if (it.id == rootNew.id) it.copy(parentId = root.parentId, libKey = item.key, rotation = root.rotation, opacity = root.opacity) else it }
+    val prepared = fitTexts(adjusted).normalized()
+    val idx = nodes.indexOfFirst { it.id == rootId }
+    val rest = nodes.filter { it.id !in ids }.toMutableList()
+    val at = nodes.take(idx).count { it.id !in ids }
+    rest.addAll(at, prepared)
+    commit(rest)
+    selection = setOf(rootNew.id)
+    Haptics.play(Haptic.CONFIRM)
+}
+
+/** Selects an icon inside a component and opens the icon library to swap it. */
+fun EditorState.swapIcon(iconId: String) {
+    selection = setOf(iconId)
+    dockOpen = false
+    libraryTab = 2
+    libraryOpen = true
+}

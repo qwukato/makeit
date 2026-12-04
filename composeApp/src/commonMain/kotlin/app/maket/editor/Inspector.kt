@@ -125,6 +125,10 @@ import app.maket.model.FramePresets
 import app.maket.model.LayoutAlign
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
+import androidx.compose.ui.graphics.drawscope.scale
+import app.maket.model.normalized
+import app.maket.model.descendantIds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -169,11 +173,12 @@ import kotlin.math.roundToInt
 
 // ======================================================================= sections
 
-enum class Section { TEXT, IMAGE, VECTOR, SHAPE, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
+enum class Section { COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
 
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
     val out = mutableListOf<Section>()
+    if (n.libKey != null && M3Library.any { it.key == n.libKey }) out += Section.COMPONENT
     if (n.type == NodeType.TEXT) out += Section.TEXT
     if (n.type == NodeType.IMAGE) out += Section.IMAGE
     if (n.type == NodeType.POLYGON || n.type == NodeType.STAR) out += Section.SHAPE
@@ -193,6 +198,7 @@ fun sectionsFor(sel: List<Node>): List<Section> {
 }
 
 fun Section.title(n: Node?): String = when (this) {
+    Section.COMPONENT -> tr("Component", "Компонент")
     Section.TEXT -> tr("Text", "Текст")
     Section.IMAGE -> tr("Image", "Изображение")
     Section.VECTOR -> tr("Points", "Точки")
@@ -209,6 +215,7 @@ fun Section.title(n: Node?): String = when (this) {
 }
 
 fun Section.icon(): ImageVector = when (this) {
+    Section.COMPONENT -> MaketIcons.Components
     Section.TEXT -> MaketIcons.Text
     Section.IMAGE -> MaketIcons.Image
     Section.VECTOR -> MaketIcons.Vector
@@ -270,11 +277,21 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
         },
     )
 
+    // Keep the selected layer in view above the dock, so on-canvas handles (gradients, corners) stay reachable
+    val dockH = state.dockHeight
+    LaunchedEffect(state.selection, dockH > 0f, state.dockSection) {
+        if (dockH > 0f) {
+            kotlinx.coroutines.delay(120)
+            state.ensureSelectionVisible(bottom = state.dockHeight + 32f * state.density)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.dockHeight = 0f } }
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 8.dp, vertical = 8.dp)
+            .onSizeChanged { state.dockHeight = it.height.toFloat() }
             .graphicsLayer { translationY = dragY; alpha = 1f - (dragY / (dismissPx * 4f)).coerceIn(0f, 0.4f) },
         shape = RoundedCornerShape(32.dp),
         color = colors.surfaceContainerLow,
@@ -350,9 +367,12 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 340.dp)
+                            .heightIn(max = 400.dp)
                             .verticalScroll(rememberScrollState())
-                            .padding(top = 12.dp, bottom = 12.dp),
+                            .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(top = 14.dp, bottom = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SectionBody(sec, state, compact = true) { colorTarget = it }
@@ -431,15 +451,28 @@ fun DesignPanel(state: EditorState, compact: Boolean, modifier: Modifier = Modif
                 val locked = sel.all { it.locked }
                 TipIconButton(if (locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, if (locked) tr("Unlock", "Разблокировать") else tr("Lock", "Заблокировать"), { state.toggleLocked() })
             }
-            sectionsFor(sel).forEach { sec ->
-                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(sec.icon(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(10.dp))
-                    Text(sec.title(n), style = MaterialTheme.typography.titleSmall)
-                }
-                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionBody(sec, state, compact = compact) { colorTarget = it }
+            // Segmented sections: each in its own container, 2 dp apart, rounded on the outside
+            val secs = sectionsFor(sel)
+            Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                secs.forEachIndexed { i, sec ->
+                    val outer = 24.dp
+                    val inner = 6.dp
+                    val shape = RoundedCornerShape(
+                        topStart = if (i == 0) outer else inner, topEnd = if (i == 0) outer else inner,
+                        bottomStart = if (i == secs.lastIndex) outer else inner, bottomEnd = if (i == secs.lastIndex) outer else inner,
+                    )
+                    Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).padding(bottom = 14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                                Icon(sec.icon(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(sec.title(n), style = MaterialTheme.typography.titleSmall)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionBody(sec, state, compact = compact) { colorTarget = it }
+                        }
+                    }
                 }
             }
         }
@@ -526,6 +559,7 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
     val sel = state.selectedNodes
     val n = sel.firstOrNull() ?: return
     when (section) {
+        Section.COMPONENT -> ComponentBody(state, n)
         Section.TEXT -> TextBody(state, n)
         Section.IMAGE -> ImageBody(state, n)
         Section.VECTOR -> VectorBody(state, n)
@@ -791,6 +825,71 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
         }
     }
     if (n.type == NodeType.LINE) SwitchRow(tr("Arrow at the end", "Стрелка на конце"), n.arrowEnd) { v -> state.updateSelected { it.copy(arrowEnd = v) } }
+}
+
+/** Library components: switch variant, edit texts and swap icons without digging into layers. */
+@Composable
+private fun ComponentBody(state: EditorState, n: Node) {
+    val item = M3Library.firstOrNull { it.key == n.libKey } ?: return
+    val variants = item.variants()
+    val colors = MaterialTheme.colorScheme
+    if (variants.size > 1) {
+        GroupLabel(tr("Variant", "Вариант"))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = H),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            variants.forEach { v ->
+                FilterChip(
+                    selected = v.key == item.key,
+                    onClick = { if (v.key != item.key) state.switchVariant(n.id, v) },
+                    label = { Text(v.title()) },
+                    leadingIcon = if (v.key == item.key) ({ Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }) else null,
+                )
+            }
+        }
+    }
+    val ids = state.nodes.descendantIds(n.id)
+    val texts = state.nodes.filter { it.id in ids && it.type == NodeType.TEXT }
+    if (texts.isNotEmpty()) {
+        GroupLabel(tr("Texts", "Тексты"))
+        texts.forEach { t ->
+            var value by remember(t.id) { mutableStateOf(t.text) }
+            androidx.compose.material3.OutlinedTextField(
+                value = value,
+                onValueChange = { v ->
+                    value = v
+                    state.commitCoalesced("comp-text-${t.id}", state.fitTexts(state.nodes.map { if (it.id == t.id) it.copy(text = v) else it }).normalized())
+                },
+                label = { Text(t.name) },
+                singleLine = t.text.length < 40,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = H),
+            )
+        }
+    }
+    val icons = state.nodes.filter { it.id in ids && it.type == NodeType.PATH && it.name.startsWith("Icon / ") }
+    if (icons.isNotEmpty()) {
+        GroupLabel(tr("Icons", "Иконки"))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = H), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            icons.forEach { ic ->
+                Column(
+                    Modifier.clip(MaterialTheme.shapes.large).background(colors.surfaceContainerHighest).clickable { state.swapIcon(ic.id) }.padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val path = remember(ic.segs) { ic.copy(x = 0f, y = 0f).outline() }
+                    val tint = colors.onSurface
+                    androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+                        val k = size.width / max(ic.w, ic.h).coerceAtLeast(1f)
+                        scale(k, k, Offset.Zero) { drawPath(path, tint) }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(tr("Swap", "Заменить"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    Hint(tr("Everything inside is ordinary layers — tap any of them on the canvas to fine-tune.", "Внутри обычные слои — нажмите на любой на холсте, чтобы донастроить."))
 }
 
 /** Gradient editor: preview bar with draggable stops, color of the selected stop, angle. */

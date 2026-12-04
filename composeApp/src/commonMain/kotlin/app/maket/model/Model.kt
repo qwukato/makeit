@@ -154,6 +154,8 @@ data class Node(
     val cornerRadii: List<Float> = emptyList(),
     /** Stars: radius of the inner (valley) corners; negative = same as [cornerRadius]. */
     val innerCorner: Float = -1f,
+    /** Library component this frame was made from (enables Properties → Component). */
+    val libKey: String? = null,
     val clip: Boolean = true,
     // Text
     val text: String = "",

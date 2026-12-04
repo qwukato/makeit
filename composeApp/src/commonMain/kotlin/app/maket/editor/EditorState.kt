@@ -170,6 +170,8 @@ class EditorState(initial: Document) {
     var cursorVariants by mutableStateOf(false)
     /** Component library panel. */
     var libraryOpen by mutableStateOf(false)
+    /** Height of the floating property dock in px (0 when closed). */
+    var dockHeight by mutableStateOf(0f)
     /** Library tab: 0 components, 1 shapes, 2 icons, 3 this file. */
     var libraryTab by mutableStateOf(0)
     var multiSelect: Boolean
@@ -272,23 +274,33 @@ class EditorState(initial: Document) {
     }
 
     /** Pans (animated) so the selection is fully visible, e.g. after the property dock opens. */
-    fun ensureSelectionVisible() {
+    /** Pans (and if needed zooms out) so the selection sits in the free area between [top] and [bottom] insets. */
+    fun ensureSelectionVisible(top: Float = insetTop, bottom: Float = 24f * density) {
         val b = selectionBounds ?: return
         if (canvasSize.width <= 0f) return
-        val m = 24f * density
-        val tl = toScreen(b.topLeft)
-        val br = toScreen(b.bottomRight)
-        val w = br.x - tl.x
-        val h = br.y - tl.y
-        if (w > canvasSize.width - 2 * m || h > canvasSize.height - 2 * m) {
-            zoomToRect(b, scale)
-            return
+        val m = 16f * density
+        val areaTop = top + m
+        val areaBottom = canvasSize.height - bottom - m
+        val areaH = areaBottom - areaTop
+        if (areaH < 40f * density) return
+        var sc = scale
+        val needW = b.width * sc
+        val needH = b.height * sc
+        if (needW > canvasSize.width - 2 * m || needH > areaH) {
+            sc = min((canvasSize.width - 2 * m) / b.width.coerceAtLeast(1f), areaH / b.height.coerceAtLeast(1f)).coerceIn(0.02f, scale)
         }
+        // Where the selection lands with the new scale and the current centre of the view
+        val c = canvasCenter()
+        val wc = toWorld(c)
+        val off = c - wc * sc
+        fun sx(x: Float) = x * sc + off.x
+        fun sy(y: Float) = y * sc + off.y
         var dx = 0f
         var dy = 0f
-        if (tl.x < m) dx = m - tl.x else if (br.x > canvasSize.width - m) dx = canvasSize.width - m - br.x
-        if (tl.y < m) dy = m - tl.y else if (br.y > canvasSize.height - m) dy = canvasSize.height - m - br.y
-        if (dx != 0f || dy != 0f) viewTarget = ViewTarget(scale, offset + Offset(dx, dy))
+        val l = sx(b.left); val r = sx(b.right); val t = sy(b.top); val btm = sy(b.bottom)
+        if (l < m) dx = m - l else if (r > canvasSize.width - m) dx = canvasSize.width - m - r
+        if (t < areaTop) dy = areaTop - t else if (btm > areaBottom) dy = areaBottom - btm
+        if (dx != 0f || dy != 0f || sc != scale) viewTarget = ViewTarget(sc, off + Offset(dx, dy))
     }
 
     fun zoomToFit(animate: Boolean = true) = zoomToRect(unionBounds(nodes.filter { it.parentId == null && it.visible }), animate = animate)

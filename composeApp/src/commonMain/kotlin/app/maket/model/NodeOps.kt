@@ -1,6 +1,8 @@
 package app.maket.model
 
 import androidx.compose.ui.geometry.Offset
+import app.maket.editor.pointContour
+import app.maket.editor.segContours
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.PI
 import kotlin.math.abs
@@ -74,13 +76,15 @@ fun Node.hitSelf(p: Offset, tol: Float): Boolean {
     val l = toLocal(p)
     return when (type) {
         NodeType.LINE, NodeType.PATH -> {
-            if (segs.isNotEmpty()) return l.x >= -tol && l.y >= -tol && l.x <= w + tol && l.y <= h + tol
-            if (points.size < 2) return false
-            val sw = (strokes.firstOrNull()?.width ?: 1f) / 2f
-            val hasFill = type == NodeType.PATH && closed && fills.any { it.visible }
-            if (hasFill && l.x in 0f..w && l.y in 0f..h) return true
-            val pts = if (closed) points + points.first() else points
-            pts.zipWithNext().any { (a, b) -> distToSegment(l, Offset(a.x, a.y), Offset(b.x, b.y)) <= tol + sw }
+            if (segs.isEmpty() && points.size < 2) return false
+            // Hit the real curve: flattened outline, filled area for closed shapes
+            val contours = if (segs.isNotEmpty()) segContours(0f, 0f) else listOf(pointContour(0f, 0f))
+            val polys = contours.map { c -> c.segs.flatMap { it.samples } }
+            val sw = (strokes.firstOrNull { it.visible }?.width ?: 1f) / 2f
+            val filled = (segs.isNotEmpty() || (type == NodeType.PATH && closed)) && fills.any { it.visible }
+            if (filled && polys.pointInside(l)) return true
+            polys.any { poly -> poly.zipWithNext().any { (a, b) -> distToSegment(l, a, b) <= tol + sw } } ||
+                (contours.any { it.closed } && polys.any { poly -> poly.size > 1 && distToSegment(l, poly.last(), poly.first()) <= tol + sw })
         }
         NodeType.ELLIPSE -> {
             val rx = w / 2f + tol
@@ -405,8 +409,28 @@ fun List<Node>.autoLayoutReorder(childId: String): List<Node> {
 fun List<Node>.normalized(): List<Node> = applyAutoLayout().normalizeGroups()
 
 
+/** Even-odd point-in-polygon over several rings. */
+fun List<List<Offset>>.pointInside(p: Offset): Boolean {
+    var inside = false
+    for (poly in this) {
+        if (poly.size < 3) continue
+        var j = poly.size - 1
+        for (i in poly.indices) {
+            val a = poly[i]
+            val b = poly[j]
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
+            j = i
+        }
+    }
+    return inside
+}
+
 /** Local bounds of a point path including its Bezier curves: [minX, minY, maxX, maxY]. */
 fun Node.pathExtents(): FloatArray {
+    if (smooth && points.none { it.hasHandles } && points.size >= 2) {
+        val pts = pointContour(0f, 0f).segs.flatMap { it.samples }
+        return floatArrayOf(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+    }
     var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
     fun add(x: Float, y: Float) { if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y }
     points.forEach { add(it.x, it.y) }
