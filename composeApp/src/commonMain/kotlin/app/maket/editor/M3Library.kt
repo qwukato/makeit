@@ -198,7 +198,7 @@ private fun hug(dir: LayoutDirection = LayoutDirection.HORIZONTAL, gap: Float = 
     AutoLayout(direction = dir, gap = gap, paddingH = ph, paddingV = pv, align = LayoutAlign.CENTER, hug = true)
 
 private fun item(key: String, cat: LibCategory, en: String, ru: String, noteEn: String, noteRu: String, build: B.() -> Unit) =
-    LibItem(key, cat, { tr(en, ru) }, { tr(noteEn, noteRu) }) { o -> B(o).apply(build).nodes }
+    LibItem(key, cat, { tr(en, ru) }, { tr(noteEn, noteRu) }, { o -> B(o).apply(build).nodes })
 
 // ------------------------------------------------------------------ the catalogue
 

@@ -1,6 +1,7 @@
 package app.maket.editor
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -179,7 +180,7 @@ fun EffectPresetTile(pr: EffectPreset, selected: Boolean, modifier: Modifier = M
             val k = size.width / 92f
             val tree = buildTree(nodes)
             val env = RenderEnv(measurer, emptyMap(), cache, background = bg, pixelScale = k)
-            androidx.compose.ui.graphics.drawscope.scale(k, k, androidx.compose.ui.geometry.Offset.Zero) {
+            scale(k, k, androidx.compose.ui.geometry.Offset.Zero) {
                 drawNodes(nodes, tree, env)
             }
         }
