@@ -60,3 +60,16 @@ expect fun appFontFamily(): FontFamily
 
 /** Short vibration feedback. */
 expect fun platformHaptic(kind: app.maket.ui.Haptic)
+
+
+/**
+ * Draws [content] through a gaussian blur of [radius] (Figma units: sigma = radius / 2).
+ * [bounds] limits the offscreen layer (world units), [pixelScale] is world → device pixels.
+ * Returns false when the platform can't blur here (content is not drawn then).
+ */
+expect fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurredLayer(
+    bounds: androidx.compose.ui.geometry.Rect,
+    radius: Float,
+    pixelScale: Float,
+    content: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
+): Boolean

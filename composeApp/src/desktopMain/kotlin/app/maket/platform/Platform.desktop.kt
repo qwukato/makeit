@@ -1,5 +1,7 @@
 package app.maket.platform
 
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -158,3 +160,24 @@ actual fun drawNativeShadow(
     dx: Float,
     dy: Float,
 ): Boolean = false // Skia mask filter blur is used instead (see applyBlur)
+
+
+actual fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurredLayer(
+    bounds: androidx.compose.ui.geometry.Rect,
+    radius: Float,
+    pixelScale: Float,
+    content: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
+): Boolean {
+    val sigma = (radius / 2f).coerceAtLeast(0.01f)
+    val pad = radius * 1.5f + 2f
+    drawIntoCanvas { c ->
+        val sk = c.nativeCanvas
+        val paint = org.jetbrains.skia.Paint().apply {
+            imageFilter = org.jetbrains.skia.ImageFilter.makeBlur(sigma, sigma, org.jetbrains.skia.FilterTileMode.DECAL)
+        }
+        sk.saveLayer(org.jetbrains.skia.Rect.makeLTRB(bounds.left - pad, bounds.top - pad, bounds.right + pad, bounds.bottom + pad), paint)
+        content()
+        sk.restore()
+    }
+    return true
+}

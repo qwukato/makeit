@@ -83,7 +83,7 @@ object Repository {
 /** Drops embedded images no longer used by any node. */
 fun Document.pruned(): Document {
     if (images.isEmpty()) return this
-    val used = pages.flatMap { p -> p.nodes.mapNotNull { it.imageId } }.toSet()
+    val used = (pages.flatMap { p -> p.nodes.mapNotNull { it.imageId } } + components.flatMap { c -> c.nodes.mapNotNull { it.imageId } }).toSet()
     return if (images.keys.all { it in used }) this else copy(images = images.filterKeys { it in used })
 }
 

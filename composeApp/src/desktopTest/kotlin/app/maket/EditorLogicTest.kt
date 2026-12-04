@@ -263,4 +263,31 @@ class EditorLogicTest {
         assertTrue(kotlin.math.abs(plain.width - rb.width) < 1f)
         assertTrue(u.sharpVertexIndices().size >= 8)
     }
+
+    @Test
+    fun everyLibraryComponentInserts() {
+        val s = state()
+        val before = s.nodes.size
+        M3Library.forEach { item ->
+            s.insertLibraryItem(item)
+            val root = s.nodeMap.getValue(s.selection.single())
+            assertTrue(root.w > 0f && root.h > 0f, item.key)
+        }
+        assertTrue(s.nodes.size > before + M3Library.size)
+        // Saving a component and placing it again
+        s.saveSelectionAsComponent()
+        assertEquals(1, s.document.components.size)
+        val count = s.nodes.size
+        s.insertSavedComponent(s.document.components.single())
+        assertTrue(s.nodes.size > count)
+    }
+
+    @Test
+    fun effectsAreKeptAndLegacyShadowMigrates() {
+        val n = app.maket.model.Node("e", NodeType.RECT, "E", null, shadow = app.maket.model.Shadow())
+        assertEquals(1, n.allEffects().size)
+        assertEquals(app.maket.model.EffectType.DROP_SHADOW, n.allEffects()[0].type)
+        val m = n.copy(shadow = null, effects = listOf(app.maket.model.Effect(app.maket.model.EffectType.LAYER_BLUR, blur = 4f)))
+        assertEquals(app.maket.model.EffectType.LAYER_BLUR, m.allEffects().single().type)
+    }
 }

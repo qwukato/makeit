@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.maket.model.Document
 import app.maket.model.FontKind
 import app.maket.model.Node
+import app.maket.model.allEffects
 import app.maket.model.NodeType
 import app.maket.model.TextAlignment
 import app.maket.model.center
@@ -42,7 +43,7 @@ fun exportBounds(targets: List<Node>, all: List<Node>): Rect? {
     val b = unionBounds(targets) ?: return null
     // frames clip their content, everything else may spill shadows/strokes
     val margin = all.maxOfOrNull { it.effectMargin() } ?: 0f
-    val frameOnly = targets.all { it.type == NodeType.FRAME && it.clip && it.shadow == null && it.strokes.none { s -> s.visible } }
+    val frameOnly = targets.all { it.type == NodeType.FRAME && it.clip && it.allEffects().none { e -> e.visible } && it.strokes.none { s -> s.visible } }
     return if (frameOnly) b else b.inflate(margin)
 }
 
@@ -54,7 +55,7 @@ fun renderPng(targets: List<Node>, doc: Document, pageNodes: List<Node>, measure
     val bitmap = ImageBitmap(w, h)
     val canvas = Canvas(bitmap)
     val tree = buildTree(pageNodes)
-    val env = RenderEnv(measurer, doc.images, cache)
+    val env = RenderEnv(measurer, doc.images, cache, pixelScale = scale)
     CanvasDrawScope().draw(UnitDensity, LayoutDirection.Ltr, canvas, Size(w.toFloat(), h.toFloat())) {
         withTransform({
             scale(scale, scale, Offset.Zero)
@@ -133,7 +134,7 @@ private fun paintAttrs(n: Node, open: Boolean): String {
         if (open) sb.append(" stroke-linecap=\"round\" stroke-linejoin=\"round\"")
     }
     if (n.opacity < 1f) sb.append(" opacity=\"${n.opacity.s()}\"")
-    if (n.shadow?.visible == true) sb.append(" filter=\"url(#sh-${n.id})\"")
+    if (n.allEffects().any { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }) sb.append(" filter=\"url(#sh-${n.id})\"")
     return sb.toString()
 }
 
@@ -145,7 +146,7 @@ private fun transformAttr(n: Node): String {
 
 private fun StringBuilder.svgNode(n: Node, tree: Map<String?, List<Node>>, doc: Document, defs: StringBuilder) {
     if (!n.visible) return
-    n.shadow?.takeIf { it.visible }?.let { s ->
+    n.allEffects().firstOrNull { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }?.let { s ->
         defs.append("<filter id=\"sh-${n.id}\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\"><feDropShadow dx=\"${s.x.s()}\" dy=\"${s.y.s()}\" stdDeviation=\"${(s.blur / 2f).s()}\" flood-color=\"${s.color.svgColor()}\" flood-opacity=\"${s.color.svgAlpha().s()}\"/></filter>")
     }
     val t = transformAttr(n)

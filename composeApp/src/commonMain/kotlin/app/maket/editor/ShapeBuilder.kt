@@ -258,7 +258,7 @@ fun EditorState.shapeBuilderApply() {
             id = newId(), type = NodeType.PATH, name = tr("Shape", "Фигура") + " ${i + 1}", parentId = first.parentId,
             x = b.left, y = b.top, w = b.width, h = b.height,
             segs = p.toSegs(Offset(b.left, b.top)), closed = true, evenOdd = p.fillType == PathFillType.EvenOdd,
-            fills = src.fills.ifEmpty { listOf(Fill(0xFFD9D9D9)) }, strokes = src.strokes, shadow = src.shadow, opacity = src.opacity,
+            fills = src.fills.ifEmpty { listOf(Fill(0xFFD9D9D9)) }, strokes = src.strokes, shadow = src.shadow, effects = src.effects, opacity = src.opacity,
         )
     }
     val topIdx = nodes.indexOfLast { it.id in sb.sourceIds }

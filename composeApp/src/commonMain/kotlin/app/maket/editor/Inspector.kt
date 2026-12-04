@@ -125,6 +125,14 @@ import app.maket.model.FramePresets
 import app.maket.model.LayoutAlign
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.animation.animateContentSize
+import app.maket.model.allEffects
+import app.maket.model.LayerBlend
+import app.maket.model.EffectType
+import app.maket.model.Effect
 import app.maket.model.normalizedPath
 import app.maket.model.NodeType
 import app.maket.model.PresetGroup
@@ -177,7 +185,7 @@ fun sectionsFor(sel: List<Node>): List<Section> {
         n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.PATH
     if (roundable) out += Section.CORNERS
     out += Section.OPACITY
-    if (n.type != NodeType.GROUP) out += Section.EFFECTS
+    out += Section.EFFECTS
     out += Section.AUTO_LAYOUT
     out += Section.ARRANGE
     out += Section.EXPORT
@@ -193,8 +201,8 @@ fun Section.title(n: Node?): String = when (this) {
     Section.STROKE -> tr("Stroke", "Обводка")
     Section.LAYOUT -> tr("Size", "Размер")
     Section.CORNERS -> tr("Corners", "Углы")
-    Section.OPACITY -> tr("Opacity", "Прозрачность")
-    Section.EFFECTS -> tr("Shadow", "Тень")
+    Section.OPACITY -> tr("Layer", "Слой")
+    Section.EFFECTS -> tr("Effects", "Эффекты")
     Section.AUTO_LAYOUT -> tr("Auto layout", "Автолэйаут")
     Section.ARRANGE -> tr("Arrange", "Порядок")
     Section.EXPORT -> tr("Export", "Экспорт")
@@ -220,7 +228,7 @@ sealed interface ColorTarget {
     data class FillAt(val index: Int) : ColorTarget
     data class StrokeAt(val index: Int) : ColorTarget
     data class StopAt(val fill: Int, val stop: Int) : ColorTarget
-    data object ShadowColor : ColorTarget
+    data class EffectColor(val index: Int) : ColorTarget
     data object PageBackground : ColorTarget
 }
 
@@ -533,6 +541,7 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
             ChipRow(listOf(25, 50, 75, 100).map { it to "$it%" }, (n.opacity * 100).roundToInt()) { v ->
                 state.updateSelected { it.copy(opacity = v / 100f) }
             }
+            BlendPicker(state, n)
         }
         Section.EFFECTS -> EffectsBody(state, n, onPickColor)
         Section.AUTO_LAYOUT -> AutoLayoutBody(state, n, sel.size)
@@ -640,19 +649,22 @@ private fun PaintEditor(
     onToggle: () -> Unit,
     onRemove: () -> Unit,
     onCustom: () -> Unit,
+    controls: Boolean = true,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = H, end = 8.dp),
+        Modifier.fillMaxWidth().padding(start = H, end = if (controls) 8.dp else H),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HexField(color, { onColor(it, "$keyPrefix-hex") }, onCustom, Modifier.weight(1f))
         NumberField("", alphaPercent(color), { a -> onColor(withAlpha(color, a), "$keyPrefix-alpha") }, Modifier.width(72.dp), min = 0f, max = 100f, suffix = "%")
-        IconButton(onClick = onToggle, modifier = Modifier.size(36.dp)) {
-            Icon(if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (visible) tr("Hide", "Скрыть") else tr("Show", "Показать"), Modifier.size(20.dp))
-        }
-        IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Outlined.Close, tr("Remove", "Убрать"), Modifier.size(20.dp))
+        if (controls) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(36.dp)) {
+                Icon(if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (visible) tr("Hide", "Скрыть") else tr("Show", "Показать"), Modifier.size(20.dp))
+            }
+            IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Outlined.Close, tr("Remove", "Убрать"), Modifier.size(20.dp))
+            }
         }
     }
     SwatchStrip(state, color, onPick = { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-swatch") }, onCustom = onCustom)
@@ -746,6 +758,36 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
         )
         SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f, fieldRange = 0f..2000f) { v ->
             state.updateSelected("stroke-width$i") { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(width = v) else ss }) }
+        }
+        fun updS(key: String?, f: (StrokeStyle) -> StrokeStyle) {
+            val u: (Node) -> Node = { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) f(ss) else ss }) }
+            if (key != null) state.updateSelected(key, u) else state.updateSelected(f = u)
+        }
+        val open = n.type == NodeType.LINE || (n.type == NodeType.PATH && !n.closed) || n.type == NodeType.TEXT
+        if (!open) {
+            FieldRow {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val opts = listOf(1 to tr("Inside", "Внутри"), 0 to tr("Center", "По центру"), 2 to tr("Outside", "Снаружи"))
+                    opts.forEachIndexed { k, (v, label) ->
+                        SegmentedButton(
+                            selected = s.align == v,
+                            onClick = { updS(null) { it.copy(align = v) } },
+                            shape = SegmentedButtonDefaults.itemShape(k, opts.size),
+                            icon = {},
+                        ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            }
+        }
+        if (n.type != NodeType.TEXT) {
+            SwitchRow(tr("Dashed", "Пунктир"), s.dash > 0f) { on -> updS(null) { it.copy(dash = if (on) max(4f, it.width * 3f) else 0f, gap = if (on) max(4f, it.width * 2f) else 0f) } }
+            if (s.dash > 0f) {
+                FieldRow {
+                    NumberField(tr("Dash", "Штрих"), s.dash, { v -> updS("dash$i") { it.copy(dash = v) } }, Modifier.weight(1f), min = 0.5f)
+                    NumberField(tr("Gap", "Пробел"), s.gap, { v -> updS("gap$i") { it.copy(gap = v) } }, Modifier.weight(1f), min = 0.5f)
+                }
+            }
+            if (!open) SwitchRow(tr("Round corners and ends", "Скруглённые стыки"), s.round) { on -> updS(null) { it.copy(round = on) } }
         }
     }
     if (n.type == NodeType.LINE) SwitchRow(tr("Arrow at the end", "Стрелка на конце"), n.arrowEnd) { v -> state.updateSelected { it.copy(arrowEnd = v) } }
@@ -892,6 +934,16 @@ private fun ImageBody(state: EditorState, n: Node) {
     )
     Row(Modifier.padding(horizontal = 8.dp)) {
         TextButton(onClick = { state.resetImageSize() }) { Text(tr("Original proportions", "Исходные пропорции")) }
+    }
+    GroupLabel(tr("Adjust", "Коррекция"))
+    SliderRow(tr("Exposure", "Экспозиция"), n.exposure, -100f..100f) { v -> state.updateSelected("img-exp") { it.copy(exposure = v) } }
+    SliderRow(tr("Contrast", "Контраст"), n.contrast, -100f..100f) { v -> state.updateSelected("img-con") { it.copy(contrast = v) } }
+    SliderRow(tr("Saturation", "Насыщенность"), n.saturation, -100f..100f) { v -> state.updateSelected("img-sat") { it.copy(saturation = v) } }
+    SliderRow(tr("Temperature", "Температура"), n.temperature, -100f..100f) { v -> state.updateSelected("img-tmp") { it.copy(temperature = v) } }
+    if (n.exposure != 0f || n.contrast != 0f || n.saturation != 0f || n.temperature != 0f) {
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = { state.updateSelected { it.copy(exposure = 0f, contrast = 0f, saturation = 0f, temperature = 0f) } }) { Text(tr("Reset adjustments", "Сбросить коррекцию")) }
+        }
     }
 }
 
@@ -1086,34 +1138,232 @@ private fun ShapeBody(state: EditorState, n: Node) {
 // ---------------------------------------------------------------- effects
 
 private val ElevationPresets = listOf(
-    Shadow(0x26000000, 0f, 1f, 3f),
-    Shadow(0x26000000, 0f, 2f, 6f),
-    Shadow(0x26000000, 0f, 4f, 8f),
-    Shadow(0x26000000, 0f, 6f, 10f),
-    Shadow(0x26000000, 0f, 8f, 12f),
+    Effect(EffectType.DROP_SHADOW, color = 0x26000000, x = 0f, y = 1f, blur = 3f),
+    Effect(EffectType.DROP_SHADOW, color = 0x26000000, x = 0f, y = 2f, blur = 6f),
+    Effect(EffectType.DROP_SHADOW, color = 0x26000000, x = 0f, y = 4f, blur = 8f),
+    Effect(EffectType.DROP_SHADOW, color = 0x26000000, x = 0f, y = 6f, blur = 10f),
+    Effect(EffectType.DROP_SHADOW, color = 0x26000000, x = 0f, y = 8f, blur = 12f),
 )
 
+fun EffectType.title(): String = when (this) {
+    EffectType.DROP_SHADOW -> tr("Drop shadow", "Тень")
+    EffectType.INNER_SHADOW -> tr("Inner shadow", "Внутренняя тень")
+    EffectType.LAYER_BLUR -> tr("Layer blur", "Размытие слоя")
+    EffectType.BACKGROUND_BLUR -> tr("Background blur", "Размытие фона")
+    EffectType.NOISE -> tr("Noise", "Шум")
+}
+
+fun EffectType.icon(): ImageVector = when (this) {
+    EffectType.DROP_SHADOW -> MaketIcons.FxDropShadow
+    EffectType.INNER_SHADOW -> MaketIcons.FxInnerShadow
+    EffectType.LAYER_BLUR -> MaketIcons.FxLayerBlur
+    EffectType.BACKGROUND_BLUR -> MaketIcons.FxBackgroundBlur
+    EffectType.NOISE -> MaketIcons.FxNoise
+}
+
+private fun EffectType.defaultEffect(): Effect = when (this) {
+    EffectType.DROP_SHADOW -> ElevationPresets[2]
+    EffectType.INNER_SHADOW -> Effect(EffectType.INNER_SHADOW, color = 0x40000000, x = 0f, y = 2f, blur = 6f)
+    EffectType.LAYER_BLUR -> Effect(EffectType.LAYER_BLUR, blur = 8f)
+    EffectType.BACKGROUND_BLUR -> Effect(EffectType.BACKGROUND_BLUR, blur = 16f)
+    EffectType.NOISE -> Effect(EffectType.NOISE, color = 0x40000000, size = 1f, density = 0.5f)
+}
+
+private fun EffectType.allowedFor(n: Node): Boolean = when (this) {
+    EffectType.INNER_SHADOW, EffectType.NOISE, EffectType.BACKGROUND_BLUR -> n.type != NodeType.TEXT && n.type != NodeType.GROUP && n.type != NodeType.LINE
+    EffectType.DROP_SHADOW -> n.type != NodeType.GROUP
+    EffectType.LAYER_BLUR -> true
+}
+
+private fun Effect.summary(): String = when (type) {
+    EffectType.DROP_SHADOW, EffectType.INNER_SHADOW -> "${fmt(x)}, ${fmt(y)} · ${fmt(blur)}" + if (spread != 0f) " · ${fmt(spread)}" else ""
+    EffectType.LAYER_BLUR, EffectType.BACKGROUND_BLUR -> fmt(blur)
+    EffectType.NOISE -> "${fmt(size)} · ${(density * 100).roundToInt()}%"
+}
+
+/** Figma-style effect stack: add any number of shadows, blurs and noise, each in its own collapsible card. */
 @Composable
 private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
-    val sh = n.shadow
-    SwitchRow(tr("Drop shadow", "Тень"), sh != null) { on -> state.updateSelected { it.copy(shadow = if (on) ElevationPresets[2] else null) } }
-    if (sh == null) return
-    Text(tr("Material elevation", "Уровни Material"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
-    ChipRow(ElevationPresets.mapIndexed { i, s -> s to tr("Level ${i + 1}", "Уровень ${i + 1}") }, ElevationPresets.firstOrNull { it.y == sh.y && it.blur == sh.blur }) { p ->
-        state.updateSelected { it.copy(shadow = p.copy(color = it.shadow?.color ?: p.color)) }
+    val list = n.allEffects()
+    var open by remember(n.id) { mutableStateOf(if (list.isEmpty()) -1 else list.lastIndex) }
+    fun update(key: String?, f: (List<Effect>) -> List<Effect>) {
+        val upd: (Node) -> Node = { nn -> nn.copy(shadow = null, effects = f(nn.allEffects())) }
+        if (key != null) state.updateSelected(key, upd) else state.updateSelected(f = upd)
     }
-    FieldRow {
-        NumberField("X", sh.x, { v -> state.updateSelected("sh-x") { it.copy(shadow = it.shadow?.copy(x = v)) } }, Modifier.weight(1f))
-        NumberField("Y", sh.y, { v -> state.updateSelected("sh-y") { it.copy(shadow = it.shadow?.copy(y = v)) } }, Modifier.weight(1f))
-        NumberField(tr("Blur", "Размытие"), sh.blur, { v -> state.updateSelected("sh-blur") { it.copy(shadow = it.shadow?.copy(blur = v)) } }, Modifier.weight(1.3f), min = 0f)
+    GroupLabel(tr("Add effect", "Добавить эффект"))
+    val types = EffectType.entries.filter { it.allowedFor(n) }
+    ConnectedActions(types.map { t ->
+        Triple(t.icon(), t.title()) {
+            update(null) { it + t.defaultEffect() }
+            open = list.size
+        }
+    })
+    if (list.isEmpty()) {
+        Hint(tr("Effects stack on top of each other, like in Figma. Tap one above to add it.", "Эффекты складываются друг с другом, как в Figma. Нажмите на любой выше, чтобы добавить."))
+        return
     }
-    PaintEditor(
-        state, sh.color, sh.visible, "shadow",
-        onColor = { c, key -> state.updateSelected(key) { nn -> nn.copy(shadow = nn.shadow?.copy(color = c)) } },
-        onToggle = { state.updateSelected { nn -> nn.copy(shadow = nn.shadow?.let { s -> s.copy(visible = !s.visible) }) } },
-        onRemove = { state.updateSelected { it.copy(shadow = null) } },
-        onCustom = { pick(ColorTarget.ShadowColor) },
-    )
+    list.forEachIndexed { i, e ->
+        val expanded = open == i
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = if (expanded) colors.surfaceContainerHigh else colors.surfaceContainer,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).animateContentSize(Motion.smooth()),
+        ) {
+            Column {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { open = if (expanded) -1 else i }
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(if (e.visible) colors.secondaryContainer else colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                        Icon(e.type.icon(), null, Modifier.size(20.dp), tint = if (e.visible) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(e.type.title(), style = MaterialTheme.typography.titleSmall, color = if (e.visible) colors.onSurface else colors.onSurfaceVariant)
+                        Text(e.summary(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { update(null) { l -> l.mapIndexed { j, x -> if (j == i) x.copy(visible = !x.visible) else x } } }, modifier = Modifier.size(40.dp)) {
+                        Icon(if (e.visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, tr("Show / hide", "Показать / скрыть"), Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { update(null) { l -> l.filterIndexed { j, _ -> j != i } }; if (open == i) open = -1 }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Outlined.Close, tr("Remove", "Убрать"), Modifier.size(20.dp))
+                    }
+                    val rot by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, Motion.smooth(), label = "chev")
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.padding(end = 8.dp).size(20.dp).graphicsLayer { rotationZ = rot }, tint = colors.onSurfaceVariant)
+                }
+                if (expanded) {
+                    Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EffectEditor(state, e, i, { key, f -> update(key) { l -> l.mapIndexed { j, x -> if (j == i) f(x) else x } } }, pick)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectEditor(state: EditorState, e: Effect, i: Int, upd: (String?, (Effect) -> Effect) -> Unit, pick: (ColorTarget) -> Unit) {
+    when (e.type) {
+        EffectType.DROP_SHADOW, EffectType.INNER_SHADOW -> {
+            if (e.type == EffectType.DROP_SHADOW) {
+                Text(tr("Material elevation", "Уровни Material"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+                ChipRow(ElevationPresets.mapIndexed { k, p -> p to tr("Level ${k + 1}", "Уровень ${k + 1}") }, ElevationPresets.firstOrNull { it.y == e.y && it.blur == e.blur && it.x == e.x }) { p ->
+                    upd(null) { it.copy(x = p.x, y = p.y, blur = p.blur, spread = 0f) }
+                }
+            }
+            FieldRow {
+                NumberField("X", e.x, { v -> upd("fx$i-x") { it.copy(x = v) } }, Modifier.weight(1f))
+                NumberField("Y", e.y, { v -> upd("fx$i-y") { it.copy(y = v) } }, Modifier.weight(1f))
+            }
+            FieldRow {
+                NumberField(tr("Blur", "Размытие"), e.blur, { v -> upd("fx$i-b") { it.copy(blur = v) } }, Modifier.weight(1f), min = 0f)
+                NumberField(tr("Spread", "Растяж."), e.spread, { v -> upd("fx$i-s") { it.copy(spread = v) } }, Modifier.weight(1f))
+            }
+            PaintEditor(
+                state, e.color, e.visible, "fx$i",
+                onColor = { c, key -> upd(key) { it.copy(color = c) } },
+                onToggle = {}, onRemove = {},
+                onCustom = { pick(ColorTarget.EffectColor(i)) },
+                controls = false,
+            )
+        }
+        EffectType.LAYER_BLUR, EffectType.BACKGROUND_BLUR -> {
+            SliderRow(tr("Blur", "Размытие"), e.blur, 0f..100f, fieldRange = 0f..1000f) { v -> upd("fx$i-b") { it.copy(blur = v) } }
+            Hint(
+                if (e.type == EffectType.LAYER_BLUR) tr("Blurs the whole layer, including its contents.", "Размывает весь слой вместе с содержимым.")
+                else tr("Frosts what is behind the layer. Lower the fill opacity to see through it.", "Матовое стекло: размывает всё, что под слоем. Уменьшите прозрачность заливки, чтобы видеть сквозь него.")
+            )
+            if (e.type == EffectType.BACKGROUND_BLUR) {
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = {
+                        state.updateSelected { nn -> nn.copy(fills = nn.fills.map { f -> if (alphaPercent(f.color) > 60f) f.copy(color = withAlpha(f.color, 40f)) else f }) }
+                    }) { Text(tr("Make the fill see-through", "Сделать заливку полупрозрачной")) }
+                }
+            }
+        }
+        EffectType.NOISE -> {
+            SliderRow(tr("Grain size", "Размер зерна"), e.size, 0.5f..8f, fieldRange = 0.5f..16f) { v -> upd("fx$i-size") { it.copy(size = (v * 2).roundToInt() / 2f) } }
+            SliderRow(tr("Density", "Плотность"), (e.density * 100f).roundToInt().toFloat(), 0f..100f, "%") { v -> upd("fx$i-d") { it.copy(density = v / 100f) } }
+            ChipRow(listOf(0xFF000000 to tr("Dark", "Тёмный"), 0xFFFFFFFF to tr("Light", "Светлый")), (e.color or 0xFF000000L).takeIf { it == 0xFF000000 || it == 0xFFFFFFFF }) { c ->
+                upd(null) { it.copy(color = (c and 0x00FFFFFF) or (it.color and 0xFF000000)) }
+            }
+            PaintEditor(
+                state, e.color, e.visible, "fx$i",
+                onColor = { c, key -> upd(key) { it.copy(color = c) } },
+                onToggle = {}, onRemove = {},
+                onCustom = { pick(ColorTarget.EffectColor(i)) },
+                controls = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlendPicker(state: EditorState, n: Node) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.padding(horizontal = H)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(colors.surfaceContainerHighest)
+                .clickable { open = true }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Blend mode", "Режим наложения"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(n.blend.title(), style = MaterialTheme.typography.bodyLarge)
+            }
+            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = colors.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
+            BlendGroups.forEachIndexed { gi, group ->
+                if (gi > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                group.forEach { m ->
+                    DropdownMenuItem(
+                        text = { Text(m.title()) },
+                        leadingIcon = { if (m == n.blend) Icon(Icons.Outlined.Check, null) else Spacer(Modifier.size(24.dp)) },
+                        onClick = { open = false; state.updateSelected { it.copy(blend = m) } },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val BlendGroups = listOf(
+    listOf(LayerBlend.NORMAL),
+    listOf(LayerBlend.DARKEN, LayerBlend.MULTIPLY, LayerBlend.COLOR_BURN),
+    listOf(LayerBlend.LIGHTEN, LayerBlend.SCREEN, LayerBlend.COLOR_DODGE),
+    listOf(LayerBlend.OVERLAY, LayerBlend.SOFT_LIGHT, LayerBlend.HARD_LIGHT),
+    listOf(LayerBlend.DIFFERENCE, LayerBlend.EXCLUSION),
+    listOf(LayerBlend.HUE, LayerBlend.SATURATION, LayerBlend.COLOR, LayerBlend.LUMINOSITY),
+)
+
+fun LayerBlend.title(): String = when (this) {
+    LayerBlend.NORMAL -> tr("Normal", "Обычный")
+    LayerBlend.DARKEN -> tr("Darken", "Затемнение")
+    LayerBlend.MULTIPLY -> tr("Multiply", "Умножение")
+    LayerBlend.COLOR_BURN -> tr("Color burn", "Затемнение основы")
+    LayerBlend.LIGHTEN -> tr("Lighten", "Замена светлым")
+    LayerBlend.SCREEN -> tr("Screen", "Экран")
+    LayerBlend.COLOR_DODGE -> tr("Color dodge", "Осветление основы")
+    LayerBlend.OVERLAY -> tr("Overlay", "Перекрытие")
+    LayerBlend.SOFT_LIGHT -> tr("Soft light", "Мягкий свет")
+    LayerBlend.HARD_LIGHT -> tr("Hard light", "Жёсткий свет")
+    LayerBlend.DIFFERENCE -> tr("Difference", "Разница")
+    LayerBlend.EXCLUSION -> tr("Exclusion", "Исключение")
+    LayerBlend.HUE -> tr("Hue", "Цветовой тон")
+    LayerBlend.SATURATION -> tr("Saturation", "Насыщенность")
+    LayerBlend.COLOR -> tr("Color", "Цветность")
+    LayerBlend.LUMINOSITY -> tr("Luminosity", "Яркость")
 }
 
 // ---------------------------------------------------------------- auto layout
@@ -1251,6 +1501,7 @@ private fun ArrangeBody(state: EditorState, count: Int) {
         Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппир.")) { state.ungroup() },
         Triple(MaketIcons.Frame, tr("Frame it", "Во фрейм")) { state.wrapInFrame() },
         Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут")) { state.addAutoLayout() },
+        Triple(MaketIcons.Components, tr("Component", "Компонент")) { state.saveSelectionAsComponent() },
     ))
     val hidden = sel.all { !it.visible }
     val locked = sel.all { it.locked }
@@ -1385,7 +1636,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
         is ColorTarget.FillAt -> n?.fills?.getOrNull(target.index)?.color?.toColor()
         is ColorTarget.StrokeAt -> n?.strokes?.getOrNull(target.index)?.color?.toColor()
         is ColorTarget.StopAt -> n?.fills?.getOrNull(target.fill)?.stops?.getOrNull(target.stop)?.color?.toColor()
-        ColorTarget.ShadowColor -> n?.shadow?.color?.toColor()
+        is ColorTarget.EffectColor -> n?.allEffects()?.getOrNull(target.index)?.color?.toColor()
         ColorTarget.PageBackground -> canvasBackground(state)
     } ?: Color.Black
     ColorPickerHost(
@@ -1393,7 +1644,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
             is ColorTarget.FillAt -> if (n?.type == NodeType.TEXT) tr("Text color", "Цвет текста") else tr("Fill", "Заливка")
             is ColorTarget.StrokeAt -> tr("Stroke", "Обводка")
             is ColorTarget.StopAt -> tr("Gradient stop", "Точка градиента")
-            ColorTarget.ShadowColor -> tr("Shadow color", "Цвет тени")
+            is ColorTarget.EffectColor -> tr("Effect color", "Цвет эффекта")
             ColorTarget.PageBackground -> tr("Page background", "Фон страницы")
         },
         initial = initial,
@@ -1413,7 +1664,9 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
                         if (i == target.fill) f.copy(stops = f.stops.mapIndexed { j, st -> if (j == target.stop) st.copy(color = v) else st }) else f
                     })
                 }
-                ColorTarget.ShadowColor -> state.updateSelected("shadow-color") { nn -> nn.copy(shadow = (nn.shadow ?: Shadow()).copy(color = v)) }
+                is ColorTarget.EffectColor -> state.updateSelected("effect-color") { nn ->
+                    nn.copy(shadow = null, effects = nn.allEffects().mapIndexed { i, e -> if (i == target.index) e.copy(color = v) else e })
+                }
                 ColorTarget.PageBackground -> state.updatePage("page-bg") { it.copy(background = v) }
             }
         },

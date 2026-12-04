@@ -254,6 +254,46 @@ object MaketIcons {
         }
         fill { circle(12f, 12f, 3f) }
     }
+    val FxDropShadow = icon("FxDropShadow") {
+        fill { roundRect(8f, 8f, 20.5f, 20.5f, 3f) }
+        stroke { roundRect(3.75f, 3.75f, 16.25f, 16.25f, 2.5f) }
+    }
+    val FxInnerShadow = icon("FxInnerShadow") {
+        stroke { roundRect(3.75f, 3.75f, 20.25f, 20.25f, 3f) }
+        fillEvenOdd {
+            moveTo(6.5f, 6.5f); lineTo(17.5f, 6.5f); lineTo(17.5f, 9f); lineTo(9f, 9f); lineTo(9f, 17.5f); lineTo(6.5f, 17.5f); close()
+        }
+    }
+    val FxLayerBlur = icon("FxLayerBlur") {
+        fill { circle(12f, 12f, 4.5f) }
+        fill {
+            circle(12f, 4.5f, 1f); circle(12f, 19.5f, 1f); circle(4.5f, 12f, 1f); circle(19.5f, 12f, 1f)
+            circle(6.7f, 6.7f, 1f); circle(17.3f, 6.7f, 1f); circle(6.7f, 17.3f, 1f); circle(17.3f, 17.3f, 1f)
+        }
+    }
+    val FxBackgroundBlur = icon("FxBackgroundBlur") {
+        stroke { roundRect(3.75f, 5.75f, 20.25f, 18.25f, 3f) }
+        fill {
+            circle(8f, 10f, 1f); circle(12f, 10f, 1f); circle(16f, 10f, 1f)
+            circle(8f, 14f, 1f); circle(12f, 14f, 1f); circle(16f, 14f, 1f)
+        }
+    }
+    val FxNoise = icon("FxNoise") {
+        fill {
+            circle(5f, 5f, 1.1f); circle(10f, 4f, 0.9f); circle(15f, 6f, 1.1f); circle(19.5f, 4.5f, 0.8f)
+            circle(6.5f, 10f, 0.9f); circle(12f, 9.5f, 1.2f); circle(17.5f, 11f, 1f)
+            circle(4f, 15f, 1f); circle(9f, 14.5f, 1.1f); circle(14f, 15.5f, 0.9f); circle(19.5f, 16f, 1.1f)
+            circle(6.5f, 19.5f, 1f); circle(12f, 20f, 0.8f); circle(17f, 19.5f, 1f)
+        }
+    }
+    val Components = icon("Components") {
+        stroke {
+            moveTo(12f, 2.75f); lineTo(15.25f, 6f); lineTo(12f, 9.25f); lineTo(8.75f, 6f); close()
+            moveTo(12f, 14.75f); lineTo(15.25f, 18f); lineTo(12f, 21.25f); lineTo(8.75f, 18f); close()
+            moveTo(6f, 8.75f); lineTo(9.25f, 12f); lineTo(6f, 15.25f); lineTo(2.75f, 12f); close()
+            moveTo(18f, 8.75f); lineTo(21.25f, 12f); lineTo(18f, 15.25f); lineTo(14.75f, 12f); close()
+        }
+    }
     val ShapeBuilder = icon("ShapeBuilder") {
         stroke {
             roundRect(4.25f, 6.25f, 15.75f, 17.75f, 1.75f)

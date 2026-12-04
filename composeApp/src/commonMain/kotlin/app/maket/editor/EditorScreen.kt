@@ -206,6 +206,7 @@ fun EditorScreen(
             drawer.isOpen -> scope.launch { drawer.close() }
             state.editingTextId != null -> state.finishTextEditing()
             state.contextMenuAt != null -> state.contextMenuAt = null
+            state.libraryOpen -> state.libraryOpen = false
             state.shapeBuilder != null -> state.shapeBuilderCancel()
             state.editingPathId != null -> state.finishPen()
             state.tool != Tool.SELECT -> state.tool = Tool.SELECT
@@ -339,6 +340,33 @@ fun EditorScreen(
                             exit = fadeOut(Motion.effects()),
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) { PointEditBar(state) }
+                        // Components button sits right above the layers button
+                        val variantsShown = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools || (state.tool == Tool.SELECT && state.cursorVariants))
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !variantsShown && state.editingPathId == null && state.shapeBuilder == null,
+                            enter = fadeIn(Motion.effects()),
+                            exit = fadeOut(Motion.effects()),
+                        ) {
+                            val libInteraction = remember { MutableInteractionSource() }
+                            val on = state.libraryOpen
+                            val bg by androidx.compose.animation.animateColorAsState(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, Motion.effects(), label = "libbg")
+                            Surface(
+                                onClick = {
+                                    Haptics.play(Haptic.CLICK)
+                                    state.libraryOpen = !state.libraryOpen
+                                    if (state.libraryOpen) state.dockOpen = false
+                                },
+                                shape = CircleShape,
+                                color = bg,
+                                shadowElevation = 3.dp,
+                                interactionSource = libInteraction,
+                                modifier = Modifier.size(48.dp).pressScale(libInteraction, 0.9f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(MaketIcons.Components, tr("Components", "Компоненты"), Modifier.size(22.dp), tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
                         // Fixed-height slot: layers + zoom, or shape variants — swapping never moves the bar below
                         Box(Modifier.fillMaxWidth().height(52.dp)) {
                             val variants = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools || (state.tool == Tool.SELECT && state.cursorVariants))
@@ -396,6 +424,22 @@ fun EditorScreen(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
                         PropertyDock(state)
+                    }
+
+                    // Component library
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.libraryOpen,
+                        enter = slideInVertically(Motion.intOffsetSmooth) { it / 3 } + fadeIn(Motion.effects()),
+                        exit = slideOutVertically(Motion.intOffsetSmooth) { it / 3 } + fadeOut(Motion.effects()),
+                        modifier = Modifier.align(if (expanded) Alignment.BottomStart else Alignment.BottomCenter),
+                    ) {
+                        ComponentsPanel(
+                            state,
+                            compact = !expanded,
+                            onClose = { state.libraryOpen = false },
+                            modifier = if (expanded) Modifier.padding(start = 16.dp, bottom = 16.dp).width(420.dp).fillMaxHeight(0.82f)
+                            else Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp).fillMaxHeight(0.8f),
+                        )
                     }
                 }
                 if (expanded) {
@@ -589,6 +633,7 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
             if (canUngroup) add(Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруп."), act { state.ungroup() }))
             add(Triple(MaketIcons.Frame, tr("Frame", "Фрейм"), act { state.wrapInFrame() }))
             add(Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут"), act { state.addAutoLayout() }))
+            add(Triple(MaketIcons.Components, tr("Component", "Компонент"), act { state.saveSelectionAsComponent() }))
         })
         if (sel.size >= 2) {
             GroupLabel(tr("Combine", "Объединение"))
@@ -860,6 +905,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.X -> state.cut()
             Key.V -> state.paste()
             Key.D -> state.duplicate()
+            Key.K -> if (alt) state.saveSelectionAsComponent() else return false
             Key.A -> state.selectAll()
             Key.G -> when {
                 alt -> state.wrapInFrame()

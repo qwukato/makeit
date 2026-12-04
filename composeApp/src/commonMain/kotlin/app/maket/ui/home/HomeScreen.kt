@@ -507,7 +507,7 @@ private fun Thumbnail(doc: Document, pad: androidx.compose.ui.unit.Dp = 12.dp) {
         val s = min((size.width - padPx * 2) / maxOf(bounds.width, 1f), (size.height - padPx * 2) / maxOf(bounds.height, 1f))
         val ox = (size.width - bounds.width * s) / 2f
         val oy = (size.height - bounds.height * s) / 2f
-        val env = RenderEnv(measurer, doc.images, cache)
+        val env = RenderEnv(measurer, doc.images, cache, background = bg, pixelScale = s)
         withTransform({
             translate(ox, oy)
             scale(s, s, Offset.Zero)

@@ -160,6 +160,8 @@ class EditorState(initial: Document) {
     var selectMode by mutableStateOf(SelectMode.NORMAL)
     /** Variants of the cursor tool are showing above the bar. */
     var cursorVariants by mutableStateOf(false)
+    /** Component library panel. */
+    var libraryOpen by mutableStateOf(false)
     var multiSelect: Boolean
         get() = selectMode == SelectMode.MULTI
         set(v) {
@@ -1167,6 +1169,7 @@ class EditorState(initial: Document) {
     }
 
     fun openDock(section: Section? = null) {
+        libraryOpen = false
         if (selection.isEmpty()) return
         if (section != null) dockSection = section
         dockOpen = true
@@ -1503,7 +1506,7 @@ class EditorState(initial: Document) {
             x = b.left, y = b.top, w = b.width, h = b.height,
             segs = segs, closed = true,
             evenOdd = result.fillType == androidx.compose.ui.graphics.PathFillType.EvenOdd,
-            fills = base.fills.ifEmpty { listOf(Fill(0xFFD9D9D9)) }, strokes = base.strokes, shadow = base.shadow, opacity = base.opacity,
+            fills = base.fills.ifEmpty { listOf(Fill(0xFFD9D9D9)) }, strokes = base.strokes, shadow = base.shadow, effects = base.effects, opacity = base.opacity,
         )
         val ids = roots.map { it.id }.toSet()
         val topIdx = nodes.indexOfLast { it.id in ids }

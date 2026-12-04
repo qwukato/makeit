@@ -1,0 +1,418 @@
+package app.maket.editor
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.maket.model.Node
+import app.maket.model.normalized
+import app.maket.model.unionBounds
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.Motion
+import app.maket.ui.components.RenameDialog
+import app.maket.ui.icons.MaketIcons
+import app.maket.ui.pressScale
+import app.maket.ui.tr
+import kotlinx.coroutines.launch
+import kotlin.math.min
+
+/** Light canvas the previews sit on — components are shown in their real (light) colours in any theme. */
+private val PreviewBg = Color(0xFFF7F2FA)
+
+/**
+ * Component library: Material 3 components built from real layers (frames with auto layout, text, vectors),
+ * plus components saved from this file. Tap a card to drop it in the middle of the view.
+ */
+@Composable
+fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    var tab by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf<LibCategory?>(null) }
+    val measurer = rememberTextMeasurer()
+
+    // Pull-down to dismiss (phone), like the property dock
+    var dragY by remember { mutableStateOf(0f) }
+    val settle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val dismissPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val dragState = rememberDraggableState { d -> dragY = (dragY + d).coerceAtLeast(0f) }
+    val dragMod = if (!compact) Modifier else Modifier.draggable(
+        dragState, Orientation.Vertical,
+        onDragStarted = { settle.snapTo(0f) },
+        onDragStopped = { v ->
+            if (dragY > dismissPx || v > 900f) {
+                Haptics.play(Haptic.CLICK)
+                onClose()
+            } else {
+                val from = dragY
+                scope.launch {
+                    settle.snapTo(from)
+                    settle.animateTo(0f, Motion.smooth()) { dragY = value }
+                }
+            }
+        },
+    )
+
+    Surface(
+        modifier = modifier.graphicsLayer { translationY = dragY },
+        shape = RoundedCornerShape(if (compact) 32.dp else 28.dp),
+        color = colors.surfaceContainerLow,
+        shadowElevation = 8.dp,
+    ) {
+        Column {
+            if (compact) {
+                Box(
+                    Modifier.fillMaxWidth().height(24.dp).then(dragMod)
+                        .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(32.dp, 4.dp).clip(CircleShape).background(colors.onSurfaceVariant.copy(alpha = 0.4f)))
+                }
+            } else Spacer(Modifier.height(12.dp))
+            // Header
+            Row(Modifier.fillMaxWidth().then(dragMod).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(MaketIcons.Components, null, Modifier.size(22.dp), tint = colors.onPrimaryContainer)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Components", "Компоненты"), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        tr("Tap to add · ${M3Library.size} Material 3 components", "Нажмите, чтобы добавить · ${M3Library.size} компонентов M3"),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Search
+            SearchPill(query, { query = it }, Modifier.padding(horizontal = 16.dp))
+            Spacer(Modifier.height(12.dp))
+            // Source
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                val mine = state.document.components.size
+                val opts = listOf(tr("Material 3", "Material 3"), tr("This file", "Этот файл") + if (mine > 0) " · $mine" else "")
+                opts.forEachIndexed { i, label ->
+                    SegmentedButton(
+                        selected = tab == i,
+                        onClick = { tab = i; Haptics.play(Haptic.TICK) },
+                        shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())) },
+                label = "lib-tab",
+                modifier = Modifier.weight(1f, fill = false),
+            ) { t ->
+                if (t == 0) LibraryGrid(state, query, category, { category = it }, compact, onClose, measurer)
+                else SavedGrid(state, query, compact, onClose, measurer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(colors.surfaceContainerHighest).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(tr("Search components", "Поиск компонентов"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+            BasicTextField(
+                value = value, onValueChange = onChange, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить"), Modifier.size(20.dp)) }
+    }
+}
+
+private fun matches(q: String, vararg texts: String): Boolean {
+    if (q.isBlank()) return true
+    val needle = q.trim().lowercase()
+    return texts.any { it.lowercase().contains(needle) }
+}
+
+@Composable
+private fun LibraryGrid(
+    state: EditorState,
+    query: String,
+    category: LibCategory?,
+    onCategory: (LibCategory?) -> Unit,
+    compact: Boolean,
+    onClose: () -> Unit,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column {
+        // Category filter
+        val listState = rememberLazyListState()
+        val fs by androidx.compose.animation.core.animateFloatAsState(if (listState.canScrollBackward) 1f else 0f, Motion.effects(), label = "fs")
+        val fe by androidx.compose.animation.core.animateFloatAsState(if (listState.canScrollForward) 1f else 0f, Motion.effects(), label = "fe")
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().fadingEdges(fs, fe, 24.dp),
+        ) {
+            item {
+                FilterChip(selected = category == null, onClick = { onCategory(null); Haptics.play(Haptic.TICK) }, label = { Text(tr("All", "Все")) })
+            }
+            items(LibCategory.entries.size) { i ->
+                val c = LibCategory.entries[i]
+                FilterChip(selected = category == c, onClick = { onCategory(if (category == c) null else c); Haptics.play(Haptic.TICK) }, label = { Text(c.title) })
+            }
+        }
+        val items = M3Library.filter { (category == null || it.category == category) && matches(query, it.title(), it.note(), it.category.title) }
+        if (items.isEmpty()) {
+            EmptyNote(tr("Nothing found", "Ничего не найдено"), tr("Try another word or category.", "Попробуйте другое слово или категорию."))
+            return@Column
+        }
+        val grouped = items.groupBy { it.category }
+        val gridState = rememberLazyGridState()
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(152.dp),
+            state = gridState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            grouped.forEach { (cat, list) ->
+                if (category == null) {
+                    item(key = "h-${cat.name}", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(cat.title, style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+                    }
+                }
+                items(list.size, key = { list[it].key }) { i ->
+                    val entry = list[i]
+                    val nodes = remember(entry.key) { prepare(entry.build(Offset.Zero), measurer) }
+                    ComponentTile(entry.title(), entry.note(), nodes, measurer, onClick = {
+                        state.insertLibraryItem(entry)
+                        if (compact) onClose()
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedGrid(state: EditorState, query: String, compact: Boolean, onClose: () -> Unit, measurer: androidx.compose.ui.text.TextMeasurer) {
+    val comps = state.document.components.filter { matches(query, it.name) }
+    if (state.document.components.isEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(MaketIcons.Components, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Text(tr("Make your own components", "Создавайте свои компоненты"), style = MaterialTheme.typography.titleMedium)
+            Text(
+                tr("Select layers and save them here to reuse them anywhere in this file.", "Выделите слои и сохраните их сюда, чтобы использовать где угодно в этом файле."),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            FilledTonalButton(onClick = { state.saveSelectionAsComponent() }, enabled = state.selection.isNotEmpty()) {
+                Icon(MaketIcons.Components, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Save selection", "Сохранить выделение"))
+            }
+        }
+        return
+    }
+    Column {
+        if (state.selection.isNotEmpty()) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                FilledTonalButton(onClick = { state.saveSelectionAsComponent() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(MaketIcons.Components, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Save selection as component", "Сохранить выделение как компонент"))
+                }
+            }
+        } else Spacer(Modifier.height(8.dp))
+        if (comps.isEmpty()) {
+            EmptyNote(tr("Nothing found", "Ничего не найдено"), tr("Try another word.", "Попробуйте другое слово."))
+            return@Column
+        }
+        var renaming by remember { mutableStateOf<String?>(null) }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(152.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(comps.size, key = { comps[it].id }) { i ->
+                val c = comps[i]
+                val nodes = remember(c.id, c.nodes) { prepare(c.nodes, measurer) }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    ComponentTile(
+                        c.name, "${c.w.toInt()} × ${c.h.toInt()}", nodes, measurer,
+                        onClick = {
+                            state.insertSavedComponent(c)
+                            state.toast(tr("${c.name} added", "Добавлено: ${c.name}"))
+                            if (compact) onClose()
+                        },
+                        onLongClick = { menu = true; Haptics.play(Haptic.LONG_PRESS) },
+                    )
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
+                        DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; renaming = c.id })
+                        DropdownMenuItem(text = { Text(tr("Delete", "Удалить")) }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; state.deleteSavedComponent(c.id) })
+                    }
+                }
+            }
+        }
+        renaming?.let { id ->
+            val c = state.document.components.firstOrNull { it.id == id }
+            if (c != null) {
+                RenameDialog(
+                    title = tr("Rename component", "Переименовать компонент"),
+                    initial = c.name,
+                    onDismiss = { renaming = null },
+                    onConfirm = { state.renameSavedComponent(id, it); renaming = null },
+                )
+            } else renaming = null
+        }
+    }
+}
+
+@Composable
+private fun EmptyNote(title: String, body: String) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Outlined.Search, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Builds the layers exactly as they will be inserted (texts measured, auto layout applied). */
+private fun prepare(raw: List<Node>, measurer: androidx.compose.ui.text.TextMeasurer): List<Node> =
+    fitTextNodes(raw, measurer).normalized()
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ComponentTile(
+    title: String,
+    note: String,
+    nodes: List<Node>,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val cache = remember { ImageCache() }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pressScale(interaction, 0.96f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surfaceContainer)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                onClick = { Haptics.play(Haptic.CLICK); onClick() },
+                onLongClick = onLongClick,
+            )
+            .padding(6.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(14.dp)).background(PreviewBg)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val roots = nodes.filter { r -> nodes.none { it.id == r.parentId } }
+                val b = unionBounds(roots) ?: return@Canvas
+                val pad = 14.dp.toPx()
+                val s = min(min((size.width - pad * 2) / b.width.coerceAtLeast(1f), (size.height - pad * 2) / b.height.coerceAtLeast(1f)), 1.6f * density)
+                val tree = buildTree(nodes)
+                val env = RenderEnv(measurer, emptyMap(), cache, background = PreviewBg, pixelScale = s)
+                translate((size.width - b.width * s) / 2f, (size.height - b.height * s) / 2f) {
+                    scale(s, s, Offset.Zero) {
+                        translate(-b.left, -b.top) {
+                            roots.forEach { drawNode(it, tree, env) }
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

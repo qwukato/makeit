@@ -46,6 +46,47 @@ data class StrokeStyle(
     val color: Long = 0xFF1D1B20,
     val width: Float = 1f,
     val visible: Boolean = true,
+    /** 0 = center, 1 = inside, 2 = outside. */
+    val align: Int = 0,
+    /** Dash and gap lengths; 0 = solid line. */
+    val dash: Float = 0f,
+    val gap: Float = 0f,
+    /** Round ends and joins. */
+    val round: Boolean = false,
+)
+
+@Serializable
+enum class EffectType { DROP_SHADOW, INNER_SHADOW, LAYER_BLUR, BACKGROUND_BLUR, NOISE }
+
+/** One entry of a layer's effect stack (Figma-style). Blur-only types use [blur] as the radius. */
+@Serializable
+data class Effect(
+    val type: EffectType = EffectType.DROP_SHADOW,
+    val visible: Boolean = true,
+    val color: Long = 0x40000000,
+    val x: Float = 0f,
+    val y: Float = 4f,
+    val blur: Float = 12f,
+    val spread: Float = 0f,
+    /** Noise: grain size in px and how much of the area is covered (0..1). */
+    val size: Float = 1f,
+    val density: Float = 0.5f,
+)
+
+@Serializable
+enum class LayerBlend {
+    NORMAL, DARKEN, MULTIPLY, COLOR_BURN, LIGHTEN, SCREEN, COLOR_DODGE, OVERLAY,
+    SOFT_LIGHT, HARD_LIGHT, DIFFERENCE, EXCLUSION, HUE, SATURATION, COLOR, LUMINOSITY,
+}
+
+/** A selection saved to the file's own component library (coordinates relative to its top-left). */
+@Serializable
+data class SavedComponent(
+    val id: String,
+    val name: String,
+    val nodes: List<Node>,
+    val w: Float,
+    val h: Float,
 )
 
 @Serializable
@@ -140,8 +181,15 @@ data class Node(
     val imgY: Float = 0f,
     val imgW: Float = 0f,
     val imgH: Float = 0f,
+    // Image adjustments, -100..100
+    val exposure: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val temperature: Float = 0f,
     // Effects
-    val shadow: Shadow? = null,
+    val shadow: Shadow? = null, // legacy single shadow, see allEffects()
+    val effects: List<Effect> = emptyList(),
+    val blend: LayerBlend = LayerBlend.NORMAL,
     // Auto layout (frames)
     val layout: AutoLayout? = null,
 ) {
@@ -162,6 +210,7 @@ data class Document(
     val name: String,
     val pages: List<Page>,
     val images: Map<String, String> = emptyMap(), // id -> base64 encoded image
+    val components: List<SavedComponent> = emptyList(),
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val version: Int = 1,
@@ -263,4 +312,11 @@ fun createDocument(name: String, template: DocTemplate?, now: Long): Document {
         createdAt = now,
         updatedAt = now,
     )
+}
+
+
+/** The effect stack, including a shadow saved by older versions. */
+fun Node.allEffects(): List<Effect> {
+    val s = shadow
+    return if (s != null && effects.isEmpty()) listOf(Effect(EffectType.DROP_SHADOW, s.visible, s.color, s.x, s.y, s.blur)) else effects
 }

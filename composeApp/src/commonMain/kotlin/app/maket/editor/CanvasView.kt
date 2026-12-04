@@ -175,7 +175,7 @@ fun EditorCanvas(
         ) {
             drawRect(bg)
             if (state.scale >= 8f) drawPixelGrid(state, if (bg.luminanceApprox() < 0.5f) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f))
-            val env = RenderEnv(measurer, state.document.images, state.imageCache, hiddenTextId = state.editingTextId)
+            val env = RenderEnv(measurer, state.document.images, state.imageCache, hiddenTextId = state.editingTextId, background = bg, pixelScale = state.scale)
             val tree = state.tree
             withTransform({
                 translate(state.offset.x, state.offset.y)

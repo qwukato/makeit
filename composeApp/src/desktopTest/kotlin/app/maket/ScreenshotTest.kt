@@ -156,6 +156,66 @@ class ScreenshotTest {
         }
     }
 
+    private fun effectsDoc(): Document {
+        val base = example
+        fun fx(vararg e: app.maket.model.Effect) = e.toList()
+        val T = app.maket.model.EffectType.DROP_SHADOW
+        val nodes = listOf(
+            app.maket.model.Node("bg1", app.maket.model.NodeType.ELLIPSE, "Blob 1", null, 380f, 20f, 160f, 160f, fills = listOf(app.maket.model.Fill(0xFF6750A4))),
+            app.maket.model.Node("bg2", app.maket.model.NodeType.RECT, "Blob 2", null, 470f, 90f, 140f, 120f, cornerRadius = 30f, fills = listOf(app.maket.model.Fill(0xFFFFB4AB))),
+            app.maket.model.Node("glass", app.maket.model.NodeType.RECT, "Glass", null, 420f, 60f, 200f, 120f, cornerRadius = 24f,
+                fills = listOf(app.maket.model.Fill(0x66FFFFFF)), strokes = listOf(app.maket.model.StrokeStyle(0x80FFFFFF, 1f, align = 1)),
+                effects = fx(app.maket.model.Effect(app.maket.model.EffectType.BACKGROUND_BLUR, blur = 24f))),
+            app.maket.model.Node("drop", app.maket.model.NodeType.RECT, "Drop", null, 20f, 20f, 140f, 100f, cornerRadius = 16f, fills = listOf(app.maket.model.Fill(0xFFFFFFFF)),
+                effects = fx(app.maket.model.Effect(T, color = 0x40000000, y = 8f, blur = 24f, spread = 2f))),
+            app.maket.model.Node("inner", app.maket.model.NodeType.RECT, "Inner", null, 200f, 20f, 140f, 100f, cornerRadius = 16f, fills = listOf(app.maket.model.Fill(0xFFEADDFF)),
+                effects = fx(app.maket.model.Effect(app.maket.model.EffectType.INNER_SHADOW, color = 0x806750A4, x = 0f, y = 4f, blur = 12f))),
+            app.maket.model.Node("blur", app.maket.model.NodeType.STAR, "Blurred", null, 20f, 170f, 140f, 140f, fills = listOf(app.maket.model.Fill(0xFF7D5260)),
+                effects = fx(app.maket.model.Effect(app.maket.model.EffectType.LAYER_BLUR, blur = 10f))),
+            app.maket.model.Node("noise", app.maket.model.NodeType.RECT, "Noise", null, 200f, 170f, 140f, 140f, cornerRadius = 70f, fills = listOf(app.maket.model.Fill(0xFFCCC2DC)),
+                effects = fx(app.maket.model.Effect(app.maket.model.EffectType.NOISE, color = 0x80000000, size = 2f, density = 0.45f))),
+            app.maket.model.Node("dash", app.maket.model.NodeType.RECT, "Dashed", null, 380f, 230f, 140f, 80f, cornerRadius = 12f,
+                strokes = listOf(app.maket.model.StrokeStyle(0xFF6750A4, 2f, dash = 8f, gap = 6f, round = true))),
+            app.maket.model.Node("mult", app.maket.model.NodeType.ELLIPSE, "Multiply", null, 560f, 230f, 100f, 100f, fills = listOf(app.maket.model.Fill(0xFF7FCFFF)), blend = app.maket.model.LayerBlend.MULTIPLY),
+            app.maket.model.Node("mult2", app.maket.model.NodeType.ELLIPSE, "Base", null, 510f, 240f, 100f, 100f, fills = listOf(app.maket.model.Fill(0xFFFFD8E4))),
+        )
+        // base under the multiply circle must come first
+        val ordered = nodes.filter { it.id != "mult" } + nodes.first { it.id == "mult" }
+        return base.copy(pages = listOf(base.pages.first().copy(nodes = ordered)))
+    }
+
+    @Test
+    fun effectsShowcase() = shot("effects", 1200, 800, 1f) {
+        Themed { EditorScreen(effectsDoc(), AppSettings(showHints = false), {}, {}, {}) }
+    }
+
+    @Test
+    fun componentsPanelPhone() = shot("components_phone", 412 * 2, 900 * 2, 2f) {
+        Themed {
+            val doc = fitted()
+            val st = remember { EditorState(doc) }
+            app.maket.editor.ComponentsPanel(st, compact = true, onClose = {}, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    @Test
+    fun componentsPanelDarkRu() = shot("components_dark_ru", 420 * 2, 900 * 2, 2f, ru = true) {
+        Themed(dark = true) {
+            val doc = fitted()
+            val st = remember { EditorState(doc) }
+            app.maket.editor.ComponentsPanel(st, compact = false, onClose = {}, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    @Test
+    fun effectsPanelPhone() = shot("dock_effects", 412 * 2, 900 * 2, 2f) {
+        Themed {
+            val doc = remember { effectsDoc() }
+            val st = remember { EditorState(doc).apply { selection = setOf("drop"); dockOpen = true; dockSection = app.maket.editor.Section.EFFECTS } }
+            app.maket.editor.PropertyDock(st)
+        }
+    }
+
     @Test
     fun arrangePanel() = shot("panel_desktop", 340 * 2, 1600 * 2, 2f) {
         Themed {

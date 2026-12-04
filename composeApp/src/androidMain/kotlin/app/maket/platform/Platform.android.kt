@@ -1,5 +1,8 @@
 package app.maket.platform
 
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -201,4 +204,50 @@ actual fun drawNativeShadow(
     }
     canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)
     return true
+}
+
+
+actual fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurredLayer(
+    bounds: androidx.compose.ui.geometry.Rect,
+    radius: Float,
+    pixelScale: Float,
+    content: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
+): Boolean {
+    if (Build.VERSION.SDK_INT < 31) return false
+    var ok = false
+    val outer = this
+    drawIntoCanvas { c ->
+        val nc = c.nativeCanvas
+        if (!nc.isHardwareAccelerated) return@drawIntoCanvas
+        val pad = radius * 1.5f + 2f
+        val r = androidx.compose.ui.geometry.Rect(bounds.left - pad, bounds.top - pad, bounds.right + pad, bounds.bottom + pad)
+        // Record at device resolution so the blurred result stays sharp when zoomed in
+        var s = pixelScale.coerceAtLeast(0.01f)
+        val maxSide = 4096f
+        if (r.width * s > maxSide) s = maxSide / r.width
+        if (r.height * s > maxSide) s = maxSide / r.height
+        val wpx = kotlin.math.ceil(r.width * s).toInt().coerceAtLeast(1)
+        val hpx = kotlin.math.ceil(r.height * s).toInt().coerceAtLeast(1)
+        val node = android.graphics.RenderNode("blur")
+        node.setPosition(0, 0, wpx, hpx)
+        val rc = node.beginRecording()
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+            outer, outer.layoutDirection, androidx.compose.ui.graphics.Canvas(rc), androidx.compose.ui.geometry.Size(wpx.toFloat(), hpx.toFloat()),
+        ) {
+            scale(s, s, androidx.compose.ui.geometry.Offset.Zero) {
+                translate(-r.left, -r.top) { content() }
+            }
+        }
+        node.endRecording()
+        val sigma = (radius / 2f * s).coerceAtLeast(0.01f)
+        node.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(sigma, sigma, android.graphics.Shader.TileMode.DECAL))
+        nc.save()
+        nc.translate(r.left, r.top)
+        nc.scale(1f / s, 1f / s)
+        nc.drawRenderNode(node)
+        nc.restore()
+        node.discardDisplayList()
+        ok = true
+    }
+    return ok
 }

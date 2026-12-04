@@ -49,6 +49,12 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import app.maket.model.withSize
+import app.maket.platform.drawBlurredLayer
+import app.maket.model.bounds
+import app.maket.model.allEffects
+import kotlin.math.pow
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -123,7 +129,15 @@ class RenderEnv(
     val images: Map<String, String>,
     val imageCache: ImageCache,
     val hiddenTextId: String? = null,
-)
+    /** What is behind everything (used by background blur). */
+    val background: Color = Color.Transparent,
+    /** World units → device pixels, so blurred layers are rendered at full resolution. */
+    val pixelScale: Float = 1f,
+) {
+    /** Everything painted so far, in order — background blur re-paints it blurred. */
+    val drawn = mutableListOf<Node>()
+    var inBackdrop = false
+}
 
 /** Outline path of a node in world coordinates (rotation not applied). */
 fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
@@ -248,51 +262,168 @@ fun DrawScope.drawFill(path: Path, f: app.maket.model.Fill, node: Node, alpha: F
     if (b != null) drawPath(path, b, alpha = alpha) else drawPath(path, f.color.toColor(), alpha = alpha)
 }
 
-fun DrawScope.drawShadow(node: Node, alpha: Float) {
-    val s = node.shadow ?: return
-    if (!s.visible) return
-    val color = s.color.toColor()
-    var blurred = false
-    drawIntoCanvas { canvas ->
-        blurred = drawNativeShadow(canvas, node.outline(), color.copy(alpha = color.alpha * alpha), s.blur, s.x, s.y)
-    }
-    if (blurred) return
-    val path = node.outline(s.x, s.y)
-    drawIntoCanvas { canvas ->
-        val paint = Paint()
-        paint.color = color
-        paint.alpha = paint.alpha * alpha
-        blurred = applyBlur(paint, s.blur)
-        if (blurred) canvas.drawPath(path, paint)
-    }
-    if (!blurred) {
-        // Older Android: gaussian-weighted stacked strokes for a smooth, band-free fall-off.
-        val steps = 24
-        val base = color.alpha * alpha
-        val sigma = steps / 2.6f
-        var total = 0f
-        val weights = FloatArray(steps) { i -> kotlin.math.exp(-(i * i) / (2f * sigma * sigma)).also { total += it } }
-        drawPath(path, color.copy(alpha = base * 0.55f))
-        for (i in steps - 1 downTo 0) {
-            val w = s.blur * 2f * (i + 1) / steps
-            drawPath(path, color.copy(alpha = (base * weights[i] / total).coerceIn(0f, 1f)), style = Stroke(width = w, join = StrokeJoin.Round))
+/** Paints the blurred shadow of [path] moved by (dx, dy). */
+fun DrawScope.drawShadowPath(path: Path, color: Color, blur: Float, dx: Float, dy: Float) {
+    var done = false
+    drawIntoCanvas { canvas -> done = drawNativeShadow(canvas, path, color, blur, dx, dy) }
+    if (done) return
+    withTransform({ translate(dx, dy) }) {
+        drawIntoCanvas { canvas ->
+            val paint = Paint()
+            paint.color = color
+            if (applyBlur(paint, blur)) {
+                canvas.drawPath(path, paint)
+                done = true
+            }
+        }
+        if (!done) {
+            // Older Android: gaussian-weighted stacked strokes for a smooth, band-free fall-off.
+            val steps = 24
+            val base = color.alpha
+            val sigma = steps / 2.6f
+            var total = 0f
+            val weights = FloatArray(steps) { i -> kotlin.math.exp(-(i * i) / (2f * sigma * sigma)).also { total += it } }
+            drawPath(path, color.copy(alpha = base * 0.55f))
+            for (i in steps - 1 downTo 0) {
+                val w = blur * 2f * (i + 1) / steps
+                drawPath(path, color.copy(alpha = (base * weights[i] / total).coerceIn(0f, 1f)), style = Stroke(width = w, join = StrokeJoin.Round))
+            }
         }
     }
 }
 
-private fun DrawScope.drawFillsAndStrokes(node: Node, path: Path, alpha: Float) {
+/** The node grown (or shrunk) by [s] on every side — used for shadow spread. */
+fun Node.inflated(s: Float): Node {
+    if (s == 0f) return this
+    val nw = max(0.01f, w + 2 * s)
+    val nh = max(0.01f, h + 2 * s)
+    val base = if (points.isNotEmpty() || segs.isNotEmpty()) withSize(nw, nh) else copy(w = nw, h = nh)
+    return base.copy(
+        x = x - s, y = y - s,
+        cornerRadius = if (cornerRadius > 0f) max(0f, cornerRadius + s) else 0f,
+        cornerRadii = cornerRadii.map { if (it > 0f) max(0f, it + s) else it },
+    )
+}
+
+private fun DrawScope.drawDropShadows(node: Node, fx: List<app.maket.model.Effect>, alpha: Float) {
+    fx.forEach { e ->
+        if (!e.visible || e.type != app.maket.model.EffectType.DROP_SHADOW) return@forEach
+        val color = e.color.toColor()
+        drawShadowPath(node.inflated(e.spread).outline(), color.copy(alpha = color.alpha * alpha), e.blur, e.x, e.y)
+    }
+}
+
+private fun DrawScope.drawInnerShadows(node: Node, path: Path, fx: List<app.maket.model.Effect>, alpha: Float) {
+    fx.forEach { e ->
+        if (!e.visible || e.type != app.maket.model.EffectType.INNER_SHADOW) return@forEach
+        val color = e.color.toColor()
+        val m = e.blur * 2f + abs(e.x) + abs(e.y) + abs(e.spread) + 16f
+        val inv = Path().apply {
+            addRect(Rect(node.x - m, node.y - m, node.x + node.w + m, node.y + node.h + m))
+            addPath(node.inflated(-e.spread).outline())
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+        }
+        clipPath(path) { drawShadowPath(inv, color.copy(alpha = color.alpha * alpha), e.blur, e.x, e.y) }
+    }
+}
+
+private fun DrawScope.drawNoise(path: Path, fx: List<app.maket.model.Effect>, alpha: Float) {
+    fx.forEach { e ->
+        if (!e.visible || e.type != app.maket.model.EffectType.NOISE) return@forEach
+        val tile = NoiseTiles.tile(e.size, e.density, e.color)
+        val brush = androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+        drawPath(path, brush, alpha = alpha)
+    }
+}
+
+/** Deterministic grain tiles for the Noise effect (128 × 128 world units, repeated). */
+object NoiseTiles {
+    private val cache = HashMap<String, ImageBitmap>()
+    fun tile(size: Float, density: Float, color: Long): ImageBitmap {
+        val cell = size.coerceIn(0.5f, 16f)
+        val d = density.coerceIn(0f, 1f)
+        val key = "$cell/$d/$color"
+        return cache.getOrPut(key) {
+            val px = 128
+            val img = ImageBitmap(px, px)
+            val canvas = androidx.compose.ui.graphics.Canvas(img)
+            val paint = Paint().apply { this.color = color.toColor() }
+            val rnd = kotlin.random.Random(7)
+            val n = (px / cell).toInt().coerceAtLeast(1)
+            for (i in 0 until n) for (j in 0 until n) {
+                if (rnd.nextFloat() < d) {
+                    paint.alpha = 0.35f + rnd.nextFloat() * 0.65f
+                    canvas.drawRect(i * cell, j * cell, (i + 1) * cell, (j + 1) * cell, paint)
+                }
+            }
+            if (cache.size > 32) cache.clear()
+            img
+        }
+    }
+}
+
+/** World-space box covering a node and everything it paints (children of unclipped frames, groups). */
+fun subtreeBounds(node: Node, tree: Map<String?, List<Node>>): Rect {
+    var r = node.bounds()
+    if (node.type == NodeType.GROUP || (node.type == NodeType.FRAME && !node.clip)) {
+        tree[node.id]?.forEach { k -> r = r.union(subtreeBounds(k, tree)) }
+    }
+    node.allEffects().filter { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }.forEach { e ->
+        val g = e.blur * 1.5f + abs(e.spread)
+        r = r.union(Rect(r.left + e.x - g, r.top + e.y - g, r.right + e.x + g, r.bottom + e.y + g))
+    }
+    return r
+}
+
+private fun Rect.union(o: Rect) = Rect(min(left, o.left), min(top, o.top), max(right, o.right), max(bottom, o.bottom))
+
+/** Background blur: what is already painted behind the shape, blurred, seen through it. */
+private fun DrawScope.drawBackgroundBlur(node: Node, path: Path, fx: List<app.maket.model.Effect>, tree: Map<String?, List<Node>>, env: RenderEnv) {
+    if (env.inBackdrop) return
+    val e = fx.firstOrNull { it.visible && it.type == app.maket.model.EffectType.BACKGROUND_BLUR && it.blur > 0f } ?: return
+    val c = node.center()
+    val history = env.drawn.toList()
+    withTransform({
+        rotate(node.rotation, c)
+        clipPath(path)
+        rotate(-node.rotation, c)
+    }) {
+        env.inBackdrop = true
+        try {
+            drawBlurredLayer(node.bounds(), e.blur, env.pixelScale) {
+                if (env.background.alpha > 0f) drawRect(env.background, Offset(node.x - e.blur * 3f, node.y - e.blur * 3f), Size(node.w + e.blur * 6f, node.h + e.blur * 6f))
+                history.forEach { drawNode(it, tree, env) }
+            }
+        } finally {
+            env.inBackdrop = false
+        }
+    }
+}
+
+/** Strokes with alignment (inside / center / outside), dashes and round caps. */
+fun DrawScope.drawStrokeStyled(path: Path, s: app.maket.model.StrokeStyle, alpha: Float, open: Boolean) {
+    if (!s.visible || s.width <= 0f) return
+    val effect = if (s.dash > 0f) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(s.dash, max(0.5f, if (s.gap > 0f) s.gap else s.dash))) else null
+    val round = s.round || open
+    val inside = !open && s.align == 1
+    val outside = !open && s.align == 2
+    val w = if (inside || outside) s.width * 2f else s.width
+    val style = Stroke(width = w, cap = if (round) StrokeCap.Round else StrokeCap.Butt, join = if (round) StrokeJoin.Round else StrokeJoin.Miter, pathEffect = effect)
+    when {
+        inside -> clipPath(path) { drawPath(path, s.color.toColor(), alpha = alpha, style = style) }
+        outside -> clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { drawPath(path, s.color.toColor(), alpha = alpha, style = style) }
+        else -> drawPath(path, s.color.toColor(), alpha = alpha, style = style)
+    }
+}
+
+private fun DrawScope.drawFillsAndStrokes(node: Node, path: Path, alpha: Float, fx: List<app.maket.model.Effect>) {
     val isOpenPath = (node.type == NodeType.LINE) || (node.type == NodeType.PATH && !node.closed)
     if (!isOpenPath) {
         node.fills.forEach { f -> if (f.visible) drawFill(path, f, node, alpha) }
+        drawNoise(path, fx, alpha)
+        drawInnerShadows(node, path, fx, alpha)
     }
-    node.strokes.forEach { s ->
-        if (s.visible && s.width > 0f) {
-            drawPath(
-                path, s.color.toColor(), alpha = alpha,
-                style = Stroke(width = s.width, cap = if (isOpenPath) StrokeCap.Round else StrokeCap.Butt, join = StrokeJoin.Round),
-            )
-        }
-    }
+    node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, isOpenPath) }
     if (node.type == NodeType.LINE && node.arrowEnd && node.points.size >= 2) {
         val a = node.points[node.points.size - 2]
         val b = node.points.last()
@@ -311,6 +442,7 @@ private fun DrawScope.drawFillsAndStrokes(node: Node, path: Path, alpha: Float) 
 fun DrawScope.drawImageNode(node: Node, env: RenderEnv, alpha: Float) {
     val bmp = env.imageCache.get(node.imageId, env.images)
     val path = node.outline()
+    val filter = node.imageColorFilter()
     clipPath(path) {
         if (bmp == null) {
             drawRect(Color(0xFFE6E0E9), Offset(node.x, node.y), Size(node.w, node.h), alpha = alpha)
@@ -324,6 +456,7 @@ fun DrawScope.drawImageNode(node: Node, env: RenderEnv, alpha: Float) {
                 dstOffset = IntOffset(l.roundToInt(), t.roundToInt()),
                 dstSize = IntSize(max(1, w.roundToInt()), max(1, h.roundToInt())),
                 alpha = alpha,
+                colorFilter = filter,
             )
             when (node.imageScale) {
                 app.maket.model.ImageScale.STRETCH -> drawInto(node.x, node.y, node.w, node.h)
@@ -345,9 +478,25 @@ fun DrawScope.drawImageNode(node: Node, env: RenderEnv, alpha: Float) {
             }
         }
     }
-    node.strokes.forEach { s ->
-        if (s.visible && s.width > 0f) drawPath(path, s.color.toColor(), alpha = alpha, style = Stroke(s.width))
-    }
+}
+
+private fun app.maket.model.LayerBlend.toBlendMode(): androidx.compose.ui.graphics.BlendMode = when (this) {
+    app.maket.model.LayerBlend.NORMAL -> androidx.compose.ui.graphics.BlendMode.SrcOver
+    app.maket.model.LayerBlend.DARKEN -> androidx.compose.ui.graphics.BlendMode.Darken
+    app.maket.model.LayerBlend.MULTIPLY -> androidx.compose.ui.graphics.BlendMode.Multiply
+    app.maket.model.LayerBlend.COLOR_BURN -> androidx.compose.ui.graphics.BlendMode.ColorBurn
+    app.maket.model.LayerBlend.LIGHTEN -> androidx.compose.ui.graphics.BlendMode.Lighten
+    app.maket.model.LayerBlend.SCREEN -> androidx.compose.ui.graphics.BlendMode.Screen
+    app.maket.model.LayerBlend.COLOR_DODGE -> androidx.compose.ui.graphics.BlendMode.ColorDodge
+    app.maket.model.LayerBlend.OVERLAY -> androidx.compose.ui.graphics.BlendMode.Overlay
+    app.maket.model.LayerBlend.SOFT_LIGHT -> androidx.compose.ui.graphics.BlendMode.Softlight
+    app.maket.model.LayerBlend.HARD_LIGHT -> androidx.compose.ui.graphics.BlendMode.Hardlight
+    app.maket.model.LayerBlend.DIFFERENCE -> androidx.compose.ui.graphics.BlendMode.Difference
+    app.maket.model.LayerBlend.EXCLUSION -> androidx.compose.ui.graphics.BlendMode.Exclusion
+    app.maket.model.LayerBlend.HUE -> androidx.compose.ui.graphics.BlendMode.Hue
+    app.maket.model.LayerBlend.SATURATION -> androidx.compose.ui.graphics.BlendMode.Saturation
+    app.maket.model.LayerBlend.COLOR -> androidx.compose.ui.graphics.BlendMode.Color
+    app.maket.model.LayerBlend.LUMINOSITY -> androidx.compose.ui.graphics.BlendMode.Luminosity
 }
 
 /** Draws [node] and its subtree. [tree] maps parent id to ordered children. */
@@ -355,6 +504,26 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
     if (!node.visible) return
     val alpha = (parentAlpha * node.opacity).coerceIn(0f, 1f)
     if (alpha <= 0.001f) return
+    val fx = node.allEffects()
+    val layerBlur = fx.firstOrNull { it.visible && it.type == app.maket.model.EffectType.LAYER_BLUR && it.blur > 0.3f }
+    val body: DrawScope.() -> Unit = {
+        if (layerBlur != null) {
+            val ok = drawBlurredLayer(subtreeBounds(node, tree), layerBlur.blur, env.pixelScale) { drawNodeBody(node, fx, tree, env, alpha) }
+            if (!ok) drawNodeBody(node, fx, tree, env, alpha)
+        } else drawNodeBody(node, fx, tree, env, alpha)
+    }
+    if (node.blend != app.maket.model.LayerBlend.NORMAL) {
+        drawIntoCanvas { c ->
+            val p = Paint().apply { blendMode = node.blend.toBlendMode() }
+            c.saveLayer(subtreeBounds(node, tree).inflate(4f), p)
+            body()
+            c.restore()
+        }
+    } else body()
+    if (!env.inBackdrop && node.type != NodeType.GROUP && node.type != NodeType.FRAME) env.drawn += node
+}
+
+private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>, tree: Map<String?, List<Node>>, env: RenderEnv, alpha: Float) {
     val c = node.center()
     when (node.type) {
         NodeType.GROUP -> {
@@ -362,10 +531,15 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
         }
         NodeType.FRAME -> {
             val path = node.outline()
+            drawBackgroundBlur(node, path, fx, tree, env)
             rotate(node.rotation, c) {
-                drawShadow(node, alpha)
+                drawDropShadows(node, fx, alpha)
                 node.fills.forEach { f -> if (f.visible) drawFill(path, f, node, alpha) }
+                drawNoise(path, fx, alpha)
+                drawInnerShadows(node, path, fx, alpha)
             }
+            // The frame's own paint is part of what children with background blur see
+            if (!env.inBackdrop) env.drawn += node.copy(id = node.id + "#fill", effects = emptyList(), shadow = null, strokes = emptyList())
             val kids = tree[node.id].orEmpty()
             if (kids.isNotEmpty()) {
                 if (node.clip) {
@@ -381,9 +555,7 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
                 }
             }
             rotate(node.rotation, c) {
-                node.strokes.forEach { s ->
-                    if (s.visible && s.width > 0f) drawPath(path, s.color.toColor(), alpha = alpha, style = Stroke(s.width))
-                }
+                node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false) }
             }
         }
         NodeType.TEXT -> {
@@ -391,7 +563,7 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
             rotate(node.rotation, c) {
                 val layout = env.measurer.layoutNode(node)
                 val tl = Offset(node.x, node.y)
-                val sh = node.shadow?.takeIf { it.visible }?.let {
+                val sh = fx.firstOrNull { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }?.let {
                     androidx.compose.ui.graphics.Shadow(it.color.toColor(), Offset(it.x, it.y), it.blur)
                 }
                 val fills = node.fills.filter { it.visible }
@@ -407,13 +579,24 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
                 }
             }
         }
-        NodeType.IMAGE -> rotate(node.rotation, c) {
-            drawShadow(node, alpha)
-            drawImageNode(node, env, alpha)
+        NodeType.IMAGE -> {
+            val path = node.outline()
+            drawBackgroundBlur(node, path, fx, tree, env)
+            rotate(node.rotation, c) {
+                drawDropShadows(node, fx, alpha)
+                drawImageNode(node, env, alpha)
+                drawNoise(path, fx, alpha)
+                drawInnerShadows(node, path, fx, alpha)
+                node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false) }
+            }
         }
-        else -> rotate(node.rotation, c) {
-            drawShadow(node, alpha)
-            drawFillsAndStrokes(node, node.outline(), alpha)
+        else -> {
+            val path = node.outline()
+            drawBackgroundBlur(node, path, fx, tree, env)
+            rotate(node.rotation, c) {
+                drawDropShadows(node, fx, alpha)
+                drawFillsAndStrokes(node, path, alpha, fx)
+            }
         }
     }
 }
@@ -433,3 +616,25 @@ fun fitTextNodes(list: List<Node>, m: TextMeasurer): List<Node> = list.map { n -
 
 fun app.maket.model.Document.withFittedTexts(m: TextMeasurer): app.maket.model.Document =
     copy(pages = pages.map { p -> p.copy(nodes = fitTextNodes(p.nodes, m).normalized()) })
+
+
+/** Exposure, contrast, saturation and temperature as one colour matrix (null when untouched). */
+fun Node.imageColorFilter(): androidx.compose.ui.graphics.ColorFilter? {
+    if (exposure == 0f && contrast == 0f && saturation == 0f && temperature == 0f) return null
+    val m = androidx.compose.ui.graphics.ColorMatrix()
+    // Saturation
+    m.setToSaturation(1f + saturation / 100f)
+    // Contrast around mid grey, then exposure as a gain
+    val k = 1f + contrast / 100f
+    val gain = 2f.pow(exposure / 50f)
+    val off = 128f * (1f - k)
+    val warm = temperature / 100f * 30f
+    val cm = androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
+        k * gain, 0f, 0f, 0f, off + warm,
+        0f, k * gain, 0f, 0f, off,
+        0f, 0f, k * gain, 0f, off - warm,
+        0f, 0f, 0f, 1f, 0f,
+    ))
+    m.timesAssign(cm)
+    return androidx.compose.ui.graphics.ColorFilter.colorMatrix(m)
+}
