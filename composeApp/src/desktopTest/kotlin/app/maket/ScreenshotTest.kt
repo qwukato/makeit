@@ -22,6 +22,7 @@ import app.maket.model.Document
 import app.maket.model.DocumentMeta
 import app.maket.model.Example
 import app.maket.model.normalized
+import app.maket.editor.insertLibraryItem
 import app.maket.ui.AppLanguage
 import app.maket.ui.I18n
 import app.maket.ui.home.HomeScreen
@@ -238,6 +239,48 @@ class ScreenshotTest {
                 example.copy(pages = listOf(example.pages.first().copy(nodes = nodes, background = 0xFFFEF7FF)))
             }
             EditorScreen(doc, AppSettings(showHints = false), {}, {}, {})
+        }
+    }
+
+    @Test
+    fun shapesTab() = shot("library_shapes", 412 * 2, 900 * 2, 2f) {
+        Themed {
+            val doc = fitted()
+            val st = remember { EditorState(doc).apply { libraryTab = 1 } }
+            app.maket.editor.ComponentsPanel(st, compact = true, onClose = {}, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    @Test
+    fun iconsTab() = shot("library_icons", 412 * 2, 900 * 2, 2f) {
+        Themed(dark = true) {
+            val doc = fitted()
+            val st = remember { EditorState(doc).apply { libraryTab = 2 } }
+            app.maket.editor.ComponentsPanel(st, compact = true, onClose = {}, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    @Test
+    fun colorPicker() = shot("color_picker", 412 * 2, 1400 * 2, 2f, ru = true) {
+        Themed {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                app.maket.editor.ColorPickerContent(androidx.compose.ui.graphics.Color(0xFF6750A4), {}, listOf(0xFFFFFFFF, 0xFF1D1B20, 0xFFD0BCFF))
+            }
+        }
+    }
+
+    @Test
+    fun componentDock() = shot("dock_component", 412 * 2, 900 * 2, 2f) {
+        Themed {
+            val doc = fitted()
+            val st = remember {
+                EditorState(doc).apply {
+                    insertLibraryItem(app.maket.editor.M3Library.first { it.key == "btn-filled" })
+                    dockOpen = true
+                    dockSection = app.maket.editor.Section.COMPONENT
+                }
+            }
+            app.maket.editor.PropertyDock(st)
         }
     }
 
