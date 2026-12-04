@@ -1153,6 +1153,14 @@ fun EffectType.title(): String = when (this) {
     EffectType.NOISE -> tr("Noise", "Шум")
 }
 
+fun EffectType.shortTitle(): String = when (this) {
+    EffectType.DROP_SHADOW -> tr("Shadow", "Тень")
+    EffectType.INNER_SHADOW -> tr("Inner", "Внутр.")
+    EffectType.LAYER_BLUR -> tr("Blur", "Размытие")
+    EffectType.BACKGROUND_BLUR -> tr("Backdrop", "Фон")
+    EffectType.NOISE -> tr("Noise", "Шум")
+}
+
 fun EffectType.icon(): ImageVector = when (this) {
     EffectType.DROP_SHADOW -> MaketIcons.FxDropShadow
     EffectType.INNER_SHADOW -> MaketIcons.FxInnerShadow
@@ -1193,7 +1201,7 @@ private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit
     GroupLabel(tr("Add effect", "Добавить эффект"))
     val types = EffectType.entries.filter { it.allowedFor(n) }
     ConnectedActions(types.map { t ->
-        Triple(t.icon(), t.title()) {
+        Triple(t.icon(), t.shortTitle()) {
             update(null) { it + t.defaultEffect() }
             open = list.size
         }

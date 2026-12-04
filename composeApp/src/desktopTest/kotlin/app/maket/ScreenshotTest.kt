@@ -21,6 +21,7 @@ import app.maket.editor.withFittedTexts
 import app.maket.model.Document
 import app.maket.model.DocumentMeta
 import app.maket.model.Example
+import app.maket.model.normalized
 import app.maket.ui.AppLanguage
 import app.maket.ui.I18n
 import app.maket.ui.home.HomeScreen
@@ -213,6 +214,30 @@ class ScreenshotTest {
             val doc = remember { effectsDoc() }
             val st = remember { EditorState(doc).apply { selection = setOf("drop"); dockOpen = true; dockSection = app.maket.editor.Section.EFFECTS } }
             app.maket.editor.PropertyDock(st)
+        }
+    }
+
+    @Test
+    fun libraryOverview() = shot("library_all", 1800, 1400, 1f) {
+        Themed {
+            val m = rememberTextMeasurer()
+            val doc = remember {
+                val nodes = mutableListOf<app.maket.model.Node>()
+                var x = 0f
+                var y = 0f
+                var rowH = 0f
+                app.maket.editor.M3Library.forEachIndexed { i, item ->
+                    if (i % 5 == 0 && i > 0) { x = 0f; y += rowH + 60f; rowH = 0f }
+                    val built = item.build(androidx.compose.ui.geometry.Offset(x, y))
+                    val fitted = app.maket.editor.fitTextNodes(built, m).normalized()
+                    val b = app.maket.model.unionBounds(fitted.filter { r -> fitted.none { it.id == r.parentId } })!!
+                    nodes += fitted
+                    x += b.width + 60f
+                    rowH = maxOf(rowH, b.height)
+                }
+                example.copy(pages = listOf(example.pages.first().copy(nodes = nodes, background = 0xFFFEF7FF)))
+            }
+            EditorScreen(doc, AppSettings(showHints = false), {}, {}, {})
         }
     }
 
