@@ -82,6 +82,8 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -123,6 +125,7 @@ import app.maket.model.FramePresets
 import app.maket.model.LayoutAlign
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
+import app.maket.model.normalizedPath
 import app.maket.model.NodeType
 import app.maket.model.PresetGroup
 import app.maket.model.Shadow
@@ -158,19 +161,20 @@ import kotlin.math.roundToInt
 
 // ======================================================================= sections
 
-enum class Section { TEXT, IMAGE, VECTOR, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
+enum class Section { TEXT, IMAGE, VECTOR, SHAPE, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
 
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
     val out = mutableListOf<Section>()
     if (n.type == NodeType.TEXT) out += Section.TEXT
     if (n.type == NodeType.IMAGE) out += Section.IMAGE
+    if (n.type == NodeType.POLYGON || n.type == NodeType.STAR) out += Section.SHAPE
     if (n.type != NodeType.GROUP && n.type != NodeType.IMAGE) out += Section.FILL
     if (n.type != NodeType.GROUP) out += Section.STROKE
     if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.segs.isEmpty()) out += Section.VECTOR
     out += Section.LAYOUT
     val roundable = n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE ||
-        n.type == NodeType.POLYGON || n.type == NodeType.STAR || (n.type == NodeType.PATH && n.segs.isEmpty() && !n.smooth)
+        n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.PATH
     if (roundable) out += Section.CORNERS
     out += Section.OPACITY
     if (n.type != NodeType.GROUP) out += Section.EFFECTS
@@ -184,6 +188,7 @@ fun Section.title(n: Node?): String = when (this) {
     Section.TEXT -> tr("Text", "Текст")
     Section.IMAGE -> tr("Image", "Изображение")
     Section.VECTOR -> tr("Points", "Точки")
+    Section.SHAPE -> tr("Shape", "Форма")
     Section.FILL -> if (n?.type == NodeType.TEXT) tr("Color", "Цвет") else tr("Fill", "Заливка")
     Section.STROKE -> tr("Stroke", "Обводка")
     Section.LAYOUT -> tr("Size", "Размер")
@@ -199,6 +204,7 @@ fun Section.icon(): ImageVector = when (this) {
     Section.TEXT -> MaketIcons.Text
     Section.IMAGE -> MaketIcons.Image
     Section.VECTOR -> MaketIcons.Vector
+    Section.SHAPE -> MaketIcons.Star
     Section.FILL -> MaketIcons.Fill
     Section.STROKE -> MaketIcons.Stroke
     Section.LAYOUT -> MaketIcons.Size
@@ -213,6 +219,7 @@ fun Section.icon(): ImageVector = when (this) {
 sealed interface ColorTarget {
     data class FillAt(val index: Int) : ColorTarget
     data class StrokeAt(val index: Int) : ColorTarget
+    data class StopAt(val fill: Int, val stop: Int) : ColorTarget
     data object ShadowColor : ColorTarget
     data object PageBackground : ColorTarget
 }
@@ -475,11 +482,18 @@ private fun ChipRow(options: List<Pair<Float, String>>, value: Float, onPick: (F
 }
 
 @Composable
-private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, suffix: String = "", onChange: (Float) -> Unit) {
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    suffix: String = "",
+    fieldRange: ClosedFloatingPointRange<Float> = range,
+    onChange: (Float) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().padding(horizontal = H)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            NumberField("", value, onChange, Modifier.width(96.dp), min = range.start, max = range.endInclusive, suffix = suffix)
+            NumberField("", value, onChange, Modifier.width(96.dp), min = fieldRange.start, max = fieldRange.endInclusive, suffix = suffix)
         }
         Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = { onChange(it.roundToInt().toFloat()) }, valueRange = range)
     }
@@ -507,6 +521,7 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
         Section.TEXT -> TextBody(state, n)
         Section.IMAGE -> ImageBody(state, n)
         Section.VECTOR -> VectorBody(state, n)
+        Section.SHAPE -> ShapeBody(state, n)
         Section.FILL -> FillBody(state, n, onPickColor)
         Section.STROKE -> StrokeBody(state, n, onPickColor)
         Section.LAYOUT -> LayoutBody(state, n, sel.size)
@@ -700,7 +715,7 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
                 onCustom = { pick(ColorTarget.FillAt(i)) },
             )
         } else {
-            GradientEditor(state, f, "fill$i") { key, g -> updFill(key, g) }
+            GradientEditor(state, f, "fill$i", onCustom = { stop -> pick(ColorTarget.StopAt(i, stop)) }) { key, g -> updFill(key, g) }
         }
     }
     if (n.type != NodeType.TEXT && n.type != NodeType.IMAGE) {
@@ -729,7 +744,7 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
             onRemove = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.filterIndexed { j, _ -> j != i }) } },
             onCustom = { pick(ColorTarget.StrokeAt(i)) },
         )
-        SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f) { v ->
+        SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f, fieldRange = 0f..2000f) { v ->
             state.updateSelected("stroke-width$i") { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(width = v) else ss }) }
         }
     }
@@ -738,7 +753,7 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
 
 /** Gradient editor: preview bar with draggable stops, color of the selected stop, angle. */
 @Composable
-private fun GradientEditor(state: EditorState, f: Fill, key: String, update: (String?, (Fill) -> Fill) -> Unit) {
+private fun GradientEditor(state: EditorState, f: Fill, key: String, onCustom: (Int) -> Unit, update: (String?, (Fill) -> Fill) -> Unit) {
     var selected by remember { mutableStateOf(0) }
     val stops = f.stops.ifEmpty { listOf(GradientStop(0f, f.color), GradientStop(1f, 0xFFD0BCFF)) }
     val sel = selected.coerceIn(0, stops.lastIndex)
@@ -795,6 +810,30 @@ private fun GradientEditor(state: EditorState, f: Fill, key: String, update: (St
         }
     }
     val st = stops[sel]
+    FieldRow {
+        NumberField(
+            tr("Stop", "Точка"),
+            (st.pos * 100f).roundToInt().toFloat(),
+            { v -> update("$key-pos") { ff -> ff.copy(stops = ff.stops.ifEmpty { stops }.mapIndexed { j, s -> if (j == sel) s.copy(pos = v / 100f) else s }) } },
+            Modifier.weight(1f),
+            min = 0f, max = 100f, suffix = "%",
+        )
+        FilledTonalButton(onClick = {
+            // New stop halfway to the next one (or before the last), in a blend of their colours
+            val sorted = stops.sortedBy { it.pos }
+            val k = sorted.indexOf(st).coerceAtMost(sorted.size - 2)
+            val a = sorted[k]
+            val b = sorted[k + 1]
+            val mid = GradientStop((a.pos + b.pos) / 2f, lerpArgb(a.color, b.color))
+            update(null) { ff -> ff.copy(stops = ff.stops.ifEmpty { stops } + mid) }
+            selected = stops.size
+            Haptics.play(Haptic.TICK)
+        }) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(tr("Stop", "Точка"))
+        }
+    }
     PaintEditor(
         state, st.color, f.visible, "$key-stopcolor",
         onColor = { c, k -> update(k) { ff -> ff.copy(stops = ff.stops.ifEmpty { stops }.mapIndexed { j, s -> if (j == sel) s.copy(color = c) else s }) } },
@@ -805,14 +844,18 @@ private fun GradientEditor(state: EditorState, f: Fill, key: String, update: (St
                 selected = 0
             } else Haptics.play(Haptic.REJECT)
         },
-        onCustom = {},
+        onCustom = {
+            // Make sure the stops exist in the model before opening the picker on one of them
+            if (f.stops.isEmpty()) update(null) { it.copy(stops = stops) }
+            onCustom(sel)
+        },
     )
     if (f.type == FillType.LINEAR) {
-        SliderRow(tr("Angle", "Угол"), f.angle, 0f..360f, "°") { v -> update("$key-angle") { it.copy(angle = v) } }
-        ChipRow(listOf(0f, 45f, 90f, 135f, 180f).map { it to "${it.toInt()}°" }, f.angle) { v -> update(null) { it.copy(angle = v) } }
+        SliderRow(tr("Angle", "Угол"), f.angle, 0f..360f, "°") { v -> update("$key-angle") { it.copy(angle = v, from = null, to = null) } }
+        ChipRow(listOf(0f, 45f, 90f, 135f, 180f).map { it to "${it.toInt()}°" }, f.angle) { v -> update(null) { it.copy(angle = v, from = null, to = null) } }
     }
     Text(
-        tr("Tap the bar to add a stop, drag a stop to move it.", "Нажмите на полосу, чтобы добавить точку; тяните точку, чтобы сдвинуть."),
+        tr("Tap the bar to add a stop, drag stops to move them. On the canvas, drag the two handles to place the gradient.", "Нажмите на полосу — новая точка, тяните точки, чтобы сдвинуть. На холсте тяните два маркера, чтобы задать направление и размер."),
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = H),
@@ -861,9 +904,16 @@ private fun VectorBody(state: EditorState, n: Node) {
             Text(tr("Edit points", "Редактировать точки"))
         }
     }
-    Hint(tr("Drag points to move them, tap a midpoint to add one, long press a point to delete it.", "Тяните точки, нажмите на середину отрезка — новая точка, долгое нажатие — удалить."))
+    Hint(tr("Drag points and their handles. Tap a midpoint to add a point, double-tap a point to switch corner ↔ smooth, long press to delete.", "Тяните точки и их усики. Середина отрезка — новая точка, двойной тап — угол ↔ плавная, долгое нажатие — удалить."))
     if (n.type == NodeType.PATH) {
-        SwitchRow(tr("Smooth curve", "Плавная кривая"), n.smooth) { v -> state.updateSelected { it.copy(smooth = v) } }
+        val smoothNow = n.smooth || (n.points.isNotEmpty() && n.points.all { it.m != 0 })
+        SwitchRow(tr("Smooth all points", "Сгладить все точки"), smoothNow) { v ->
+            state.updateSelected { nn ->
+                val pts = if (v) nn.points.indices.map { autoHandles(nn.points.map { p -> p.copy(ix = 0f, iy = 0f, ox = 0f, oy = 0f) }, nn.closed, it).copy(m = 1, r = nn.points[it].r) }
+                else nn.points.map { it.copy(ix = 0f, iy = 0f, ox = 0f, oy = 0f, m = 0) }
+                nn.copy(points = pts, smooth = false).let { if (it.rotation == 0f) it.normalizedPath() else it }
+            }
+        }
         SwitchRow(tr("Closed shape", "Замкнутый контур"), n.closed) { v ->
             state.updateSelected { it.copy(closed = v, fills = if (v && it.fills.isEmpty()) listOf(Fill(0xFFD9D9D9)) else it.fills) }
         }
@@ -906,7 +956,7 @@ private fun TextBody(state: EditorState, n: Node) {
             }
         }
     }
-    SliderRow(tr("Font size", "Размер шрифта"), n.fontSize, 6f..160f) { v -> state.updateSelected("font-size") { it.copy(fontSize = v) } }
+    SliderRow(tr("Font size", "Размер шрифта"), n.fontSize, 6f..200f, fieldRange = 1f..5000f) { v -> state.updateSelected("font-size") { it.copy(fontSize = v) } }
     FieldRow {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
             val opts = listOf(
@@ -965,10 +1015,71 @@ private fun LayoutBody(state: EditorState, n: Node, count: Int) {
 
 @Composable
 private fun CornersBody(state: EditorState, n: Node) {
+    val boxy = n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE
     val maxR = max(1f, min(n.w, n.h) / 2f).roundToInt().toFloat()
-    SliderRow(tr("Corner radius", "Радиус скругления"), min(n.cornerRadius, maxR), 0f..maxR) { v -> state.updateSelected("radius") { it.copy(cornerRadius = v) } }
-    ChipRow(listOf(0f, 4f, 8f, 12f, 16f, 28f, maxR).distinct().map { it to if (it == maxR && it > 28f) tr("Full", "Круг") else fmt(it) }, n.cornerRadius) { v ->
-        state.updateSelected { it.copy(cornerRadius = v) }
+    val pointPath = n.isPointEditable()
+    val independent = if (pointPath) n.points.any { it.r >= 0f } else n.cornerRadii.isNotEmpty()
+    SliderRow(tr("Corner radius", "Радиус скругления"), min(n.cornerRadius, maxR), 0f..maxR, fieldRange = 0f..10000f) { v ->
+        state.updateSelected("radius") { it.copy(cornerRadius = v, cornerRadii = emptyList(), points = it.points.map { p -> p.copy(r = -1f) }) }
+    }
+    ChipRow(listOf(0f, 4f, 8f, 12f, 16f, 28f, maxR).distinct().map { it to if (it == maxR && it > 28f) tr("Full", "Макс.") else fmt(it) }, n.cornerRadius) { v ->
+        state.updateSelected { it.copy(cornerRadius = v, cornerRadii = emptyList(), points = it.points.map { p -> p.copy(r = -1f) }) }
+    }
+    SwitchRow(tr("Each corner separately", "Каждый угол отдельно"), independent) { on ->
+        state.updateSelected { nn ->
+            if (!on) nn.copy(cornerRadii = emptyList(), points = nn.points.map { it.copy(r = -1f) })
+            else if (nn.isPointEditable()) nn.copy(points = nn.points.map { it.copy(r = nn.cornerRadius) })
+            else nn.copy(cornerRadii = List(nn.cornerVertices().size) { nn.cornerRadius })
+        }
+    }
+    if (!independent) {
+        Hint(tr("Works for any shape — even merged ones and pen drawings.", "Работает для любых фигур — и объединённых, и нарисованных пером."))
+        return
+    }
+    fun radiusOf(i: Int): Float = if (pointPath) n.points.getOrNull(i)?.r?.takeIf { it >= 0f } ?: n.cornerRadius else n.radiusAt(i)
+    fun setRadius(i: Int, v: Float) {
+        state.cornerFocus = i
+        state.updateSelected("corner$i") { nn ->
+            if (nn.isPointEditable()) nn.copy(points = nn.points.mapIndexed { j, p -> if (j == i) p.copy(r = v) else p })
+            else {
+                val size = nn.cornerVertices().size
+                val list = MutableList(size) { j -> nn.cornerRadii.getOrNull(j) ?: nn.cornerRadius }
+                if (i in list.indices) list[i] = v
+                nn.copy(cornerRadii = list)
+            }
+        }
+    }
+    val indices = if (boxy) listOf(0, 1, 2, 3) else n.sharpVertexIndices()
+    val labels = if (boxy) listOf("↖", "↗", "↘", "↙") else indices.mapIndexed { k, _ -> "${k + 1}" }
+    if (!boxy) Hint(tr("Numbers match the dots on the canvas.", "Номера совпадают с точками на холсте."))
+    indices.chunked(2).forEachIndexed { row, pair ->
+        FieldRow {
+            pair.forEachIndexed { k, i ->
+                NumberField(labels[row * 2 + k], radiusOf(i), { v -> setRadius(i, v) }, Modifier.weight(1f), min = 0f, max = 10000f)
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun ShapeBody(state: EditorState, n: Node) {
+    val star = n.type == NodeType.STAR
+    FieldRow {
+        Text(if (star) tr("Points", "Лучи") else tr("Corners", "Углы"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        FilledTonalIconButton(onClick = { state.updateSelected { it.copy(sides = (it.sides - 1).coerceAtLeast(3), cornerRadii = emptyList()) } }, enabled = n.sides > 3) {
+            Icon(Icons.Outlined.Remove, tr("Fewer", "Меньше"))
+        }
+        NumberField("", n.sides.toFloat(), { v -> state.updateSelected("sides") { it.copy(sides = v.roundToInt().coerceIn(3, 60), cornerRadii = emptyList()) } }, Modifier.width(80.dp), min = 3f, max = 60f)
+        FilledTonalIconButton(onClick = { state.updateSelected { it.copy(sides = (it.sides + 1).coerceAtMost(60), cornerRadii = emptyList()) } }, enabled = n.sides < 60) {
+            Icon(Icons.Outlined.Add, tr("More", "Больше"))
+        }
+    }
+    ChipRow(listOf(3f, 4f, 5f, 6f, 8f, 12f).map { it to fmt(it) }, n.sides.toFloat()) { v -> state.updateSelected { it.copy(sides = v.roundToInt(), cornerRadii = emptyList()) } }
+    if (star) {
+        SliderRow(tr("Inner radius", "Внутренний радиус"), (n.innerRatio * 100f).roundToInt().toFloat(), 5f..100f, "%") { v ->
+            state.updateSelected("ratio") { it.copy(innerRatio = v / 100f) }
+        }
     }
 }
 
@@ -1273,6 +1384,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
     val initial: Color = when (target) {
         is ColorTarget.FillAt -> n?.fills?.getOrNull(target.index)?.color?.toColor()
         is ColorTarget.StrokeAt -> n?.strokes?.getOrNull(target.index)?.color?.toColor()
+        is ColorTarget.StopAt -> n?.fills?.getOrNull(target.fill)?.stops?.getOrNull(target.stop)?.color?.toColor()
         ColorTarget.ShadowColor -> n?.shadow?.color?.toColor()
         ColorTarget.PageBackground -> canvasBackground(state)
     } ?: Color.Black
@@ -1280,6 +1392,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
         title = when (target) {
             is ColorTarget.FillAt -> if (n?.type == NodeType.TEXT) tr("Text color", "Цвет текста") else tr("Fill", "Заливка")
             is ColorTarget.StrokeAt -> tr("Stroke", "Обводка")
+            is ColorTarget.StopAt -> tr("Gradient stop", "Точка градиента")
             ColorTarget.ShadowColor -> tr("Shadow color", "Цвет тени")
             ColorTarget.PageBackground -> tr("Page background", "Фон страницы")
         },
@@ -1295,10 +1408,21 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
                 is ColorTarget.StrokeAt -> state.updateSelected("stroke-color") { nn ->
                     nn.copy(strokes = nn.strokes.mapIndexed { i, s -> if (i == target.index) s.copy(color = v) else s })
                 }
+                is ColorTarget.StopAt -> state.updateSelected("stop-color") { nn ->
+                    nn.copy(fills = nn.fills.mapIndexed { i, f ->
+                        if (i == target.fill) f.copy(stops = f.stops.mapIndexed { j, st -> if (j == target.stop) st.copy(color = v) else st }) else f
+                    })
+                }
                 ColorTarget.ShadowColor -> state.updateSelected("shadow-color") { nn -> nn.copy(shadow = (nn.shadow ?: Shadow()).copy(color = v)) }
                 ColorTarget.PageBackground -> state.updatePage("page-bg") { it.copy(background = v) }
             }
         },
         onDismiss = onDismiss,
     )
+}
+
+private fun lerpArgb(a: Long, b: Long): Long {
+    fun ch(v: Long, sh: Int) = (v shr sh) and 0xFF
+    fun mix(sh: Int) = ((ch(a, sh) + ch(b, sh)) / 2) shl sh
+    return mix(24) or mix(16) or mix(8) or mix(0)
 }

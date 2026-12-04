@@ -83,56 +83,47 @@ private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replac
 
 private fun pathData(n: Node): String {
     val sb = StringBuilder()
-    if (n.segs.isNotEmpty()) {
-        n.segs.forEach { s ->
-            val q = s.p.mapIndexed { i, v -> (if (i % 2 == 0) n.x + v else n.y + v).s() }
-            when (s.k) {
-                0 -> sb.append("M${q[0]} ${q[1]} ")
-                1 -> sb.append("L${q[0]} ${q[1]} ")
-                2 -> sb.append("Q${q[0]} ${q[1]} ${q[2]} ${q[3]} ")
-                3 -> sb.append("C${q[0]} ${q[1]} ${q[2]} ${q[3]} ${q[4]} ${q[5]} ")
-                else -> sb.append("Z ")
-            }
-        }
-        return sb.toString().trim()
-    }
-    when (n.type) {
-        NodeType.POLYGON, NodeType.STAR -> {
-            val count = if (n.type == NodeType.STAR) n.sides.coerceIn(3, 60) * 2 else n.sides.coerceIn(3, 60)
-            for (i in 0 until count) {
-                val ang = -PI / 2 + 2 * PI * i / count
-                val k = if (n.type == NodeType.STAR && i % 2 == 1) n.innerRatio else 1f
-                val px = n.x + n.w / 2f + (n.w / 2f) * k * cos(ang).toFloat()
-                val py = n.y + n.h / 2f + (n.h / 2f) * k * sin(ang).toFloat()
-                sb.append(if (i == 0) "M" else "L").append(px.s()).append(' ').append(py.s()).append(' ')
-            }
-            sb.append("Z")
-        }
-        else -> {
-            val pts = n.points.map { Offset(n.x + it.x, n.y + it.y) }
-            if (pts.isEmpty()) return ""
-            sb.append("M").append(pts[0].x.s()).append(' ').append(pts[0].y.s()).append(' ')
-            if (n.smooth && pts.size > 2) {
-                for (i in 1 until pts.size - 1) {
-                    val mx = (pts[i].x + pts[i + 1].x) / 2f
-                    val my = (pts[i].y + pts[i + 1].y) / 2f
-                    sb.append("Q").append(pts[i].x.s()).append(' ').append(pts[i].y.s()).append(' ').append(mx.s()).append(' ').append(my.s()).append(' ')
-                }
-                sb.append("L").append(pts.last().x.s()).append(' ').append(pts.last().y.s())
-            } else {
-                pts.drop(1).forEach { sb.append("L").append(it.x.s()).append(' ').append(it.y.s()).append(' ') }
-            }
-            if (n.closed) sb.append(" Z")
+    val it = n.outline().iterator(androidx.compose.ui.graphics.PathIterator.ConicEvaluation.AsQuadratics, 0.25f)
+    while (it.hasNext()) {
+        val seg = it.next()
+        val q = seg.points
+        when (seg.type) {
+            androidx.compose.ui.graphics.PathSegment.Type.Move -> sb.append("M${q[0].s()} ${q[1].s()} ")
+            androidx.compose.ui.graphics.PathSegment.Type.Line -> sb.append("L${q[2].s()} ${q[3].s()} ")
+            androidx.compose.ui.graphics.PathSegment.Type.Quadratic -> sb.append("Q${q[2].s()} ${q[3].s()} ${q[4].s()} ${q[5].s()} ")
+            androidx.compose.ui.graphics.PathSegment.Type.Cubic -> sb.append("C${q[2].s()} ${q[3].s()} ${q[4].s()} ${q[5].s()} ${q[6].s()} ${q[7].s()} ")
+            androidx.compose.ui.graphics.PathSegment.Type.Close -> sb.append("Z ")
+            else -> {}
         }
     }
     return sb.toString().trim()
+}
+
+private var gradientDefs: StringBuilder? = null
+
+private fun gradientRef(n: Node, f: app.maket.model.Fill): String? {
+    if (f.type == app.maket.model.FillType.SOLID) return null
+    val defs = gradientDefs ?: return null
+    val id = "g-${n.id}-${defs.length}"
+    val (a, b) = f.handles(n)
+    val stops = (if (f.stops.size >= 2) f.stops else listOf(app.maket.model.GradientStop(0f, f.color), app.maket.model.GradientStop(1f, f.color))).sortedBy { it.pos }
+        .joinToString("") { "<stop offset=\"${it.pos.s()}\" stop-color=\"${it.color.svgColor()}\" stop-opacity=\"${it.color.svgAlpha().s()}\"/>" }
+    if (f.type == app.maket.model.FillType.RADIAL) {
+        defs.append("<radialGradient id=\"$id\" gradientUnits=\"userSpaceOnUse\" cx=\"${a.x.s()}\" cy=\"${a.y.s()}\" r=\"${(b - a).getDistance().s()}\">$stops</radialGradient>")
+    } else {
+        defs.append("<linearGradient id=\"$id\" gradientUnits=\"userSpaceOnUse\" x1=\"${a.x.s()}\" y1=\"${a.y.s()}\" x2=\"${b.x.s()}\" y2=\"${b.y.s()}\">$stops</linearGradient>")
+    }
+    return "url(#$id)"
 }
 
 private fun paintAttrs(n: Node, open: Boolean): String {
     val fill = if (open) null else n.fills.lastOrNull { it.visible }
     val stroke = n.strokes.lastOrNull { it.visible && it.width > 0f }
     val sb = StringBuilder()
-    if (fill != null) {
+    val grad = fill?.let { gradientRef(n, it) }
+    if (grad != null) {
+        sb.append(" fill=\"$grad\"")
+    } else if (fill != null) {
         sb.append(" fill=\"${fill.color.svgColor()}\"")
         if (fill.color.svgAlpha() < 1f) sb.append(" fill-opacity=\"${fill.color.svgAlpha().s()}\"")
     } else sb.append(" fill=\"none\"")
@@ -174,7 +165,7 @@ private fun StringBuilder.svgNode(n: Node, tree: Map<String?, List<Node>>, doc: 
             tree[n.id]?.forEach { svgNode(it, tree, doc, defs) }
             append("</g></g>")
         }
-        NodeType.RECT -> append("<rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\" rx=\"${min(n.cornerRadius, min(n.w, n.h) / 2f).s()}\"$t${paintAttrs(n, false)}/>")
+        NodeType.RECT -> if (n.cornerRadii.any { it >= 0f }) append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, false)}/>") else append("<rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\" rx=\"${min(n.cornerRadius, min(n.w, n.h) / 2f).s()}\"$t${paintAttrs(n, false)}/>")
         NodeType.ELLIPSE -> append("<ellipse cx=\"${(n.x + n.w / 2).s()}\" cy=\"${(n.y + n.h / 2).s()}\" rx=\"${(n.w / 2).s()}\" ry=\"${(n.h / 2).s()}\"$t${paintAttrs(n, false)}/>")
         NodeType.POLYGON, NodeType.STAR -> append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, false)}/>")
         NodeType.LINE, NodeType.PATH -> {
@@ -245,7 +236,9 @@ fun renderSvg(targets: List<Node>, doc: Document, pageNodes: List<Node>): ByteAr
     val tree = buildTree(pageNodes)
     val body = StringBuilder()
     val defs = StringBuilder()
+    gradientDefs = defs
     targets.forEach { body.svgNode(it, tree, doc, defs) }
+    gradientDefs = null
     val svg = buildString {
         append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${b.width.s()}\" height=\"${b.height.s()}\" viewBox=\"${b.left.s()} ${b.top.s()} ${b.width.s()} ${b.height.s()}\">")
         if (defs.isNotEmpty()) append("<defs>").append(defs).append("</defs>")

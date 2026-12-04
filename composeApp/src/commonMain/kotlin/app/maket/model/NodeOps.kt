@@ -232,7 +232,7 @@ fun Node.scaledInto(old: Rect, new: Rect): Node {
         y = nc.y - nh / 2f,
         w = nw,
         h = nh,
-        points = points.map { Pt(it.x * abs(sx), it.y * abs(sy)) },
+        points = points.map { it.scaled(abs(sx), abs(sy)) },
         segs = segs.scaled(abs(sx), abs(sy)),
         imgX = imgX * abs(sx), imgY = imgY * abs(sy), imgW = imgW * abs(sx), imgH = imgH * abs(sy),
         autoWidth = if (type == NodeType.TEXT && sx != 1f) false else autoWidth,
@@ -243,7 +243,7 @@ fun Node.scaledInto(old: Rect, new: Rect): Node {
 fun Node.withSize(nw: Float, nh: Float): Node {
     val sx = if (w > 0.0001f) nw / w else 1f
     val sy = if (h > 0.0001f) nh / h else 1f
-    return copy(w = nw, h = nh, points = points.map { Pt(it.x * sx, it.y * sy) }, segs = segs.scaled(sx, sy))
+    return copy(w = nw, h = nh, points = points.map { it.scaled(sx, sy) }, segs = segs.scaled(sx, sy))
 }
 
 fun List<Seg>.scaled(sx: Float, sy: Float): List<Seg> =
@@ -256,23 +256,26 @@ fun List<Seg>.mirrored(horizontal: Boolean, w: Float, h: Float): List<Seg> =
 /** Rebuilds the bounding box of a vector node from its points (world positions preserved). */
 fun Node.normalizedPath(): Node {
     if (points.isEmpty()) return this
-    val minX = points.minOf { it.x }
-    val minY = points.minOf { it.y }
-    val maxX = points.maxOf { it.x }
-    val maxY = points.maxOf { it.y }
+    val ext = pathExtents()
+    val minX = ext[0]
+    val minY = ext[1]
+    val maxX = ext[2]
+    val maxY = ext[3]
     return copy(
         x = x + minX,
         y = y + minY,
         w = maxX - minX,
         h = maxY - minY,
-        points = points.map { Pt(it.x - minX, it.y - minY) },
+        points = points.map { it.moved(-minX, -minY) },
     )
 }
 
 fun Node.flipped(horizontal: Boolean, around: Rect): Node {
     val c = center()
     val nc = if (horizontal) Offset(around.left + around.right - c.x, c.y) else Offset(c.x, around.top + around.bottom - c.y)
-    val pts = points.map { if (horizontal) Pt(w - it.x, it.y) else Pt(it.x, h - it.y) }
+    val pts = points.map {
+        if (horizontal) it.copy(x = w - it.x, ix = -it.ix, ox = -it.ox) else it.copy(y = h - it.y, iy = -it.iy, oy = -it.oy)
+    }
     return copy(
         x = nc.x - w / 2f,
         y = nc.y - h / 2f,
@@ -400,3 +403,27 @@ fun List<Node>.autoLayoutReorder(childId: String): List<Node> {
 }
 
 fun List<Node>.normalized(): List<Node> = applyAutoLayout().normalizeGroups()
+
+
+/** Local bounds of a point path including its Bezier curves: [minX, minY, maxX, maxY]. */
+fun Node.pathExtents(): FloatArray {
+    var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+    fun add(x: Float, y: Float) { if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y }
+    points.forEach { add(it.x, it.y) }
+    val n = points.size
+    val segCount = if (closed) n else n - 1
+    for (i in 0 until segCount) {
+        val a = points[i]
+        val b = points[(i + 1) % n]
+        if (a.ox == 0f && a.oy == 0f && b.ix == 0f && b.iy == 0f) continue
+        val c1x = a.x + a.ox; val c1y = a.y + a.oy; val c2x = b.x + b.ix; val c2y = b.y + b.iy
+        for (k in 1..23) {
+            val t = k / 24f; val u = 1 - t
+            add(
+                u * u * u * a.x + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * b.x,
+                u * u * u * a.y + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * b.y,
+            )
+        }
+    }
+    return floatArrayOf(minX, minY, maxX, maxY)
+}

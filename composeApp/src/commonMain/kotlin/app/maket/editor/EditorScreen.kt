@@ -206,8 +206,7 @@ fun EditorScreen(
             state.editingTextId != null -> state.finishTextEditing()
             state.contextMenuAt != null -> state.contextMenuAt = null
             state.shapeBuilder != null -> state.shapeBuilderCancel()
-            state.editingPathId != null -> state.editingPathId = null
-            state.penPoints.isNotEmpty() -> state.finishPen(close = false)
+            state.editingPathId != null -> state.finishPen()
             state.tool != Tool.SELECT -> state.tool = Tool.SELECT
             state.dockOpen -> state.dockOpen = false
             state.selection.isNotEmpty() -> state.clearSelection()
@@ -244,7 +243,7 @@ fun EditorScreen(
                 }
             }
         }
-        val hasSelection = state.selection.isNotEmpty() && state.editingTextId == null && state.penPoints.isEmpty()
+        val hasSelection = state.selection.isNotEmpty() && state.editingTextId == null && state.editingPathId == null
         val showDock = !expanded && hasSelection && state.dockOpen
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         // Tell the viewport how much of the canvas is covered by floating chrome
@@ -326,12 +325,7 @@ fun EditorScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SwipeableSnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
-                        AnimatedVisibility(
-                            state.penPoints.isNotEmpty(),
-                            enter = fadeIn(Motion.effects()),
-                            exit = fadeOut(Motion.effects()),
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                        ) { PenBar(state) }
+
                         AnimatedVisibility(
                             state.shapeBuilder != null,
                             enter = fadeIn(Motion.effects()),
@@ -346,7 +340,7 @@ fun EditorScreen(
                         ) { PointEditBar(state) }
                         // Fixed-height slot: layers + zoom, or shape variants — swapping never moves the bar below
                         Box(Modifier.fillMaxWidth().height(52.dp)) {
-                            val variants = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools)
+                            val variants = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools || (state.tool == Tool.SELECT && state.cursorVariants))
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = !variants,
                                 enter = fadeIn(Motion.effects()),
@@ -499,7 +493,7 @@ private fun FloatingTopBar(
                     MenuHeader(tr("View", "Вид"))
                     DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, leadingIcon = { Icon(MaketIcons.Size, null) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { more = false; state.zoomToFit() })
                     CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
-                    CheckItem(tr("Smart guides", "Умные направляющие"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
+                    CheckItem(tr("Magnet (snapping)", "Магнит (привязки)"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
                     CheckItem(tr("Frame names", "Названия фреймов"), settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
                     CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
                     if (isDesktopPlatform) {
@@ -654,20 +648,63 @@ private fun ShapeBuilderBar(state: EditorState) {
     }
 }
 
-/** Floating bar while editing vector points. */
+/** Floating bar while drawing with the pen or editing vector points. */
 @Composable
 private fun PointEditBar(state: EditorState) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = CircleShape, color = colors.inverseSurface, shadowElevation = 4.dp) {
-        Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                tr("Drag points · tap a midpoint to add · hold to delete", "Тяните точки · середина — добавить · удерж. — удалить"),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.inverseOnSurface,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(Modifier.width(12.dp))
-            androidx.compose.material3.FilledTonalButton(onClick = { state.editingPathId = null }) { Text(tr("Done", "Готово")) }
+    val n = state.editingPathId?.let { state.nodeMap[it] } ?: return
+    val i = state.editingPoint?.takeIf { it in n.points.indices }
+    val pen = state.tool == Tool.PEN
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh, shadowElevation = 4.dp) {
+        Column(Modifier.widthIn(max = 520.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        pen && n.points.size < 2 -> tr("Tap to place points, drag to pull out a curve", "Ставьте точки; потяните — получится кривая")
+                        pen -> tr("Tap the first point to close the shape", "Нажмите на первую точку, чтобы замкнуть")
+                        i != null -> tr("Point ${i + 1} of ${n.points.size}", "Точка ${i + 1} из ${n.points.size}")
+                        else -> tr("Tap a point to tune it", "Нажмите на точку, чтобы настроить")
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                if (pen && n.points.size >= 3 && !n.closed) {
+                    TextButton(onClick = { state.closeEditedPath() }) { Text(tr("Close", "Замкнуть")) }
+                }
+                androidx.compose.material3.FilledTonalButton(onClick = { state.finishPen() }) {
+                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Done", "Готово"))
+                }
+            }
+            if (i != null) {
+                val p = n.points[i]
+                androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    val opts = listOf(0 to tr("Corner", "Угол"), 1 to tr("Smooth", "Плавная"), 2 to tr("Free", "Свободная"))
+                    opts.forEachIndexed { k, (m, label) ->
+                        androidx.compose.material3.SegmentedButton(
+                            selected = p.m == m,
+                            onClick = { state.setPointMode(i, m) },
+                            shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(k, opts.size),
+                            icon = {},
+                        ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.maket.ui.components.NumberField(
+                        tr("Radius", "Радиус"),
+                        if (p.r >= 0f) p.r else n.cornerRadius,
+                        { v -> state.setPointRadius(i, v, "pt-r$i") },
+                        Modifier.weight(1f),
+                        min = 0f,
+                        enabled = p.m == 0,
+                    )
+                    androidx.compose.material3.FilledTonalIconButton(onClick = { state.deletePathPoint(i) }, enabled = n.points.size > 2) {
+                        Icon(Icons.Outlined.Delete, tr("Delete point", "Удалить точку"))
+                    }
+                }
+            }
         }
     }
 }
@@ -844,14 +881,12 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         Key.Delete, Key.Backspace -> state.deleteSelection()
         Key.Escape -> when {
             state.shapeBuilder != null -> state.shapeBuilderCancel()
-            state.editingPathId != null -> state.editingPathId = null
+            state.editingPathId != null -> state.finishPen()
             state.contextMenuAt != null -> state.contextMenuAt = null
-            state.penPoints.isNotEmpty() -> state.finishPen(close = false)
             state.tool != Tool.SELECT -> state.tool = Tool.SELECT
             else -> state.clearSelection()
         }
         Key.Enter, Key.NumPadEnter -> when {
-            state.penPoints.isNotEmpty() -> state.finishPen(close = false)
             shift -> state.selectParent()
             state.selectedNodes.singleOrNull()?.type == NodeType.TEXT -> state.startTextEditing(state.selectedNodes.single().id)
             else -> state.selectChildren()

@@ -55,6 +55,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -180,37 +183,69 @@ fun NumberField(
             text = TextFieldValue(fmt(v))
         } else text = TextFieldValue(fmt(current))
     }
+    var scrubbing by remember { mutableStateOf(false) }
     Row(
         modifier
             .height(44.dp)
+            // Press and slide sideways anywhere on the field to change the value (like Figma's scrubbing)
+            .pointerInput(enabled, step, min, max) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (focused) return@awaitEachGesture
+                    val slop = viewConfiguration.touchSlop
+                    var start: Float? = null
+                    var acc = 0f
+                    var lastSteps = 0
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) {
+                            if (start != null) ch.consume()
+                            break
+                        }
+                        val d = ch.position - down.position
+                        if (start == null) {
+                            if (kotlin.math.abs(d.y) > slop && kotlin.math.abs(d.y) > kotlin.math.abs(d.x)) break // vertical: let the list scroll
+                            if (kotlin.math.abs(d.x) > slop) {
+                                start = current
+                                scrubbing = true
+                                focusManager.clearFocus()
+                            }
+                        }
+                        if (start != null) {
+                            acc = (ch.position.x - down.position.x) / density
+                            // Finer near the start, faster for long swipes
+                            val px = acc
+                            val steps = (kotlin.math.sign(px) * (kotlin.math.abs(px) / 4f + (kotlin.math.abs(px) / 60f).let { it * it })).toInt()
+                            if (steps != lastSteps) {
+                                lastSteps = steps
+                                val v = (start + steps * step).coerceIn(min, max)
+                                if (v != current) {
+                                    onValueLatest(v)
+                                    app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+                                }
+                            }
+                            ch.consume()
+                        }
+                    }
+                    scrubbing = false
+                }
+            }
             .clip(MaterialTheme.shapes.medium)
             .background(colors.surfaceContainerHighest)
             .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = if (focused) colors.primary else Color.Transparent,
+                width = if (focused || scrubbing) 2.dp else 0.dp,
+                color = if (focused || scrubbing) colors.primary else Color.Transparent,
                 shape = MaterialTheme.shapes.medium,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        var scrubStart by remember { mutableFloatStateOf(0f) }
-        var scrubAcc by remember { mutableFloatStateOf(0f) }
         Box(
             Modifier
                 .then(if (label.isEmpty()) Modifier.width(12.dp) else Modifier.widthIn(min = 32.dp).padding(start = 12.dp, end = 6.dp))
                 .fillMaxHeight()
-                .pointerHoverIcon(PointerIcon.Hand)
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = { scrubStart = current; scrubAcc = 0f },
-                        onHorizontalDrag = { change, dx ->
-                            change.consume()
-                            scrubAcc += dx / density
-                            val v = (scrubStart + (scrubAcc / 2f).toInt() * step).coerceIn(min, max)
-                            if (v != current) onValueLatest(v)
-                        },
-                    )
-                },
+                .pointerHoverIcon(PointerIcon.Hand),
             contentAlignment = Alignment.Center,
         ) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)

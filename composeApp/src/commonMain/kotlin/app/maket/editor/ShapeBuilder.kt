@@ -269,84 +269,6 @@ fun EditorState.shapeBuilderApply() {
     Haptics.play(Haptic.CONFIRM)
 }
 
-// ======================================================================= vector point editing
-
-fun Node.worldPoints(): List<Offset> {
-    val c = center()
-    return points.map { rotatePoint(Offset(x + it.x, y + it.y), c, rotation) }
-}
-
-fun EditorState.startPointEditing(id: String) {
-    val n = nodeMap[id] ?: return
-    if ((n.type != NodeType.PATH && n.type != NodeType.LINE) || n.segs.isNotEmpty() || n.points.size < 2) {
-        toast(tr("Only pen, pencil and line layers have editable points", "Точки можно менять у пера, карандаша и линий"))
-        return
-    }
-    selection = setOf(id)
-    dockOpen = false
-    editingPathId = id
-    Haptics.play(Haptic.CLICK)
-}
-
-/** Moves point [index] of the edited path to [world]; keeps the other points in place. */
-fun EditorState.movePathPoint(index: Int, world: Offset, record: Boolean) {
-    val id = editingPathId ?: return
-    val n = nodeMap[id] ?: return
-    val wp = n.worldPoints().toMutableList()
-    if (index !in wp.indices) return
-    wp[index] = world
-    val c = n.center()
-    // Rebuild in the unrotated frame of the current node, then renormalise the box
-    val local = wp.map { rotatePoint(it, c, -n.rotation) }.map { Pt(it.x - n.x, it.y - n.y) }
-    var nn = n.copy(points = local).normalizedPath()
-    if (n.rotation != 0f) {
-        // keep the visual position stable: compensate the pivot shift caused by the new box
-        val before = rotatePoint(Offset(nn.x + nn.points[index].x, nn.y + nn.points[index].y), nn.center(), nn.rotation)
-        nn = nn.copy(x = nn.x + (world.x - before.x), y = nn.y + (world.y - before.y))
-    }
-    val list = nodes.map { if (it.id == id) nn else it }
-    if (record) commit(list) else setNodes(list)
-}
-
-fun EditorState.insertPathPoint(afterIndex: Int, world: Offset) {
-    val id = editingPathId ?: return
-    val n = nodeMap[id] ?: return
-    val c = n.center()
-    val l = rotatePoint(world, c, -n.rotation)
-    val pts = n.points.toMutableList()
-    pts.add(afterIndex + 1, Pt(l.x - n.x, l.y - n.y))
-    commit(nodes.map { if (it.id == id) it.copy(points = pts).normalizedPath() else it })
-    Haptics.play(Haptic.TICK)
-}
-
-fun EditorState.deletePathPoint(index: Int) {
-    val id = editingPathId ?: return
-    val n = nodeMap[id] ?: return
-    if (n.points.size <= 2) {
-        Haptics.play(Haptic.REJECT)
-        return
-    }
-    val pts = n.points.toMutableList().apply { removeAt(index) }
-    commit(nodes.map { if (it.id == id) it.copy(points = pts).normalizedPath() else it })
-    Haptics.play(Haptic.CONFIRM)
-}
-
-/** Point handle under [screen]: index of a point, or -(i + 2) for the midpoint after point i. -1 = none. */
-fun EditorState.pathHandleAt(screen: Offset): Int {
-    val id = editingPathId ?: return -1
-    val n = nodeMap[id] ?: return -1
-    val wp = n.worldPoints().map { toScreen(it) }
-    val r = 20f * density
-    wp.forEachIndexed { i, p -> if ((p - screen).getDistance() < r) return i }
-    val segCount = if (n.closed) wp.size else wp.size - 1
-    for (i in 0 until segCount) {
-        val a = wp[i]; val b = wp[(i + 1) % wp.size]
-        val m = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
-        if ((m - screen).getDistance() < r * 0.8f && (b - a).getDistance() > 40f * density) return -(i + 2)
-    }
-    return -1
-}
-
 // ======================================================================= images
 
 fun EditorState.setImageScale(mode: ImageScale) {
@@ -377,4 +299,3 @@ fun EditorState.resetImageSize() {
 // Test hooks (no UI / haptics side effects needed)
 fun EditorState.startShapeBuilderForTest() = startShapeBuilder()
 fun EditorState.shapeBuilderTapForTest(world: Offset) = shapeBuilderTap(world)
-fun EditorState.startPointEditingForTest(id: String) = startPointEditing(id)

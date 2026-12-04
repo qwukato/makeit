@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
@@ -132,19 +133,13 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
     when (type) {
         NodeType.ELLIPSE -> p.addOval(Rect(l, t, l + w, t + h))
         NodeType.POLYGON, NodeType.STAR -> {
-            val n = sides.coerceIn(3, 60)
-            val cx = l + w / 2f
-            val cy = t + h / 2f
-            val count = if (type == NodeType.STAR) n * 2 else n
-            val pts = (0 until count).map { i ->
-                val ang = -PI / 2 + 2 * PI * i / count
-                val k = if (type == NodeType.STAR && i % 2 == 1) innerRatio.coerceIn(0.05f, 1f) else 1f
-                Offset(cx + (w / 2f) * k * cos(ang).toFloat(), cy + (h / 2f) * k * sin(ang).toFloat())
-            }
-            p.addRoundedPolyline(pts, cornerRadius, closed = true)
+            p.addContours(listOf(polylineContour(polygonPoints(l, t), closed = true))) { radiusAt(it) }
         }
         NodeType.PATH, NodeType.LINE -> if (segs.isNotEmpty()) {
-            for (s in segs) {
+            val rounded = cornerRadius > 0f || cornerRadii.any { it > 0f }
+            if (rounded) {
+                p.addContours(segContours(l, t)) { radiusAt(it) }
+            } else for (s in segs) {
                 val q = s.p
                 when (s.k) {
                     0 -> p.moveTo(l + q[0], t + q[1])
@@ -155,24 +150,21 @@ fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
                 }
             }
             if (evenOdd) p.fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-        } else {
-            if (points.isNotEmpty()) {
-                val pts = points.map { Offset(l + it.x, t + it.y) }
-                p.moveTo(pts[0].x, pts[0].y)
-                if (!smooth && cornerRadius > 0f && pts.size > 2) {
-                    p.reset()
-                    p.addRoundedPolyline(pts, cornerRadius, closed)
-                } else if (smooth && pts.size > 2) {
-                    for (i in 1 until pts.size - 1) {
-                        val mid = Offset((pts[i].x + pts[i + 1].x) / 2f, (pts[i].y + pts[i + 1].y) / 2f)
-                        p.quadraticTo(pts[i].x, pts[i].y, mid.x, mid.y)
-                    }
-                    p.lineTo(pts.last().x, pts.last().y)
-                } else {
-                    for (i in 1 until pts.size) p.lineTo(pts[i].x, pts[i].y)
+        } else if (points.size >= 2) {
+            val autoSmooth = smooth && points.none { it.hasHandles }
+            p.addContours(listOf(pointContour(l, t))) { i ->
+                val pt = points.getOrNull(i)
+                when {
+                    pt == null || autoSmooth || pt.m != 0 -> 0f
+                    pt.r >= 0f -> pt.r
+                    else -> cornerRadius
                 }
-                if (closed && !(cornerRadius > 0f && !smooth && pts.size > 2)) p.close()
             }
+        }
+        NodeType.RECT, NodeType.FRAME, NodeType.IMAGE -> {
+            val lim = min(w, h) / 2f
+            fun cr(i: Int) = radiusAt(i).coerceIn(0f, lim).let { CornerRadius(it, it) }
+            p.addRoundRect(RoundRect(Rect(l, t, l + w, t + h), cr(0), cr(1), cr(2), cr(3)))
         }
         else -> {
             val r = min(cornerRadius, min(w, h) / 2f).coerceAtLeast(0f)
@@ -222,20 +214,31 @@ fun Path.addRoundedPolyline(pts: List<Offset>, radius: Float, closed: Boolean) {
     }
 }
 
+/** Gradient handles in world coordinates (unrotated): start/center and end/edge. */
+fun app.maket.model.Fill.handles(node: Node): Pair<Offset, Offset> {
+    val f = from
+    val tt = to
+    if (f != null && tt != null) return Offset(node.x + f.x * node.w, node.y + f.y * node.h) to Offset(node.x + tt.x * node.w, node.y + tt.y * node.h)
+    val c = node.center()
+    if (type == app.maket.model.FillType.RADIAL) return c to Offset(c.x + max(node.w, node.h) / 2f, c.y)
+    val a = angle * PI.toFloat() / 180f
+    val dx = cos(a)
+    val dy = sin(a)
+    val ext = kotlin.math.abs(node.w / 2f * dx) + kotlin.math.abs(node.h / 2f * dy)
+    return Offset(c.x - dx * ext, c.y - dy * ext) to Offset(c.x + dx * ext, c.y + dy * ext)
+}
+
 /** Brush for a gradient fill, laid out over the node's (unrotated) box. */
 fun app.maket.model.Fill.brush(node: Node): Brush? {
     if (type == app.maket.model.FillType.SOLID) return null
-    val stopsList = (if (stops.size >= 2) stops else listOf(app.maket.model.GradientStop(0f, color), app.maket.model.GradientStop(1f, color and 0x00FFFFFF)))
-        .sortedBy { it.pos }.map { it.pos.coerceIn(0f, 1f) to it.color.toColor() }.toTypedArray()
-    val c = node.center()
+    val raw = if (stops.size >= 2) stops else listOf(app.maket.model.GradientStop(0f, color), app.maket.model.GradientStop(1f, color and 0x00FFFFFF))
+    val stopsList = raw.sortedBy { it.pos }.map { it.pos.coerceIn(0f, 1f) to it.color.toColor() }.toTypedArray()
+    val (a, b) = handles(node)
     return when (type) {
-        app.maket.model.FillType.RADIAL -> Brush.radialGradient(*stopsList, center = c, radius = max(1f, max(node.w, node.h) / 2f))
+        app.maket.model.FillType.RADIAL -> Brush.radialGradient(*stopsList, center = a, radius = max(1f, (b - a).getDistance()), tileMode = TileMode.Clamp)
         else -> {
-            val a = angle * PI.toFloat() / 180f
-            val dx = cos(a)
-            val dy = sin(a)
-            val ext = kotlin.math.abs(node.w / 2f * dx) + kotlin.math.abs(node.h / 2f * dy)
-            Brush.linearGradient(*stopsList, start = Offset(c.x - dx * ext, c.y - dy * ext), end = Offset(c.x + dx * ext, c.y + dy * ext))
+            val end = if ((b - a).getDistance() < 0.5f) a + Offset(0f, 1f) else b
+            Brush.linearGradient(*stopsList, start = a, end = end, tileMode = TileMode.Clamp)
         }
     }
 }

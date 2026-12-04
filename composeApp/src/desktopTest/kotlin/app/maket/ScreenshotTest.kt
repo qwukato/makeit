@@ -111,6 +111,51 @@ class ScreenshotTest {
         Themed { EditorScreen(fitted(), AppSettings(showHints = false), {}, {}, {}) }
     }
 
+    private fun shapesDoc(): Document {
+        val base = example
+        val purple = 0xFF6750A4
+        val pink = 0xFFFFB4AB
+        fun g(type: app.maket.model.FillType, angle: Float = 90f) = app.maket.model.Fill(
+            type = type, angle = angle,
+            stops = listOf(app.maket.model.GradientStop(0f, purple), app.maket.model.GradientStop(1f, pink)),
+        )
+        val nodes = listOf(
+            app.maket.model.Node("lin", app.maket.model.NodeType.RECT, "Linear", null, 0f, 0f, 160f, 120f, fills = listOf(g(app.maket.model.FillType.LINEAR)), cornerRadius = 16f),
+            app.maket.model.Node("lin0", app.maket.model.NodeType.RECT, "Linear 0", null, 180f, 0f, 160f, 120f, fills = listOf(g(app.maket.model.FillType.LINEAR, 0f)), cornerRadii = listOf(0f, 40f, 0f, 40f)),
+            app.maket.model.Node("rad", app.maket.model.NodeType.ELLIPSE, "Radial", null, 360f, 0f, 120f, 120f, fills = listOf(g(app.maket.model.FillType.RADIAL))),
+            app.maket.model.Node("star", app.maket.model.NodeType.STAR, "Star", null, 0f, 150f, 140f, 140f, sides = 7, cornerRadius = 10f, fills = listOf(app.maket.model.Fill(purple))),
+            app.maket.model.Node("poly", app.maket.model.NodeType.POLYGON, "Poly", null, 170f, 150f, 140f, 140f, sides = 6, cornerRadius = 24f, fills = listOf(app.maket.model.Fill(pink))),
+            app.maket.model.Node("c1", app.maket.model.NodeType.ELLIPSE, "C1", null, 330f, 150f, 100f, 100f, fills = listOf(app.maket.model.Fill(0xFFD9D9D9))),
+            app.maket.model.Node("c2", app.maket.model.NodeType.ELLIPSE, "C2", null, 390f, 210f, 100f, 100f, fills = listOf(app.maket.model.Fill(0xFFD9D9D9))),
+            app.maket.model.Node(
+                "pen", app.maket.model.NodeType.PATH, "Pen", null, 20f, 330f, 300f, 120f, closed = true, cornerRadius = 12f,
+                fills = listOf(g(app.maket.model.FillType.LINEAR, 45f)),
+                points = listOf(
+                    app.maket.model.Pt(0f, 120f), app.maket.model.Pt(80f, 0f),
+                    app.maket.model.Pt(200f, 60f, ix = -50f, iy = -60f, ox = 50f, oy = 60f, m = 1), app.maket.model.Pt(300f, 120f),
+                ),
+                strokes = listOf(app.maket.model.StrokeStyle(0xFF1D1B20, 2f)),
+            ),
+            app.maket.model.Node("txt", app.maket.model.NodeType.TEXT, "Text", null, 340f, 340f, 200f, 60f, text = "Grad", fontSize = 56f, fontWeight = 700, fills = listOf(g(app.maket.model.FillType.LINEAR, 0f)), strokes = listOf(app.maket.model.StrokeStyle(0xFF1D1B20, 1.5f))),
+        )
+        val st = EditorState(base.copy(pages = listOf(base.pages.first().copy(nodes = nodes))))
+        st.selection = setOf("c1", "c2")
+        st.booleanOp(app.maket.model.BoolOp.UNION)
+        val u = st.selection.single()
+        st.commit(st.nodes.map { if (it.id == u) it.copy(cornerRadius = 18f) else it })
+        st.selection = emptySet()
+        return st.document
+    }
+
+    @Test
+    fun shapesAndGradients() = shot("shapes_gradients", 1200, 800, 1f) {
+        Themed {
+            val m = rememberTextMeasurer()
+            val doc = remember { shapesDoc().withFittedTexts(m) }
+            EditorScreen(doc, AppSettings(showHints = false), {}, {}, {})
+        }
+    }
+
     @Test
     fun arrangePanel() = shot("panel_desktop", 340 * 2, 1600 * 2, 2f) {
         Themed {

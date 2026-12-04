@@ -156,6 +156,7 @@ fun ToolButton(icon: ImageVector, label: String, selected: Boolean, onClick: () 
 
 private sealed interface ToolItem {
     data class T(val tool: Tool) : ToolItem
+    data object Cursor : ToolItem
     data object Shapes : ToolItem
     data object Draw : ToolItem
     data object Divider : ToolItem
@@ -163,7 +164,7 @@ private sealed interface ToolItem {
 }
 
 private fun toolItems(expanded: Boolean): List<ToolItem> = listOfNotNull(
-    ToolItem.T(Tool.SELECT),
+    ToolItem.Cursor,
     if (expanded) ToolItem.T(Tool.HAND) else null,
     ToolItem.T(Tool.FRAME),
     ToolItem.Shapes,
@@ -192,9 +193,24 @@ private fun GroupToolButton(icon: ImageVector, label: String, selected: Boolean,
 /** Shape / drawing variants. Lives in a fixed-height slot above the bar so nothing else moves. */
 @Composable
 fun ToolVariantsBar(state: EditorState) {
+    if (state.tool == Tool.SELECT) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
+            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                SelectMode.entries.forEach { m ->
+                    ToolButton(m.icon(), m.label, state.selectMode == m, {
+                        state.selectMode = m
+                        if (m == SelectMode.VIEW) state.clearSelection()
+                        state.cursorVariants = false
+                        state.toast(m.label)
+                    }, size = 44.dp)
+                }
+            }
+        }
+        return
+    }
     val tools = if (state.tool in DrawTools) DrawTools else ShapeTools
     SubToolbar(tools, state) { t ->
-        if (t != Tool.PEN) state.finishPen(close = false)
+        if (t != Tool.PEN && state.tool == Tool.PEN) state.finishPen()
         state.tool = t
         if (t in ShapeTools) state.lastShapeTool = t else state.lastDrawTool = t
     }
@@ -304,13 +320,23 @@ private fun ToolsRow(state: EditorState, expanded: Boolean, onInsertImage: () ->
         items(items.size) { i ->
             when (val item = items[i]) {
                 is ToolItem.T -> ToolButton(item.tool.icon(), item.tool.tooltip(), state.tool == item.tool, {
-                    state.finishPen(close = false)
+                    state.finishPen()
                     state.tool = item.tool
                 })
+                ToolItem.Cursor -> {
+                    val sel = state.tool == Tool.SELECT
+                    GroupToolButton(state.selectMode.icon(), state.selectMode.label, sel) {
+                        if (sel) state.cursorVariants = !state.cursorVariants
+                        else {
+                            state.finishPen()
+                            state.tool = Tool.SELECT
+                        }
+                    }
+                }
                 ToolItem.Shapes -> {
                     val sel = state.tool in ShapeTools
                     val t = if (sel) state.tool else state.lastShapeTool
-                    GroupToolButton(t.icon(), tr("Shapes", "Фигуры"), sel) { state.finishPen(close = false); state.tool = t }
+                    GroupToolButton(t.icon(), tr("Shapes", "Фигуры"), sel) { state.finishPen(); state.tool = t }
                 }
                 ToolItem.Draw -> {
                     val sel = state.tool in DrawTools
@@ -368,22 +394,10 @@ private fun SelectionActions(state: EditorState, moreMenu: @Composable androidx.
     }
 }
 
-/** Bar shown while drawing with the pen. */
-@Composable
-fun PenBar(state: EditorState, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { state.penPoints = emptyList(); state.penHover = null }) {
-                Icon(Icons.Outlined.Close, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Cancel", "Отмена"))
-            }
-            TextButton(onClick = { state.finishPen(close = true) }, enabled = state.penPoints.size >= 3) { Text(tr("Close shape", "Замкнуть")) }
-            FilledTonalButton(onClick = { state.finishPen(close = false) }, enabled = state.penPoints.size >= 2) {
-                Icon(Icons.Outlined.Done, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Done", "Готово"))
-            }
-        }
-    }
+
+fun SelectMode.icon(): ImageVector = when (this) {
+    SelectMode.NORMAL -> MaketIcons.Move
+    SelectMode.MULTI -> MaketIcons.MultiSelect
+    SelectMode.AREA -> MaketIcons.Marquee
+    SelectMode.VIEW -> MaketIcons.View
 }

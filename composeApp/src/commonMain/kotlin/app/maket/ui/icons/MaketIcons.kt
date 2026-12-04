@@ -229,6 +229,31 @@ object MaketIcons {
         }
         fill { circle(5f, 18f, 1.6f); circle(19f, 6f, 1.6f) }
     }
+    val Marquee = icon("Marquee") {
+        stroke {
+            moveTo(4f, 7f); verticalLineTo(4f); horizontalLineTo(7f)
+            moveTo(10.5f, 4f); horizontalLineTo(13.5f)
+            moveTo(17f, 4f); horizontalLineTo(20f); verticalLineTo(7f)
+            moveTo(20f, 10.5f); verticalLineTo(12f)
+            moveTo(4f, 10.5f); verticalLineTo(13.5f)
+            moveTo(4f, 17f); verticalLineTo(20f); horizontalLineTo(7f)
+            moveTo(10.5f, 20f); horizontalLineTo(12f)
+        }
+        fill { moveTo(14f, 14f); lineTo(21f, 16.6f); lineTo(17.8f, 17.8f); lineTo(16.6f, 21f); close() }
+    }
+    val MultiSelect = icon("MultiSelect") {
+        stroke {
+            roundRect(3.75f, 3.75f, 13.25f, 13.25f, 2f)
+            moveTo(16.5f, 8f); horizontalLineTo(18.25f); quadTo(20.25f, 8f, 20.25f, 10f); verticalLineTo(18.25f); quadTo(20.25f, 20.25f, 18.25f, 20.25f); horizontalLineTo(10f); quadTo(8f, 20.25f, 8f, 18.25f); verticalLineTo(16.5f)
+            moveTo(6.5f, 8.5f); lineTo(8f, 10f); lineTo(10.75f, 7f)
+        }
+    }
+    val View = icon("View") {
+        stroke {
+            moveTo(2.75f, 12f); quadTo(7f, 5f, 12f, 5f); quadTo(17f, 5f, 21.25f, 12f); quadTo(17f, 19f, 12f, 19f); quadTo(7f, 19f, 2.75f, 12f); close()
+        }
+        fill { circle(12f, 12f, 3f) }
+    }
     val ShapeBuilder = icon("ShapeBuilder") {
         stroke {
             roundRect(4.25f, 6.25f, 15.75f, 17.75f, 1.75f)

@@ -33,6 +33,9 @@ data class Fill(
     val type: FillType = FillType.SOLID,
     val stops: List<GradientStop> = emptyList(),
     val angle: Float = 90f,
+    /** Gradient handles in the layer's box, normalised 0..1 (start/center and end/edge). Null = derived from [angle]. */
+    val from: Pt? = null,
+    val to: Pt? = null,
 )
 
 @Serializable
@@ -65,7 +68,23 @@ data class AutoLayout(
 )
 
 @Serializable
-data class Pt(val x: Float, val y: Float)
+data class Pt(
+    val x: Float,
+    val y: Float,
+    /** Bezier handles, relative to the point: incoming (ix, iy) and outgoing (ox, oy). */
+    val ix: Float = 0f,
+    val iy: Float = 0f,
+    val ox: Float = 0f,
+    val oy: Float = 0f,
+    /** 0 = corner, 1 = mirrored smooth, 2 = independent handles. */
+    val m: Int = 0,
+    /** Corner radius for this point; negative = use the layer's radius. */
+    val r: Float = -1f,
+) {
+    val hasHandles: Boolean get() = ix != 0f || iy != 0f || ox != 0f || oy != 0f
+    fun scaled(sx: Float, sy: Float) = copy(x = x * sx, y = y * sy, ix = ix * sx, iy = iy * sy, ox = ox * sx, oy = oy * sy)
+    fun moved(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+}
 
 /** Vector path segment in local coordinates. k: 0 move, 1 line, 2 quad (c, end), 3 cubic (c1, c2, end), 4 close. */
 @Serializable
@@ -90,6 +109,8 @@ data class Node(
     val fills: List<Fill> = emptyList(),
     val strokes: List<StrokeStyle> = emptyList(),
     val cornerRadius: Float = 0f,
+    /** Per-corner radii (rectangles: TL, TR, BR, BL; other shapes: by vertex). Negative / missing = [cornerRadius]. */
+    val cornerRadii: List<Float> = emptyList(),
     val clip: Boolean = true,
     // Text
     val text: String = "",
@@ -215,12 +236,12 @@ data class DocTemplate(val kind: TemplateKind, val preset: FramePreset?) {
 }
 
 val DocTemplates = listOf(
+    DocTemplate(TemplateKind.BLANK, null),
     DocTemplate(TemplateKind.PHONE, FramePresets[0]),
     DocTemplate(TemplateKind.TABLET, FramePresets[4]),
     DocTemplate(TemplateKind.DESKTOP, FramePresets[6]),
     DocTemplate(TemplateKind.SLIDES, FramePresets[8]),
     DocTemplate(TemplateKind.POST, FramePresets[9]),
-    DocTemplate(TemplateKind.BLANK, null),
 )
 
 fun createDocument(name: String, template: DocTemplate?, now: Long): Document {

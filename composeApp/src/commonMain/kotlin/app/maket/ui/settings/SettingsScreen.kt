@@ -136,7 +136,7 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                 SwitchItem(Icons.Outlined.GridOn, tr("Snap to pixels", "Привязка к пикселям"), tr("Positions and sizes snap to whole pixels", "Координаты и размеры округляются до целых"), settings.snapToPixels) {
                     onChange(settings.copy(snapToPixels = it))
                 }
-                SwitchItem(Icons.Outlined.Straighten, tr("Smart guides", "Умные направляющие"), tr("Show alignment lines to edges and centers", "Подсказывают выравнивание по краям и центрам"), settings.smartGuides) {
+                SwitchItem(Icons.Outlined.Straighten, tr("Magnet", "Магнит"), tr("Snap to edges, centers, points, 45° angles and square sizes. Off — nothing snaps at all", "Привязка к краям, центрам, точкам, углам 45° и квадрату. Выкл. — ничего не прилипает"), settings.smartGuides) {
                     onChange(settings.copy(smartGuides = it))
                 }
                 SwitchItem(Icons.Outlined.Tag, tr("Frame names", "Названия фреймов"), tr("Show labels above frames on the canvas", "Подписи над фреймами на холсте"), settings.showFrameNames) {

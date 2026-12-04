@@ -176,7 +176,7 @@ class EditorLogicTest {
 
     @Test
     fun newDocumentFromTemplate() {
-        val d = createDocument("Тест", app.maket.model.DocTemplates[1], 0L)
+        val d = createDocument("Тест", app.maket.model.DocTemplates.first { it.kind == app.maket.model.TemplateKind.TABLET }, 0L)
         assertEquals(1, d.pages.single().nodes.size)
         assertEquals(NodeType.FRAME, d.pages.single().nodes.single().type)
     }
@@ -207,10 +207,60 @@ class EditorLogicTest {
         val s = state()
         val p = app.maket.model.Node("pp", NodeType.PATH, "P", null, 100f, 100f, 100f, 100f, points = listOf(app.maket.model.Pt(0f, 0f), app.maket.model.Pt(100f, 100f)))
         s.commit(s.nodes + p)
-        s.startPointEditingForTest("pp")
+        s.startPointEditing("pp")
         s.movePathPoint(1, Offset(300f, 150f), record = true)
         val n = s.nodeMap.getValue("pp")
         assertEquals(200f, n.w)
         assertEquals(50f, n.h)
+    }
+
+    @Test
+    fun penClosesAndKeepsEditing() {
+        val s = state()
+        s.tool = Tool.PEN
+        s.penAddPoint(Offset(3000f, 3000f))
+        s.penAddPoint(Offset(3100f, 3000f))
+        s.penAddPoint(Offset(3100f, 3100f))
+        val id = assertNotNull(s.editingPathId)
+        assertEquals(3, s.nodeMap.getValue(id).points.size)
+        s.closeEditedPath()
+        assertTrue(s.nodeMap.getValue(id).closed)
+        assertEquals(id, s.editingPathId)
+        s.movePathHandle(1, true, Offset(3150f, 2980f), record = true)
+        val p = s.nodeMap.getValue(id).points[1]
+        assertTrue(p.hasHandles)
+        assertEquals(-p.ox, p.ix)
+        s.finishPen()
+        assertNull(s.editingPathId)
+    }
+
+    @Test
+    fun squareMagnetOnResize() {
+        val s = state()
+        s.settings = app.maket.data.AppSettings(smartGuides = true, snapToPixels = true)
+        val r = app.maket.model.Node("sq", NodeType.RECT, "R", null, 5000f, 5000f, 100f, 80f)
+        s.commit(s.nodes + r)
+        s.selection = setOf("sq")
+        s.beginResize(Handle(false, 1, 1), Offset(5100f, 5080f))
+        s.updateResize(Offset(5100f, 5097f), shift = false, alt = false)
+        s.endResize()
+        val n = s.nodeMap.getValue("sq")
+        assertEquals(n.w, n.h)
+    }
+
+    @Test
+    fun roundedUnionHasMoreSegments() {
+        val s = state()
+        val a = app.maket.model.Node("ua", NodeType.RECT, "A", null, 6000f, 6000f, 100f, 100f, fills = listOf(app.maket.model.Fill()))
+        val b = app.maket.model.Node("ub", NodeType.RECT, "B", null, 6050f, 6050f, 100f, 100f, fills = listOf(app.maket.model.Fill()))
+        s.commit(s.nodes + a + b)
+        s.selection = setOf("ua", "ub")
+        s.booleanOp(app.maket.model.BoolOp.UNION)
+        val u = s.nodeMap.getValue(s.selection.single())
+        val plain = u.outline().getBounds()
+        val rounded = u.copy(cornerRadius = 10f).outline()
+        val rb = rounded.getBounds()
+        assertTrue(kotlin.math.abs(plain.width - rb.width) < 1f)
+        assertTrue(u.sharpVertexIndices().size >= 8)
     }
 }

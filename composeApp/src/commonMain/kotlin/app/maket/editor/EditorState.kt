@@ -98,6 +98,18 @@ enum class Tool(val shortcut: String) {
         }
 }
 
+enum class SelectMode {
+    NORMAL, MULTI, AREA, VIEW;
+
+    val label: String
+        get() = when (this) {
+            NORMAL -> tr("Select", "Выбор")
+            MULTI -> tr("Select several", "Множественный выбор")
+            AREA -> tr("Select by area", "Выделение областью")
+            VIEW -> tr("View only", "Просмотр")
+        }
+}
+
 val ShapeTools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
 val DrawTools = listOf(Tool.PEN, Tool.PENCIL)
 
@@ -123,7 +135,13 @@ class EditorState(initial: Document) {
     var document by mutableStateOf(initial)
     var pageId by mutableStateOf(initial.pages.first().id)
     var selection by mutableStateOf<Set<String>>(emptySet())
-    var tool by mutableStateOf(Tool.SELECT)
+    private var toolState by mutableStateOf(Tool.SELECT)
+    var tool: Tool
+        get() = toolState
+        set(v) {
+            toolState = v
+            if (v != Tool.SELECT) cursorVariants = false
+        }
     var lastShapeTool by mutableStateOf(Tool.RECT)
     var lastDrawTool by mutableStateOf(Tool.PEN)
     var scale by mutableFloatStateOf(1f)
@@ -134,12 +152,19 @@ class EditorState(initial: Document) {
     var editingTextId by mutableStateOf<String?>(null)
     var guides by mutableStateOf<List<Guide>>(emptyList())
     var marquee by mutableStateOf<Rect?>(null)
-    var penPoints by mutableStateOf<List<Offset>>(emptyList())
     var penHover by mutableStateOf<Offset?>(null)
     var pencilPoints by mutableStateOf<List<Offset>>(emptyList())
     var presenting by mutableStateOf(false)
     var spaceDown by mutableStateOf(false)
-    var multiSelect by mutableStateOf(false)
+    /** Cursor sub-mode: normal, add-to-selection, area (marquee) or view-only. */
+    var selectMode by mutableStateOf(SelectMode.NORMAL)
+    /** Variants of the cursor tool are showing above the bar. */
+    var cursorVariants by mutableStateOf(false)
+    var multiSelect: Boolean
+        get() = selectMode == SelectMode.MULTI
+        set(v) {
+            selectMode = if (v) SelectMode.MULTI else if (selectMode == SelectMode.MULTI) SelectMode.NORMAL else selectMode
+        }
     /** True while a finger / mouse is dragging on the canvas — floating panels step aside. */
     var interacting by mutableStateOf(false)
     /** True while the canvas is being panned with the middle mouse button. */
@@ -149,6 +174,10 @@ class EditorState(initial: Document) {
     var dockSection by mutableStateOf<Section?>(null)
     /** Vector point editing (double tap a path). */
     var editingPathId by mutableStateOf<String?>(null)
+    /** Selected point while editing a vector. */
+    var editingPoint by mutableStateOf<Int?>(null)
+    /** Corner highlighted in the Corners section (per-corner radius). */
+    var cornerFocus by mutableStateOf<Int?>(null)
     /** Shape builder session (regions made by overlapping shapes and lines). */
     var shapeBuilder by mutableStateOf<ShapeBuilderSession?>(null)
     /** Space covered by floating chrome, in px — used when fitting content to the screen. */
@@ -625,7 +654,7 @@ class EditorState(initial: Document) {
         setGuidesWithFeedback(snap.guides)
         d += Offset(snap.dx, snap.dy)
         // Vector magnet: corners, edge midpoints and path points of rotated / vector shapes
-        run {
+        if (settings.smartGuides) run {
             val th = 8f * density / scale
             val movers = startSel.map { it.copy(x = it.x + d.x, y = it.y + d.y) }
             val cands = nodes.filter { it.parentId == startSel.first().parentId && it.id !in exclude && it.visible }
@@ -777,13 +806,31 @@ class EditorState(initial: Document) {
             if (hy == -1) t = pixel(origin.y + t + snap.dy) - origin.y
             if (hy == 1) b = pixel(origin.y + b + snap.dy) - origin.y
         }
+        // Square magnet: width and height pull together when nearly equal
+        if (settings.smartGuides && !keepAspect) {
+            val th = 6f * density / scale
+            val cw = abs(r - l)
+            val ch = abs(b - t)
+            val snapped = cw > 1f && abs(cw - ch) < th
+            if (snapped) {
+                if (hy != 0) {
+                    if (hy == 1) b = t + (if (b >= t) cw else -cw) else t = b - (if (b >= t) cw else -cw)
+                } else if (hx != 0) {
+                    if (hx == 1) r = l + (if (r >= l) ch else -ch) else l = r - (if (r >= l) ch else -ch)
+                }
+            }
+            if (snapped != squareSnapped) {
+                squareSnapped = snapped
+                if (snapped) Haptics.play(Haptic.TICK)
+            }
+        }
         val nl = min(l, r)
         val nr = max(l, r)
         val nt = min(t, b)
         val nb = max(t, b)
         val nw = max(nr - nl, if (single?.type == NodeType.LINE || single?.type == NodeType.PATH) 0f else 1f)
         val nh = max(nb - nt, if (single?.type == NodeType.LINE || single?.type == NodeType.PATH) 0f else 1f)
-        activeOverlay = "${fmt(nw)} × ${fmt(nh)}"
+        activeOverlay = (if (squareSnapped) "■ " else "") + "${fmt(nw)} × ${fmt(nh)}"
         if (single != null) {
             val localCenter = Offset((nl + nr) / 2f - w0 / 2f, (nt + nb) / 2f - h0 / 2f)
             val wc = single.center() + rotateVector(localCenter, rot)
@@ -816,6 +863,7 @@ class EditorState(initial: Document) {
 
     // ------------------------------------------------------------------ gestures: rotate
 
+    private var squareSnapped = false
     private var rotatePivot = Offset.Zero
     private var rotateSnapped = false
     private var rotateStartAngle = 0f
@@ -843,7 +891,7 @@ class EditorState(initial: Document) {
         if (single != null) {
             var target = normalizeAngle(single.rotation + delta)
             if (shift) target = (target / 15f).roundToInt() * 15f
-            else {
+            else if (settings.smartGuides) {
                 // Magnet: 0°, 45°, 90°… pull the angle in when close
                 val nearest = (target / 45f).roundToInt() * 45f
                 val snapped = abs(target - nearest) < 4f
@@ -917,7 +965,7 @@ class EditorState(initial: Document) {
     private var creatingId: String? = null
     private var createTool = Tool.RECT
 
-    private fun countOf(type: NodeType) = document.pages.sumOf { p -> p.nodes.count { it.type == type } }
+    fun countOf(type: NodeType) = document.pages.sumOf { p -> p.nodes.count { it.type == type } }
 
     fun newNode(tool: Tool, x: Float, y: Float, w: Float, h: Float, parentId: String?): Node {
         val type = when (tool) {
@@ -1068,39 +1116,6 @@ class EditorState(initial: Document) {
 
     // ------------------------------------------------------------------ pen & pencil
 
-    fun penTap(world: Offset) {
-        val p = snapPoint(world, null)
-        guides = emptyList()
-        val first = penPoints.firstOrNull()
-        if (first != null && penPoints.size >= 2 && (toScreen(first) - toScreen(p)).getDistance() < 14f * density) {
-            finishPen(close = true)
-            return
-        }
-        penPoints = penPoints + p
-    }
-
-    fun finishPen(close: Boolean) {
-        val pts = penPoints
-        penPoints = emptyList()
-        penHover = null
-        if (pts.size < 2) return
-        val parent = frameAt(pts.first(), emptySet())
-        val node = Node(
-            id = newId(),
-            type = NodeType.PATH,
-            name = tr("Vector", "Вектор") + " ${countOf(NodeType.PATH) + 1}",
-            parentId = parent?.id,
-            x = 0f, y = 0f,
-            points = pts.map { Pt(it.x, it.y) },
-            closed = close,
-            fills = if (close) listOf(Fill(0xFFD9D9D9)) else emptyList(),
-            strokes = listOf(StrokeStyle(0xFF1D1B20, 2f)),
-        ).normalizedPath()
-        commit(nodes + node)
-        selection = setOf(node.id)
-        tool = Tool.SELECT
-    }
-
     fun beginPencil(world: Offset) {
         pencilPoints = listOf(world)
     }
@@ -1166,6 +1181,7 @@ class EditorState(initial: Document) {
     fun clearSelection() {
         finishTextEditing()
         editingPathId = null
+        editingPoint = null
         selection = emptySet()
         dockOpen = false
     }
