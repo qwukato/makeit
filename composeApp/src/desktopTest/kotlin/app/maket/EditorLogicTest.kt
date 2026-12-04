@@ -291,4 +291,54 @@ class EditorLogicTest {
         val m = n.copy(shadow = null, effects = listOf(app.maket.model.Effect(app.maket.model.EffectType.LAYER_BLUR, blur = 4f)))
         assertEquals(app.maket.model.EffectType.LAYER_BLUR, m.allEffects().single().type)
     }
+
+    @Test
+    fun groupsSelectFirstThenDigIn() {
+        val s = state()
+        val g = app.maket.model.Node("gg", NodeType.GROUP, "G", null)
+        val a = app.maket.model.Node("ga", NodeType.RECT, "A", "gg", 7000f, 7000f, 100f, 100f, fills = listOf(app.maket.model.Fill()))
+        val b = app.maket.model.Node("gb", NodeType.RECT, "B", "gg", 7200f, 7000f, 100f, 100f, fills = listOf(app.maket.model.Fill()))
+        s.commit(s.nodes + g + a + b)
+        val hit = s.hitTest(Offset(7050f, 7050f), false)!!
+        assertEquals("gg", s.selectable(hit, false).id)
+        s.selection = setOf("gg")
+        assertTrue(s.tapAgain(Offset(7050f, 7050f), false))
+        assertEquals(setOf("ga"), s.selection)
+        // Inside the group now: the sibling is picked directly
+        val hb = s.hitTest(Offset(7250f, 7050f), false)!!
+        assertEquals("gb", s.selectable(hb, false).id)
+    }
+
+    @Test
+    fun tapAgainPicksLayerBehind() {
+        val s = state()
+        val low = app.maket.model.Node("lo", NodeType.RECT, "Low", null, 8000f, 8000f, 100f, 100f, fills = listOf(app.maket.model.Fill()))
+        val high = app.maket.model.Node("hi", NodeType.RECT, "High", null, 8020f, 8020f, 60f, 60f, fills = listOf(app.maket.model.Fill()))
+        s.commit(s.nodes + low + high)
+        s.selection = setOf("hi")
+        assertTrue(s.tapAgain(Offset(8050f, 8050f), false))
+        assertEquals(setOf("lo"), s.selection)
+    }
+
+    @Test
+    fun maskAndConfigurableComponents() {
+        val s = state()
+        val m = app.maket.model.Node("mk", NodeType.ELLIPSE, "M", null, 9000f, 9000f, 100f, 100f, fills = listOf(app.maket.model.Fill()))
+        val c = app.maket.model.Node("ct", NodeType.RECT, "C", null, 8950f, 8950f, 200f, 200f, fills = listOf(app.maket.model.Fill()))
+        s.commit(s.nodes + m + c)
+        s.selection = setOf("mk", "ct")
+        s.useAsMask()
+        val gid = s.selection.single()
+        assertTrue(s.nodeMap.getValue("mk").isMask)
+        assertEquals(gid, s.nodeMap.getValue("ct").parentId)
+        // Configurable button: change size and style in place
+        s.insertLibraryItem(M3Library.first { it.key == "btn-filled" })
+        val root = s.selection.single()
+        val before = s.nodeMap.getValue(root)
+        s.setComponentProps(root, ParamButton, before.libProps + ("size" to "xl"), null)
+        val after = s.nodeMap.getValue(root)
+        assertEquals(root, after.id)
+        assertEquals(136f, after.h)
+        ParamComponents.forEach { comp -> assertTrue(comp.build(Offset.Zero, comp.defaults).isNotEmpty(), comp.id) }
+    }
 }

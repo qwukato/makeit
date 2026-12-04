@@ -88,7 +88,16 @@ enum class LibCategory {
 }
 
 /** One component of the library: [build] places it with its top-left at the given point. */
-class LibItem(val key: String, val category: LibCategory, val title: () -> String, val note: () -> String, val build: (Offset) -> List<Node>) {
+class LibItem(
+    val key: String,
+    val category: LibCategory,
+    val title: () -> String,
+    val note: () -> String,
+    val build: (Offset) -> List<Node>,
+    /** Configurable component behind this item (Properties → Component shows its settings). */
+    val param: ParamComponent? = null,
+    val preset: Map<String, String> = emptyMap(),
+) {
     /** Items that are variants of one component (switchable in Properties → Component). */
     val group: String? get() = VariantGroups.entries.firstOrNull { key in it.value }?.key
 }
@@ -120,7 +129,7 @@ private fun elevation(level: Int): List<Effect> = when (level) {
 }
 
 /** Tiny builder DSL: coordinates are relative to the component's origin. */
-private class B(val o: Offset) {
+internal class B(val o: Offset) {
     val nodes = mutableListOf<Node>()
 
     private fun add(n: Node): String { nodes += n; return n.id }
@@ -199,7 +208,7 @@ private fun B.button(name: String, label: String, fill: Long?, fg: Long, stroke:
     text("Label", 0f, 0f, label, f, 14f, 500, fg)
 }
 
-val M3Library: List<LibItem> = listOf(
+private val StaticLibrary: List<LibItem> = listOf(
     // Buttons
     item("btn-filled", LibCategory.BUTTONS, "Filled button", "Заливная кнопка", "Primary action", "Главное действие") {
         button("Filled button", tr("Continue", "Продолжить"), M3.primary, M3.onPrimary)
@@ -781,3 +790,666 @@ val M3Library: List<LibItem> = listOf(
         text("Supporting", 16f, 68f, tr("At least 8 characters", "Минимум 8 символов"), f, 12f, 400, M3.error)
     },
 )
+
+
+// ================================================================== configurable components
+
+sealed class LibProp(val key: String, val title: () -> String)
+class ChoiceProp(key: String, title: () -> String, val options: List<Pair<String, () -> String>>) : LibProp(key, title)
+class ToggleProp(key: String, title: () -> String) : LibProp(key, title)
+class NumberProp(key: String, title: () -> String, val min: Float, val max: Float, val suffix: String = "") : LibProp(key, title)
+class TextProp(key: String, title: () -> String) : LibProp(key, title)
+class IconProp(key: String, title: () -> String) : LibProp(key, title)
+
+/** A component whose look is set by properties; changing one rebuilds its layers in place. */
+class ParamComponent internal constructor(
+    val id: String,
+    val title: () -> String,
+    val props: List<LibProp>,
+    val defaults: Map<String, String>,
+    val visibleIf: (LibProp, Map<String, String>) -> Boolean = { _, _ -> true },
+    internal val builder: B.(Map<String, String>) -> Unit,
+) {
+    fun build(o: Offset, values: Map<String, String>): List<Node> = B(o).apply { builder(defaults + values) }.nodes
+}
+
+private fun Map<String, String>.on(k: String) = this[k] == "true"
+private fun Map<String, String>.num(k: String, d: Float) = this[k]?.toFloatOrNull() ?: d
+private fun iconByName(name: String?, fallback: ImageVector): ImageVector =
+    BundledIcons.firstOrNull { it.name == name }?.vector?.invoke(0) ?: fallback
+
+private val sizes = listOf("xs" to { "XS" }, "s" to { "S" }, "m" to { "M" }, "l" to { "L" }, "xl" to { "XL" })
+private val shapeOpts = listOf("round" to { tr("Round", "Круглая") }, "square" to { tr("Square", "Квадратная") })
+private val sizeIndex = mapOf("xs" to 0, "s" to 1, "m" to 2, "l" to 3, "xl" to 4)
+
+private fun t(en: String, ru: String): () -> String = { tr(en, ru) }
+
+/** Fill and content colours for a button style; [selected] applies the toggle colours. */
+private fun buttonColors(style: String?, toggle: Boolean, selected: Boolean): Triple<Long?, Long, StrokeStyle?> = when (style) {
+    "tonal" -> if (toggle && selected) Triple(M3.primary, M3.onPrimary, null) else Triple(M3.secondaryContainer, M3.onSecondaryContainer, null)
+    "outlined" -> if (toggle && selected) Triple(M3.inverseSurface, M3.inverseOnSurface, null) else Triple(null, M3.onSurfaceVariant, StrokeStyle(M3.outlineVariant, 1f, align = 1))
+    "elevated" -> if (toggle && selected) Triple(M3.primary, M3.onPrimary, null) else Triple(M3.surfaceLow, M3.primary, null)
+    "text" -> Triple(null, M3.primary, null)
+    else -> if (toggle && !selected) Triple(M3.surfaceContainer, M3.onSurfaceVariant, null) else Triple(M3.primary, M3.onPrimary, null)
+}
+
+val ParamButton = ParamComponent(
+    "p-button", t("Button", "Кнопка"),
+    listOf(
+        ChoiceProp("style", t("Style", "Стиль"), listOf("filled" to t("Filled", "Заливная"), "tonal" to t("Tonal", "Тональная"), "outlined" to t("Outlined", "Контурная"), "elevated" to t("Elevated", "Приподнятая"), "text" to t("Text", "Текст"))),
+        ChoiceProp("size", t("Size", "Размер"), sizes),
+        ChoiceProp("shape", t("Shape", "Форма"), shapeOpts),
+        TextProp("label", t("Label", "Подпись")),
+        ToggleProp("showIcon", t("Leading icon", "Иконка")),
+        IconProp("icon", t("Icon", "Иконка")),
+        ToggleProp("toggle", t("Toggle button", "Кнопка-переключатель")),
+        ToggleProp("selected", t("Selected", "Выбрана")),
+    ),
+    mapOf("style" to "filled", "size" to "s", "shape" to "round", "label" to "Button", "showIcon" to "false", "icon" to "Edit", "toggle" to "false", "selected" to "false"),
+    visibleIf = { p, v -> when (p.key) { "icon" -> v.on("showIcon"); "selected" -> v.on("toggle"); else -> true } },
+) { v ->
+    val i = sizeIndex[v["size"]] ?: 1
+    val h = listOf(32f, 40f, 56f, 96f, 136f)[i]
+    val ph = listOf(12f, 16f, 24f, 48f, 64f)[i]
+    val fs = listOf(14f, 14f, 16f, 24f, 32f)[i]
+    val ic = listOf(20f, 20f, 24f, 32f, 40f)[i]
+    val gap = listOf(4f, 8f, 8f, 12f, 16f)[i]
+    val square = listOf(12f, 12f, 16f, 28f, 28f)[i]
+    val toggle = v.on("toggle")
+    val sel = toggle && v.on("selected")
+    // Toggle buttons morph: round ↔ square when selected
+    val isSquare = (v["shape"] == "square") != sel
+    val (bg, fg, stroke) = buttonColors(v["style"], toggle, sel)
+    val label = v["label"].orEmpty().ifBlank { "Button" }
+    val f = frame(tr("Button", "Кнопка"), 0f, 0f, 10f, h, fill = bg, radius = if (isSquare) square else h / 2f, stroke = stroke,
+        layout = hug(gap = gap, ph = if (v.on("showIcon")) ph - 4f else ph, pv = (h - fs * 1.2f) / 2f), effects = if (v["style"] == "elevated" && !sel) elevation(1) else emptyList())
+    if (v.on("showIcon")) icon(iconByName(v["icon"], Icons.Outlined.Edit), 0f, 0f, f, fg, ic)
+    text("Label", 0f, 0f, label, f, fs, 500, fg)
+}
+
+val ParamIconButton = ParamComponent(
+    "p-icon-button", t("Icon button", "Кнопка-иконка"),
+    listOf(
+        ChoiceProp("style", t("Style", "Стиль"), listOf("standard" to t("Standard", "Обычная"), "filled" to t("Filled", "Заливная"), "tonal" to t("Tonal", "Тональная"), "outlined" to t("Outlined", "Контурная"))),
+        ChoiceProp("size", t("Size", "Размер"), sizes),
+        ChoiceProp("width", t("Width", "Ширина"), listOf("narrow" to t("Narrow", "Узкая"), "default" to t("Default", "Обычная"), "wide" to t("Wide", "Широкая"))),
+        ChoiceProp("shape", t("Shape", "Форма"), shapeOpts),
+        IconProp("icon", t("Icon", "Иконка")),
+        ToggleProp("toggle", t("Toggle", "Переключатель")),
+        ToggleProp("selected", t("Selected", "Выбрана")),
+    ),
+    mapOf("style" to "tonal", "size" to "s", "width" to "default", "shape" to "round", "icon" to "Favorite", "toggle" to "false", "selected" to "false"),
+    visibleIf = { p, v -> p.key != "selected" || v.on("toggle") },
+) { v ->
+    val i = sizeIndex[v["size"]] ?: 1
+    val h = listOf(32f, 40f, 56f, 96f, 136f)[i]
+    val w = when (v["width"]) {
+        "narrow" -> listOf(28f, 32f, 48f, 64f, 104f)[i]
+        "wide" -> listOf(40f, 52f, 72f, 128f, 184f)[i]
+        else -> h
+    }
+    val ic = listOf(20f, 24f, 24f, 32f, 40f)[i]
+    val sel = v.on("toggle") && v.on("selected")
+    val square = listOf(10f, 12f, 16f, 28f, 28f)[i]
+    val isSquare = (v["shape"] == "square") != sel
+    val (bg, fg, stroke) = when (v["style"]) {
+        "filled" -> if (v.on("toggle") && !sel) Triple(M3.surfaceContainer, M3.primary, null) else Triple(M3.primary, M3.onPrimary, null)
+        "tonal" -> if (sel) Triple(M3.secondaryContainer, M3.onSecondaryContainer, null) else Triple(if (v.on("toggle")) M3.surfaceContainer else M3.secondaryContainer, if (v.on("toggle")) M3.onSurfaceVariant else M3.onSecondaryContainer, null)
+        "outlined" -> if (sel) Triple(M3.inverseSurface, M3.inverseOnSurface, null) else Triple(null, M3.onSurfaceVariant, StrokeStyle(M3.outlineVariant, 1f, align = 1))
+        else -> Triple(null, if (sel) M3.primary else M3.onSurfaceVariant, null)
+    }
+    val f = frame(tr("Icon button", "Кнопка-иконка"), 0f, 0f, w, h, fill = bg, radius = if (isSquare) square else h / 2f, stroke = stroke)
+    icon(iconByName(v["icon"], Icons.Outlined.FavoriteBorder), (w - ic) / 2f, (h - ic) / 2f, f, fg, ic)
+}
+
+private val containerColors = listOf(
+    "primary" to t("Primary", "Основной"), "secondary" to t("Secondary", "Вторичный"),
+    "tertiary" to t("Tertiary", "Третичный"), "surface" to t("Surface", "Поверхность"),
+)
+private fun containerPair(c: String?): Pair<Long, Long> = when (c) {
+    "secondary" -> M3.secondaryContainer to M3.onSecondaryContainer
+    "tertiary" -> M3.tertiaryContainer to M3.onTertiaryContainer
+    "surface" -> M3.surfaceHigh to M3.primary
+    "vibrant" -> M3.primary to M3.onPrimary
+    else -> M3.primaryContainer to M3.onPrimaryContainer
+}
+
+val ParamFab = ParamComponent(
+    "p-fab", t("FAB", "FAB"),
+    listOf(
+        ChoiceProp("size", t("Size", "Размер"), listOf("s" to t("Small", "Малая"), "m" to t("Regular", "Обычная"), "l" to t("Medium", "Средняя"), "xl" to t("Large", "Большая"))),
+        ChoiceProp("color", t("Colour", "Цвет"), containerColors + ("vibrant" to t("Vibrant", "Яркий"))),
+        ToggleProp("extended", t("Extended (with label)", "Расширенная (с подписью)")),
+        TextProp("label", t("Label", "Подпись")),
+        IconProp("icon", t("Icon", "Иконка")),
+    ),
+    mapOf("size" to "m", "color" to "primary", "extended" to "false", "label" to "Compose", "icon" to "Add"),
+    visibleIf = { p, v -> p.key != "label" || v.on("extended") },
+) { v ->
+    val (h, r, ic) = when (v["size"]) { "s" -> Triple(40f, 12f, 24f); "l" -> Triple(80f, 20f, 28f); "xl" -> Triple(96f, 28f, 36f); else -> Triple(56f, 16f, 24f) }
+    val (bg, fg) = containerPair(v["color"])
+    val ext = v.on("extended")
+    val fs = when (v["size"]) { "l" -> 22f; "xl" -> 24f; else -> 16f }
+    val f = frame("FAB", 0f, 0f, h, h, fill = bg, radius = r, layout = hug(gap = 12f, ph = if (ext) h * 0.3f else (h - ic) / 2f, pv = (h - ic) / 2f), effects = elevation(3))
+    icon(iconByName(v["icon"], Icons.Outlined.Add), 0f, 0f, f, fg, ic)
+    if (ext) text("Label", 0f, 0f, v["label"].orEmpty().ifBlank { "Compose" }, f, fs, 500, fg)
+}
+
+val ParamChip = ParamComponent(
+    "p-chip", t("Chip", "Чип"),
+    listOf(
+        ChoiceProp("type", t("Type", "Тип"), listOf("assist" to t("Assist", "Подсказка"), "filter" to t("Filter", "Фильтр"), "input" to t("Input", "Ввод"), "suggestion" to t("Suggestion", "Предложение"))),
+        TextProp("label", t("Label", "Подпись")),
+        ToggleProp("selected", t("Selected", "Выбран")),
+        ToggleProp("elevated", t("Elevated", "Приподнятый")),
+        ToggleProp("showIcon", t("Leading icon", "Иконка")),
+        IconProp("icon", t("Icon", "Иконка")),
+    ),
+    mapOf("type" to "assist", "label" to "Chip", "selected" to "false", "elevated" to "false", "showIcon" to "true", "icon" to "Share"),
+    visibleIf = { p, v -> when (p.key) { "selected" -> v["type"] == "filter" || v["type"] == "input"; "icon" -> v.on("showIcon"); else -> true } },
+) { v ->
+    val sel = v.on("selected") && (v["type"] == "filter" || v["type"] == "input")
+    val elev = v.on("elevated")
+    val bg = when { sel -> M3.secondaryContainer; elev -> M3.surfaceLow; else -> null }
+    val stroke = if (sel || elev) null else StrokeStyle(M3.outlineVariant, 1f, align = 1)
+    val fg = if (sel) M3.onSecondaryContainer else M3.onSurfaceVariant
+    val leading = v["type"] == "filter" && sel || v.on("showIcon")
+    val trailing = v["type"] == "input"
+    val f = frame(tr("Chip", "Чип"), 0f, 0f, 10f, 32f, fill = bg, radius = 8f, stroke = stroke,
+        layout = hug(gap = 8f, ph = if (leading) 8f else 16f, pv = 6f).let { if (trailing) it.copy(paddingH = 10f) else it },
+        effects = if (elev) elevation(1) else emptyList())
+    if (leading) icon(if (v["type"] == "filter" && sel) Icons.Outlined.Check else iconByName(v["icon"], Icons.Outlined.Share), 0f, 0f, f, if (sel) fg else M3.primary, 18f)
+    text("Label", 0f, 0f, v["label"].orEmpty().ifBlank { "Chip" }, f, 14f, 500, if (sel) fg else M3.onSurface)
+    if (trailing) icon(Icons.Outlined.Close, 0f, 0f, f, fg, 18f)
+}
+
+val ParamSwitch = ParamComponent(
+    "p-switch", t("Switch", "Выключатель"),
+    listOf(ToggleProp("checked", t("On", "Включён")), ToggleProp("icons", t("Icons in the handle", "Иконки в ручке")), ToggleProp("disabled", t("Disabled", "Недоступен"))),
+    mapOf("checked" to "true", "icons" to "false", "disabled" to "false"),
+) { v ->
+    val on = v.on("checked")
+    val f = frame(tr("Switch", "Выключатель"), 0f, 0f, 52f, 32f, fill = if (on) M3.primary else M3.surfaceHighest, radius = 16f, stroke = if (on) null else StrokeStyle(M3.outline, 2f, align = 1))
+    val hd = if (on || v.on("icons")) 24f else 16f
+    val hx = if (on) 52f - 4f - hd else if (v.on("icons")) 4f else 8f
+    dot("Handle", hx, (32f - hd) / 2f, hd, f, if (on) M3.onPrimary else M3.outline)
+    if (v.on("icons")) icon(if (on) Icons.Outlined.Check else Icons.Outlined.Close, hx + 4f, (32f - 16f) / 2f, f, if (on) M3.onPrimaryContainer else M3.surfaceHighest, 16f)
+    if (v.on("disabled")) nodes[0] = nodes[0].copy(opacity = 0.38f)
+}
+
+val ParamCheckbox = ParamComponent(
+    "p-checkbox", t("Checkbox", "Флажок"),
+    listOf(ChoiceProp("state", t("State", "Состояние"), listOf("checked" to t("Checked", "Отмечен"), "indeterminate" to t("Mixed", "Частично"), "off" to t("Empty", "Пуст"))), ToggleProp("error", t("Error", "Ошибка")), TextProp("label", t("Label", "Подпись"))),
+    mapOf("state" to "checked", "error" to "false", "label" to "Remember me"),
+) { v ->
+    val st = v["state"]
+    val col = if (v.on("error")) M3.error else M3.primary
+    val row = frame(tr("Checkbox", "Флажок"), 0f, 0f, 10f, 10f, layout = hug(gap = 12f, ph = 11f, pv = 11f))
+    val box = frame("Box", 0f, 0f, 18f, 18f, row, fill = if (st == "off") null else col, radius = 2f, stroke = if (st == "off") StrokeStyle(if (v.on("error")) M3.error else M3.onSurfaceVariant, 2f, align = 1) else null)
+    if (st == "checked") icon(Icons.Outlined.Check, 0f, 0f, box, M3.onPrimary, 18f)
+    if (st == "indeterminate") rect("Dash", 4f, 8f, 10f, 2f, box, M3.onPrimary, 1f)
+    if (v["label"].orEmpty().isNotBlank()) text("Label", 0f, 0f, v["label"].orEmpty(), row, 16f, 400, M3.onSurface)
+}
+
+private fun B.wave(x0: Float, x1: Float, cy: Float, amp: Float, len: Float): Path {
+    val p = Path()
+    p.moveTo(x0, cy)
+    var x = x0
+    var up = true
+    while (x < x1 - 0.1f) {
+        val nx = minOf(x + len / 2f, x1)
+        p.quadraticTo((x + nx) / 2f, if (up) cy - amp * 2f else cy + amp * 2f, nx, cy)
+        up = !up
+        x = nx
+    }
+    return p
+}
+
+val ParamProgress = ParamComponent(
+    "p-progress", t("Progress indicator", "Индикатор прогресса"),
+    listOf(
+        ChoiceProp("type", t("Type", "Тип"), listOf("linear" to t("Linear", "Линейный"), "circular" to t("Circular", "Круговой"))),
+        ToggleProp("wavy", t("Wavy (M3 Expressive)", "Волной (M3 Expressive)")),
+        NumberProp("value", t("Progress", "Прогресс"), 0f, 100f, "%"),
+        ChoiceProp("thickness", t("Thickness", "Толщина"), listOf("4" to { "4" }, "8" to { "8" })),
+        NumberProp("width", t("Length", "Длина"), 80f, 600f),
+    ),
+    mapOf("type" to "linear", "wavy" to "false", "value" to "60", "thickness" to "4", "width" to "240"),
+    visibleIf = { p, v -> p.key != "width" || v["type"] == "linear" },
+) { v ->
+    val value = v.num("value", 60f).coerceIn(0f, 100f) / 100f
+    val th = v.num("thickness", 4f)
+    val wavy = v.on("wavy")
+    if (v["type"] == "circular") {
+        val d = if (wavy) 48f else 40f + th
+        val f = frame(tr("Circular progress", "Круговой прогресс"), 0f, 0f, d, d)
+        val c = d / 2f
+        val r = d / 2f - th / 2f - (if (wavy) 2f else 0f)
+        val gapDeg = 18f
+        // Track: the rest of the circle, with gaps on both ends
+        val track = Path()
+        val start = -90f + 360f * value + gapDeg
+        val sweep = 360f * (1f - value) - gapDeg * 2f
+        if (sweep > 1f) {
+            track.arcTo(Rect(c - r, c - r, c + r, c + r), start, sweep, true)
+            path("Track", 0f, 0f, f, track, stroke = StrokeStyle(M3.secondaryContainer, th, round = true))
+        }
+        if (value > 0.005f) {
+            val p = Path()
+            val steps = 160
+            for (k in 0..steps) {
+                val tt = k / steps.toFloat()
+                val a = (-kotlin.math.PI / 2 + tt * 2 * kotlin.math.PI * value).toFloat()
+                val rr = if (wavy) r + 1.6f * kotlin.math.sin(tt * 2 * kotlin.math.PI * 10 * value).toFloat() else r
+                val px = c + rr * kotlin.math.cos(a)
+                val py = c + rr * kotlin.math.sin(a)
+                if (k == 0) p.moveTo(px, py) else p.lineTo(px, py)
+            }
+            path("Indicator", 0f, 0f, f, p, stroke = StrokeStyle(M3.primary, th, round = true))
+        }
+    } else {
+        val w = v.num("width", 240f)
+        val h = if (wavy) th + 8f else th
+        val f = frame(tr("Linear progress", "Линейный прогресс"), 0f, 0f, w, h)
+        val ax = (w * value).coerceIn(0f, w)
+        if (ax > 1f) {
+            if (wavy) path("Indicator", 0f, 0f, f, wave(th / 2f, ax - th / 2f, h / 2f, 2f, 20f), stroke = StrokeStyle(M3.primary, th, round = true))
+            else rect("Indicator", 0f, (h - th) / 2f, ax, th, f, M3.primary, th / 2f)
+        }
+        if (w - ax - 4f > th) {
+            rect("Track", ax + 4f, (h - th) / 2f, w - ax - 4f, th, f, M3.secondaryContainer, th / 2f)
+            dot("Stop", w - th, (h - th) / 2f, th, f, M3.primary)
+        }
+    }
+}
+
+val ParamSlider = ParamComponent(
+    "p-slider", t("Slider", "Слайдер"),
+    listOf(
+        NumberProp("value", t("Value", "Значение"), 0f, 100f, "%"),
+        ChoiceProp("size", t("Track size", "Размер трека"), sizes),
+        ToggleProp("wavy", t("Wavy active track", "Волнистый трек")),
+        ToggleProp("showIcon", t("Inset icon", "Иконка внутри")),
+        IconProp("icon", t("Icon", "Иконка")),
+        ToggleProp("stops", t("Stop indicators", "Точки шагов")),
+        NumberProp("width", t("Length", "Длина"), 120f, 600f),
+    ),
+    mapOf("value" to "50", "size" to "xs", "wavy" to "false", "showIcon" to "false", "icon" to "Notifications", "stops" to "false", "width" to "280"),
+    visibleIf = { p, v -> when (p.key) { "icon" -> v.on("showIcon"); "showIcon" -> (sizeIndex[v["size"]] ?: 0) >= 2; else -> true } },
+) { v ->
+    val i = sizeIndex[v["size"]] ?: 0
+    val track = listOf(16f, 24f, 40f, 56f, 96f)[i]
+    val handleH = listOf(44f, 44f, 52f, 68f, 108f)[i]
+    val r = listOf(8f, 8f, 12f, 16f, 28f)[i]
+    val w = v.num("width", 280f)
+    val value = v.num("value", 50f).coerceIn(0f, 100f) / 100f
+    val f = frame(tr("Slider", "Слайдер"), 0f, 0f, w, handleH)
+    val hx = ((w - 4f) * value).coerceIn(0f, w - 4f)
+    val cy = handleH / 2f
+    if (hx > 6f) {
+        if (v.on("wavy")) path("Active track", 0f, 0f, f, wave(3f, hx - 6f, cy, 3f, 24f), stroke = StrokeStyle(M3.primary, 6f, round = true))
+        else {
+            rect("Active track", 0f, cy - track / 2f, hx - 6f, track, f, M3.primary, r)
+            nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(r, 2f, 2f, r))
+        }
+    }
+    if (v.on("showIcon") && i >= 2 && hx > track + 12f) {
+        val ic = listOf(0f, 0f, 24f, 24f, 32f)[i]
+        icon(iconByName(v["icon"], Icons.Outlined.Notifications), 12f, cy - ic / 2f, f, M3.onPrimary, ic)
+    }
+    rect("Handle", hx, 0f, 4f, handleH, f, M3.primary, 2f)
+    if (w - hx - 10f > 4f) {
+        rect("Inactive track", hx + 10f, cy - track / 2f, w - hx - 10f, track, f, M3.secondaryContainer, r)
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(2f, r, r, 2f))
+    }
+    if (v.on("stops")) {
+        for (k in 0..10) {
+            val sx = (w - 4f) * k / 10f
+            if (kotlin.math.abs(sx - hx) < 8f) continue
+            dot("Stop", sx.coerceIn(2f, w - 6f), cy - 2f, 4f, f, if (sx < hx) M3.onPrimary else M3.primary)
+        }
+    } else if (w - hx - 10f > 12f) dot("Stop", w - 8f, cy - 2f, 4f, f, M3.primary)
+}
+
+val ParamToolbar = ParamComponent(
+    "p-toolbar", t("Toolbar", "Панель инструментов"),
+    listOf(
+        ChoiceProp("color", t("Colour", "Цвет"), listOf("standard" to t("Standard", "Обычная"), "vibrant" to t("Vibrant", "Яркая"))),
+        ChoiceProp("type", t("Type", "Тип"), listOf("floating" to t("Floating", "Плавающая"), "docked" to t("Docked", "Закреплённая"))),
+        ChoiceProp("orientation", t("Orientation", "Ориентация"), listOf("h" to t("Horizontal", "Горизонтальная"), "v" to t("Vertical", "Вертикальная"))),
+        NumberProp("count", t("Buttons", "Кнопок"), 2f, 6f),
+        NumberProp("selected", t("Selected button", "Выбранная кнопка"), 0f, 6f),
+        ToggleProp("fab", t("With FAB", "С FAB")),
+    ),
+    mapOf("color" to "standard", "type" to "floating", "orientation" to "h", "count" to "4", "selected" to "1", "fab" to "true"),
+    visibleIf = { p, v -> p.key != "orientation" || v["type"] == "floating" },
+) { v ->
+    val vibrant = v["color"] == "vibrant"
+    val bg = if (vibrant) M3.primaryContainer else M3.surfaceContainer
+    val fg = if (vibrant) M3.onPrimaryContainer else M3.onSurfaceVariant
+    val icons = listOf(Icons.Outlined.Edit, Icons.Outlined.Mic, Icons.Outlined.Share, Icons.Outlined.Search, Icons.Outlined.Star, Icons.Outlined.MoreVert)
+    val n = v.num("count", 4f).toInt().coerceIn(2, 6)
+    val sel = v.num("selected", 1f).toInt()
+    val docked = v["type"] == "docked"
+    val vertical = !docked && v["orientation"] == "v"
+    val dir = if (vertical) LayoutDirection.VERTICAL else LayoutDirection.HORIZONTAL
+    val outer = frame(tr("Toolbar", "Панель инструментов"), 0f, 0f, 10f, 10f, layout = hug(dir, gap = 8f, ph = 0f, pv = 0f))
+    val bar = if (docked) frame("Bar", 0f, 0f, 412f, 64f, outer, fill = bg)
+    else frame("Bar", 0f, 0f, 10f, 64f, outer, fill = bg, radius = 32f, layout = hug(dir, gap = 4f, ph = 8f, pv = 8f), effects = elevation(3))
+    for (k in 0 until n) {
+        val on = k + 1 == sel
+        val x = if (docked) 412f / (n + if (v.on("fab")) 1 else 0) * (k + 0.5f) - 24f else 0f
+        val b = frame("Icon button", x, 8f, 48f, 48f, bar, fill = if (on) (if (vibrant) M3.primary else M3.secondaryContainer) else null, radius = if (on) 16f else 24f, layout = hug(ph = 12f, pv = 12f))
+        icon(icons[k], 0f, 0f, b, if (on) (if (vibrant) M3.onPrimary else M3.onSecondaryContainer) else fg)
+    }
+    if (v.on("fab")) {
+        val (fb, ff) = containerPair(if (vibrant) "vibrant" else "primary")
+        val parent = if (docked) bar else outer
+        val x = if (docked) 412f - 72f else 0f
+        val fab = frame("FAB", x, if (docked) 4f else 0f, 56f, 56f, parent, fill = fb, radius = 16f, layout = hug(ph = 16f, pv = 16f), effects = if (docked) emptyList() else elevation(3))
+        icon(Icons.Outlined.Add, 0f, 0f, fab, ff)
+    }
+}
+
+val ParamLoading = ParamComponent(
+    "p-loading", t("Loading indicator", "Индикатор загрузки"),
+    listOf(ToggleProp("contained", t("In a container", "В контейнере")), NumberProp("size", t("Size", "Размер"), 24f, 160f), ChoiceProp("shape", t("Shape", "Фигура"), listOf("burst" to t("Soft burst", "Мягкий взрыв"), "cookie" to t("Cookie", "Печенье"), "pentagon" to t("Pentagon", "Пятиугольник"), "pill" to t("Pill", "Пилюля"), "sunny" to t("Sunny", "Солнце")))),
+    mapOf("contained" to "true", "size" to "48", "shape" to "burst"),
+) { v ->
+    val d = v.num("size", 48f)
+    val contained = v.on("contained")
+    val inner = if (contained) d * 0.66f else d * 0.8f
+    val f = frame(tr("Loading indicator", "Индикатор загрузки"), 0f, 0f, d, d, fill = if (contained) M3.primaryContainer else null, radius = d / 2f)
+    val color = if (contained) M3.onPrimaryContainer else M3.primary
+    val o = (d - inner) / 2f
+    val shape = when (v["shape"]) {
+        "cookie" -> Node(newId(), NodeType.STAR, "Shape", null, 0f, 0f, inner, inner, sides = 7, innerRatio = 0.82f, cornerRadius = inner * 0.12f, innerCorner = inner * 0.1f, fills = listOf(Fill(color)))
+        "pentagon" -> Node(newId(), NodeType.POLYGON, "Shape", null, 0f, 0f, inner, inner, sides = 5, cornerRadius = inner * 0.14f, fills = listOf(Fill(color)))
+        "pill" -> Node(newId(), NodeType.RECT, "Shape", null, 0f, 0f, inner, inner * 0.6f, cornerRadius = inner * 0.3f, rotation = -45f, fills = listOf(Fill(color)))
+        "sunny" -> Node(newId(), NodeType.STAR, "Shape", null, 0f, 0f, inner, inner, sides = 8, innerRatio = 0.84f, cornerRadius = inner * 0.08f, innerCorner = inner * 0.04f, fills = listOf(Fill(color)))
+        else -> Node(newId(), NodeType.STAR, "Shape", null, 0f, 0f, inner, inner, sides = 10, innerRatio = 0.72f, cornerRadius = inner * 0.06f, innerCorner = inner * 0.05f, fills = listOf(Fill(color)))
+    }
+    node(shape, o, o + (if (v["shape"] == "pill") inner * 0.2f else 0f), f)
+}
+
+val ParamNavbar = ParamComponent(
+    "p-navbar", t("Navigation bar", "Панель навигации"),
+    listOf(
+        ChoiceProp("style", t("Style", "Стиль"), listOf("baseline" to t("Baseline", "Обычная"), "flexible" to t("Flexible (M3E)", "Гибкая (M3E)"))),
+        NumberProp("count", t("Destinations", "Разделов"), 3f, 5f),
+        NumberProp("selected", t("Selected", "Выбран"), 1f, 5f),
+        ToggleProp("labels", t("Labels", "Подписи")),
+        ToggleProp("badge", t("Badge on the second item", "Значок на втором")),
+        NumberProp("width", t("Width", "Ширина"), 320f, 900f),
+    ),
+    mapOf("style" to "baseline", "count" to "4", "selected" to "1", "labels" to "true", "badge" to "false", "width" to "412"),
+) { v ->
+    val all = listOf(Icons.Outlined.Home to tr("Home", "Главная"), Icons.Outlined.Search to tr("Search", "Поиск"), Icons.Outlined.Notifications to tr("Alerts", "Уведомл."), Icons.Outlined.Person to tr("Profile", "Профиль"), Icons.Outlined.Settings to tr("Settings", "Настройки"))
+    val n = v.num("count", 4f).toInt().coerceIn(3, 5)
+    val sel = v.num("selected", 1f).toInt().coerceIn(1, n) - 1
+    val w = v.num("width", 412f)
+    val flexible = v["style"] == "flexible"
+    val labels = v.on("labels")
+    val h = if (flexible) 64f else if (labels) 80f else 64f
+    val f = frame(tr("Navigation bar", "Панель навигации"), 0f, 0f, w, h, fill = M3.surfaceContainer)
+    val cw = w / n
+    for (i in 0 until n) {
+        val (ic, l) = all[i]
+        val on = i == sel
+        val cx = cw * i + cw / 2f
+        val fg = if (on) M3.onSecondaryContainer else M3.onSurfaceVariant
+        if (flexible) {
+            val pill = frame("Item", cx - (cw - 16f) / 2f, 12f, cw - 16f, 40f, f, fill = if (on) M3.secondaryContainer else null, radius = 20f, layout = hug(gap = 4f, ph = 12f, pv = 8f))
+            icon(ic, 0f, 0f, pill, fg)
+            if (labels) text("Label", 0f, 0f, l, pill, 12f, 500, fg)
+        } else {
+            val top = if (labels) 12f else 16f
+            if (on) rect("Active indicator", cx - 32f, top, 64f, 32f, f, M3.secondaryContainer, 16f)
+            icon(ic, cx - 12f, top + 4f, f, fg)
+            if (labels) text("Label", cx - cw / 2f, 52f, l, f, 12f, if (on) 700 else 500, if (on) M3.onSurface else M3.onSurfaceVariant, width = cw, align = TextAlignment.CENTER)
+        }
+        if (v.on("badge") && i == 1) dot("Badge", cx + 6f, if (flexible) 14f else 14f, 8f, f, M3.error)
+    }
+}
+
+val ParamButtonGroup = ParamComponent(
+    "p-button-group", t("Button group", "Группа кнопок"),
+    listOf(
+        ChoiceProp("type", t("Type", "Тип"), listOf("standard" to t("Standard", "Обычная"), "connected" to t("Connected", "Соединённая"))),
+        ChoiceProp("size", t("Size", "Размер"), sizes.take(4)),
+        NumberProp("count", t("Buttons", "Кнопок"), 2f, 5f),
+        NumberProp("selected", t("Selected", "Выбрана"), 0f, 5f),
+        ToggleProp("icons", t("Icons", "Иконки")),
+    ),
+    mapOf("type" to "connected", "size" to "s", "count" to "3", "selected" to "2", "icons" to "false"),
+) { v ->
+    val i = sizeIndex[v["size"]] ?: 1
+    val h = listOf(32f, 40f, 56f, 96f)[i]
+    val fs = listOf(14f, 14f, 16f, 24f)[i]
+    val n = v.num("count", 3f).toInt().coerceIn(2, 5)
+    val sel = v.num("selected", 2f).toInt()
+    val connected = v["type"] == "connected"
+    val labels = listOf(tr("Day", "День"), tr("Week", "Неделя"), tr("Month", "Месяц"), tr("Year", "Год"), tr("All", "Всё"))
+    val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Star, Icons.Outlined.Search, Icons.Outlined.Person, Icons.Outlined.Settings)
+    val row = frame(tr("Button group", "Группа кнопок"), 0f, 0f, 10f, 10f, layout = hug(gap = if (connected) 2f else 8f, ph = 0f, pv = 0f))
+    for (k in 0 until n) {
+        val on = k + 1 == sel
+        val inner = if (on) h / 2f else listOf(4f, 8f, 8f, 16f)[i]
+        val b = frame(labels[k], 0f, 0f, 10f, h, row, fill = if (on) M3.primary else if (connected) M3.surfaceHigh else M3.secondaryContainer, radius = if (connected) inner else if (on) listOf(12f, 12f, 16f, 28f)[i] else h / 2f,
+            layout = hug(gap = 8f, ph = listOf(12f, 16f, 24f, 48f)[i], pv = (h - fs * 1.2f) / 2f))
+        if (connected) {
+            val full = h / 2f
+            nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(if (k == 0) full else inner, if (k == n - 1) full else inner, if (k == n - 1) full else inner, if (k == 0) full else inner))
+        }
+        val fg = if (on) M3.onPrimary else if (connected) M3.onSurfaceVariant else M3.onSecondaryContainer
+        if (v.on("icons")) icon(icons[k], 0f, 0f, b, fg, if (h > 60f) 32f else 20f)
+        else {
+            if (on && connected) icon(Icons.Outlined.Check, 0f, 0f, b, fg, 18f)
+            text("Label", 0f, 0f, labels[k], b, fs, 500, fg)
+        }
+    }
+}
+
+val ParamFabMenu = ParamComponent(
+    "p-fab-menu", t("FAB menu", "Меню FAB"),
+    listOf(NumberProp("count", t("Items", "Пунктов"), 2f, 6f), ChoiceProp("color", t("Colour", "Цвет"), containerColors.take(3))),
+    mapOf("count" to "3", "color" to "primary"),
+) { v ->
+    val (bg, fg) = containerPair(v["color"])
+    val solid = when (v["color"]) { "secondary" -> M3.secondaryContainer; "tertiary" -> M3.tertiaryContainer; else -> M3.primary }
+    val solidFg = when (v["color"]) { "secondary" -> M3.onSecondaryContainer; "tertiary" -> M3.onTertiaryContainer; else -> M3.onPrimary }
+    val items = listOf(Icons.Outlined.Edit to tr("Note", "Заметка"), Icons.Outlined.Person to tr("Contact", "Контакт"), Icons.Outlined.Star to tr("Favorite", "Избранное"), Icons.Outlined.Share to tr("Share", "Поделиться"), Icons.Outlined.Mic to tr("Voice", "Голос"), Icons.Outlined.Search to tr("Search", "Поиск"))
+    val col = frame(tr("FAB menu", "Меню FAB"), 0f, 0f, 10f, 10f, layout = hug(LayoutDirection.VERTICAL, gap = 4f, ph = 0f, pv = 0f).copy(align = LayoutAlign.END))
+    items.take(v.num("count", 3f).toInt().coerceIn(2, 6)).forEach { (ic, l) ->
+        val f = frame(l, 0f, 0f, 10f, 56f, col, fill = bg, radius = 28f, layout = hug(gap = 12f, ph = 24f, pv = 16f))
+        icon(ic, 0f, 0f, f, fg)
+        text("Label", 0f, 0f, l, f, 16f, 500, fg)
+    }
+    val close = frame("Close", 0f, 0f, 56f, 56f, col, fill = solid, radius = 28f, layout = hug(ph = 16f, pv = 16f), effects = elevation(3))
+    icon(Icons.Outlined.Close, 0f, 0f, close, solidFg)
+}
+
+val ParamCard = ParamComponent(
+    "p-card", t("Card", "Карточка"),
+    listOf(
+        ChoiceProp("style", t("Style", "Стиль"), listOf("elevated" to t("Elevated", "Приподнятая"), "filled" to t("Filled", "Заливная"), "outlined" to t("Outlined", "Контурная"))),
+        ToggleProp("media", t("Media", "Изображение")),
+        TextProp("title", t("Title", "Заголовок")),
+        TextProp("body", t("Text", "Текст")),
+        ToggleProp("button", t("Button", "Кнопка")),
+        NumberProp("width", t("Width", "Ширина"), 200f, 480f),
+    ),
+    mapOf("style" to "elevated", "media" to "true", "title" to "Weekend in Kazan", "body" to "Two days, three museums and a lot of tea.", "button" to "true", "width" to "300"),
+) { v ->
+    val w = v.num("width", 300f)
+    val bg = when (v["style"]) { "filled" -> M3.surfaceHighest; "outlined" -> M3.surface; else -> M3.surfaceLow }
+    val col = frame(tr("Card", "Карточка"), 0f, 0f, w, 10f, fill = bg, radius = 12f, clip = true,
+        stroke = if (v["style"] == "outlined") StrokeStyle(M3.outlineVariant, 1f, align = 1) else null,
+        effects = if (v["style"] == "elevated") elevation(1) else emptyList(),
+        layout = AutoLayout(LayoutDirection.VERTICAL, 0f, 0f, 0f, LayoutAlign.START, true))
+    if (v.on("media")) rect("Media", 0f, 0f, w, w * 0.5f, col, M3.tertiaryContainer)
+    val content = frame("Content", 0f, 0f, w, 10f, col, layout = AutoLayout(LayoutDirection.VERTICAL, 8f, 16f, 16f, LayoutAlign.START, true))
+    text("Title", 0f, 0f, v["title"].orEmpty(), content, 22f, 400, M3.onSurface, width = w - 32f)
+    if (v["body"].orEmpty().isNotBlank()) text("Body", 0f, 0f, v["body"].orEmpty(), content, 14f, 400, M3.onSurfaceVariant, width = w - 32f)
+    if (v.on("button")) {
+        val b = frame("Button", 0f, 0f, 10f, 40f, content, fill = M3.primary, radius = 20f, layout = hug(ph = 24f, pv = 11.6f))
+        text("Label", 0f, 0f, tr("Book", "Забронировать"), b, 14f, 500, M3.onPrimary)
+    }
+}
+
+val ParamTextField = ParamComponent(
+    "p-text-field", t("Text field", "Поле ввода"),
+    listOf(
+        ChoiceProp("style", t("Style", "Стиль"), listOf("filled" to t("Filled", "Заполненное"), "outlined" to t("Outlined", "Контурное"))),
+        ChoiceProp("state", t("State", "Состояние"), listOf("default" to t("Default", "Обычное"), "focused" to t("Focused", "В фокусе"), "error" to t("Error", "Ошибка"))),
+        TextProp("label", t("Label", "Подпись")),
+        TextProp("value", t("Value", "Значение")),
+        TextProp("supporting", t("Supporting text", "Подсказка")),
+        ToggleProp("leading", t("Leading icon", "Иконка слева")),
+        ToggleProp("trailing", t("Trailing icon", "Иконка справа")),
+        NumberProp("width", t("Width", "Ширина"), 160f, 520f),
+    ),
+    mapOf("style" to "outlined", "state" to "default", "label" to "Email", "value" to "anna@mail.com", "supporting" to "", "leading" to "false", "trailing" to "true", "width" to "280"),
+) { v ->
+    val w = v.num("width", 280f)
+    val st = v["state"]
+    val accent = when (st) { "error" -> M3.error; "focused" -> M3.primary; else -> M3.onSurfaceVariant }
+    val sup = v["supporting"].orEmpty()
+    val f = frame(tr("Text field", "Поле ввода"), 0f, 0f, w, if (sup.isNotBlank()) 84f else 64f)
+    val lx = if (v.on("leading")) 52f else 16f
+    if (v["style"] == "filled") {
+        rect("Container", 0f, 8f, w, 56f, f, M3.surfaceHighest)
+        nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(4f, 4f, 0f, 0f))
+        rect("Indicator", 0f, if (st == "default") 63f else 62f, w, if (st == "default") 1f else 2f, f, accent)
+        text("Label", lx, 16f, v["label"].orEmpty(), f, 12f, 400, accent)
+        text("Value", lx, 34f, v["value"].orEmpty(), f, 16f, 400, M3.onSurface)
+    } else {
+        rect("Outline", 0f, 8f, w, 56f, f, 0x00FFFFFFL, 4f, StrokeStyle(if (st == "default") M3.outline else accent, if (st == "default") 1f else 2f, align = 1))
+        val label = v["label"].orEmpty()
+        rect("Label background", lx - 4f, 0f, label.length * 7f + 8f, 16f, f, M3.surface)
+        text("Label", lx, 1f, label, f, 12f, 400, accent)
+        text("Value", lx, 28f, v["value"].orEmpty(), f, 16f, 400, M3.onSurface)
+    }
+    if (v.on("leading")) icon(Icons.Outlined.Search, 16f, 24f, f, M3.onSurfaceVariant)
+    if (v.on("trailing")) icon(if (st == "error") Icons.Outlined.Info else Icons.Outlined.Close, w - 40f, 24f, f, if (st == "error") M3.error else M3.onSurfaceVariant)
+    if (sup.isNotBlank()) text("Supporting", 16f, 68f, sup, f, 12f, 400, if (st == "error") M3.error else M3.onSurfaceVariant)
+}
+
+val ParamTopBar = ParamComponent(
+    "p-top-bar", t("Top app bar", "Верхняя панель"),
+    listOf(
+        ChoiceProp("size", t("Size", "Размер"), listOf("small" to t("Small", "Малая"), "center" to t("Centered", "По центру"), "medium" to t("Medium", "Средняя"), "large" to t("Large", "Большая"))),
+        TextProp("title", t("Title", "Заголовок")),
+        TextProp("subtitle", t("Subtitle", "Подзаголовок")),
+        ChoiceProp("nav", t("Navigation icon", "Иконка навигации"), listOf("back" to t("Back", "Назад"), "menu" to t("Menu", "Меню"), "none" to t("None", "Нет"))),
+        NumberProp("actions", t("Actions", "Действий"), 0f, 3f),
+        NumberProp("width", t("Width", "Ширина"), 320f, 900f),
+    ),
+    mapOf("size" to "small", "title" to "Messages", "subtitle" to "", "nav" to "back", "actions" to "2", "width" to "412"),
+) { v ->
+    val w = v.num("width", 412f)
+    val size = v["size"]
+    val sub = v["subtitle"].orEmpty()
+    val h = when (size) { "medium" -> 112f; "large" -> 152f; else -> 64f }
+    val f = frame(tr("Top app bar", "Верхняя панель"), 0f, 0f, w, h, fill = M3.surface)
+    val navIcon = when (v["nav"]) { "menu" -> Icons.Outlined.Menu; "none" -> null; else -> Icons.AutoMirrored.Outlined.ArrowBack }
+    if (navIcon != null) icon(navIcon, 16f, 20f, f, M3.onSurface)
+    val acts = listOf(Icons.Outlined.Search, Icons.Outlined.MoreVert, Icons.Outlined.Notifications)
+    val na = v.num("actions", 2f).toInt().coerceIn(0, 3)
+    for (k in 0 until na) icon(acts[na - 1 - k], w - 40f - k * 48f, 20f, f, M3.onSurfaceVariant)
+    val title = v["title"].orEmpty()
+    when (size) {
+        "medium" -> { text("Title", 16f, 64f, title, f, 24f, 400, M3.onSurface); if (sub.isNotBlank()) text("Subtitle", 16f, 92f, sub, f, 14f, 400, M3.onSurfaceVariant) }
+        "large" -> { text("Title", 16f, 96f, title, f, 32f, 400, M3.onSurface); if (sub.isNotBlank()) text("Subtitle", 16f, 132f, sub, f, 16f, 400, M3.onSurfaceVariant) }
+        "center" -> { text("Title", 0f, if (sub.isNotBlank()) 10f else 18f, title, f, 22f, 400, M3.onSurface, width = w, align = TextAlignment.CENTER); if (sub.isNotBlank()) text("Subtitle", 0f, 40f, sub, f, 12f, 400, M3.onSurfaceVariant, width = w, align = TextAlignment.CENTER) }
+        else -> {
+            val x = if (navIcon != null) 56f else 16f
+            text("Title", x, if (sub.isNotBlank()) 10f else 18f, title, f, 22f, 400, M3.onSurface)
+            if (sub.isNotBlank()) text("Subtitle", x, 40f, sub, f, 12f, 400, M3.onSurfaceVariant)
+        }
+    }
+}
+
+val ParamComponents: List<ParamComponent> = listOf(
+    ParamButton, ParamIconButton, ParamFab, ParamChip, ParamSwitch, ParamCheckbox, ParamProgress, ParamSlider,
+    ParamToolbar, ParamLoading, ParamNavbar, ParamButtonGroup, ParamFabMenu, ParamCard, ParamTextField, ParamTopBar,
+)
+
+/** Library items that are presets of a configurable component (same key, title and place in the catalogue). */
+private val ParamPresets: Map<String, Pair<ParamComponent, Map<String, String>>> = mapOf(
+    "btn-filled" to (ParamButton to mapOf("style" to "filled", "label" to "Continue")),
+    "btn-tonal" to (ParamButton to mapOf("style" to "tonal", "label" to "Save draft")),
+    "btn-outlined" to (ParamButton to mapOf("style" to "outlined", "label" to "Cancel")),
+    "btn-elevated" to (ParamButton to mapOf("style" to "elevated", "label" to "Add to cart")),
+    "btn-text" to (ParamButton to mapOf("style" to "text", "label" to "Learn more")),
+    "btn-icon" to (ParamButton to mapOf("style" to "filled", "showIcon" to "true", "label" to "Compose")),
+    "m3e-toggle-buttons" to (ParamButton to mapOf("toggle" to "true", "selected" to "true", "label" to "Following", "showIcon" to "true", "icon" to "Check")),
+    "m3e-square-buttons" to (ParamButton to mapOf("shape" to "square", "size" to "m", "label" to "Label")),
+    "m3e-icon-button-sizes" to (ParamIconButton to mapOf("size" to "m", "width" to "wide")),
+    "fab" to (ParamFab to emptyMap()),
+    "fab-small" to (ParamFab to mapOf("size" to "s", "color" to "secondary", "icon" to "Edit")),
+    "fab-large" to (ParamFab to mapOf("size" to "xl")),
+    "fab-extended" to (ParamFab to mapOf("extended" to "true", "icon" to "Edit")),
+    "m3e-extended-fab-sizes" to (ParamFab to mapOf("extended" to "true", "size" to "l", "color" to "tertiary", "icon" to "Edit")),
+    "chip-assist" to (ParamChip to mapOf("type" to "assist", "label" to "Share")),
+    "chip-input" to (ParamChip to mapOf("type" to "input", "label" to "anna@mail.com", "showIcon" to "false")),
+    "chip-suggestion" to (ParamChip to mapOf("type" to "suggestion", "label" to "Sounds good!", "showIcon" to "false")),
+    "switch" to (ParamSwitch to emptyMap()),
+    "checkbox" to (ParamCheckbox to emptyMap()),
+    "slider" to (ParamSlider to emptyMap()),
+    "m3e-wavy-slider" to (ParamSlider to mapOf("wavy" to "true")),
+    "m3e-slider-inset" to (ParamSlider to mapOf("size" to "l", "showIcon" to "true", "value" to "60")),
+    "progress-linear" to (ParamProgress to emptyMap()),
+    "progress-circular" to (ParamProgress to mapOf("type" to "circular", "value" to "70")),
+    "m3e-wavy-linear" to (ParamProgress to mapOf("wavy" to "true")),
+    "m3e-wavy-circular" to (ParamProgress to mapOf("type" to "circular", "wavy" to "true", "value" to "72")),
+    "m3e-loading" to (ParamLoading to emptyMap()),
+    "m3e-floating-toolbar" to (ParamToolbar to emptyMap()),
+    "m3e-floating-toolbar-vibrant" to (ParamToolbar to mapOf("color" to "vibrant", "fab" to "false", "selected" to "2")),
+    "m3e-docked-toolbar" to (ParamToolbar to mapOf("type" to "docked", "count" to "4", "selected" to "0")),
+    "navbar" to (ParamNavbar to emptyMap()),
+    "m3e-navbar" to (ParamNavbar to mapOf("style" to "flexible", "width" to "600")),
+    "connected" to (ParamButtonGroup to emptyMap()),
+    "m3e-button-group" to (ParamButtonGroup to mapOf("type" to "standard", "icons" to "true", "size" to "m")),
+    "m3e-fab-menu" to (ParamFabMenu to emptyMap()),
+    "card-elevated" to (ParamCard to emptyMap()),
+    "card-filled" to (ParamCard to mapOf("style" to "filled", "media" to "false")),
+    "card-outlined" to (ParamCard to mapOf("style" to "outlined")),
+    "tf-filled" to (ParamTextField to mapOf("style" to "filled", "state" to "focused", "trailing" to "false")),
+    "tf-outlined" to (ParamTextField to mapOf("label" to "Name", "value" to "Anna Smirnova")),
+    "tf-error" to (ParamTextField to mapOf("state" to "error", "label" to "Password", "value" to "••••••", "supporting" to "At least 8 characters")),
+    "topbar" to (ParamTopBar to emptyMap()),
+    "topbar-large" to (ParamTopBar to mapOf("size" to "large", "title" to "Good morning", "nav" to "menu", "actions" to "1")),
+)
+
+/** Russian defaults for preset texts (props are plain strings, chosen in the user's language at insert time). */
+private fun localizePreset(m: Map<String, String>): Map<String, String> = m.mapValues { (k, v) ->
+    if (k !in setOf("label", "title", "body", "value", "supporting", "subtitle")) v
+    else when (v) {
+        "Continue" -> tr("Continue", "Продолжить"); "Save draft" -> tr("Save draft", "Черновик"); "Cancel" -> tr("Cancel", "Отмена")
+        "Add to cart" -> tr("Add to cart", "В корзину"); "Learn more" -> tr("Learn more", "Подробнее"); "Compose" -> tr("Compose", "Написать")
+        "Following" -> tr("Following", "Подписка"); "Label", "Button" -> tr("Label", "Кнопка"); "Share" -> tr("Share", "Поделиться")
+        "Sounds good!" -> tr("Sounds good!", "Звучит отлично!"); "Remember me" -> tr("Remember me", "Запомнить меня")
+        "Weekend in Kazan" -> tr("Weekend in Kazan", "Выходные в Казани"); "Two days, three museums and a lot of tea." -> tr("Two days, three museums and a lot of tea.", "Два дня, три музея и много чая.")
+        "Email" -> tr("Email", "Почта"); "Name" -> tr("Name", "Имя"); "Anna Smirnova" -> tr("Anna Smirnova", "Анна Смирнова"); "Password" -> tr("Password", "Пароль")
+        "At least 8 characters" -> tr("At least 8 characters", "Минимум 8 символов"); "Messages" -> tr("Messages", "Сообщения"); "Good morning" -> tr("Good morning", "Доброе утро")
+        "Chip" -> tr("Chip", "Чип")
+        else -> v
+    }
+}
+
+fun LibItem.startProps(): Map<String, String> = param?.let { localizePreset(it.defaults + preset) } ?: emptyMap()
+
+val M3Library: List<LibItem> by lazy {
+    StaticLibrary.map { item ->
+        val pp = ParamPresets[item.key] ?: return@map item
+        val (comp, preset) = pp
+        lateinit var self: LibItem
+        self = LibItem(item.key, item.category, item.title, item.note, { o -> comp.build(o, self.startProps()) }, comp, preset)
+        self
+    } + listOf(
+        // A few configurable components that had no static counterpart
+        LibItem("p-icon-button", LibCategory.BUTTONS, { tr("Icon button", "Кнопка-иконка") }, { tr("Fully configurable", "Полностью настраивается") }, { o -> ParamIconButton.build(o, ParamIconButton.defaults) }, ParamIconButton),
+        LibItem("p-chip-filter", LibCategory.CHIPS, { tr("Filter chip", "Чип-фильтр") }, { tr("Selected state", "Выбранное состояние") }, { o -> ParamChip.build(o, ParamChip.defaults + mapOf("type" to "filter", "selected" to "true", "showIcon" to "false", "label" to tr("Design", "Дизайн"))) }, ParamChip, mapOf("type" to "filter", "selected" to "true", "showIcon" to "false", "label" to "Design")),
+    )
+}

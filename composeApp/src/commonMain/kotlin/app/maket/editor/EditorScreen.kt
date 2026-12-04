@@ -628,13 +628,14 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         ))
         GroupLabel(tr("Structure", "Структура"))
         val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
-        ConnectedActions(buildList {
+        buildList<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, () -> Unit>> {
             add(Triple(MaketIcons.Group, tr("Group", "Группа"), act { state.group() }))
             if (canUngroup) add(Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруп."), act { state.ungroup() }))
             add(Triple(MaketIcons.Frame, tr("Frame", "Фрейм"), act { state.wrapInFrame() }))
             add(Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут"), act { state.addAutoLayout() }))
             add(Triple(MaketIcons.Components, tr("Component", "Компонент"), act { state.saveSelectionAsComponent() }))
-        })
+            add(Triple(MaketIcons.Mask, if (sel.singleOrNull()?.isMask == true) tr("Unmask", "Снять маску") else tr("Mask", "Маска"), act { state.useAsMask() }))
+        }.chunked(3).forEach { ConnectedActions(it) }
         if (sel.size >= 2) {
             GroupLabel(tr("Combine", "Объединение"))
             ConnectedActions(listOf(
@@ -906,6 +907,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.V -> state.paste()
             Key.D -> state.duplicate()
             Key.K -> if (alt) state.saveSelectionAsComponent() else return false
+            Key.M -> if (alt) state.useAsMask() else return false
             Key.A -> state.selectAll()
             Key.G -> when {
                 alt -> state.wrapInFrame()

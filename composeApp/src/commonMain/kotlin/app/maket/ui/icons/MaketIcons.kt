@@ -286,6 +286,10 @@ object MaketIcons {
             circle(6.5f, 19.5f, 1f); circle(12f, 20f, 0.8f); circle(17f, 19.5f, 1f)
         }
     }
+    val Mask = icon("Mask") {
+        stroke { roundRect(3.75f, 3.75f, 20.25f, 20.25f, 4f) }
+        fill { circle(12f, 12f, 5f) }
+    }
     val Icons = icon("Icons") {
         stroke {
             circle(7.5f, 7.5f, 3.75f)

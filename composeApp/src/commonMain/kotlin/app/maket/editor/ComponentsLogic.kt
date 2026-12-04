@@ -24,7 +24,7 @@ fun List<Node>.withFreshIds(newParent: String?): List<Node> {
 }
 
 /** Places ready-made nodes (top-left at 0,0) at the centre of the view, inside the frame under it if any. */
-fun EditorState.insertNodes(raw: List<Node>, name: String? = null, libKey: String? = null) {
+fun EditorState.insertNodes(raw: List<Node>, name: String? = null, libKey: String? = null, libProps: Map<String, String> = emptyMap()) {
     if (raw.isEmpty()) return
     val prepared = fitTexts(raw).normalized()
     val roots = prepared.filter { r -> prepared.none { it.id == r.parentId } }
@@ -42,7 +42,7 @@ fun EditorState.insertNodes(raw: List<Node>, name: String? = null, libKey: Strin
     dy = dy.roundToInt().toFloat()
     val placed = prepared.withFreshIds(frame?.id).map { it.copy(x = it.x + dx, y = it.y + dy) }
     val rootIds = placed.filter { r -> placed.none { it.id == r.parentId } }.map { it.id }
-    val named = if (rootIds.size == 1) placed.map { if (it.id == rootIds[0]) it.copy(name = name ?: it.name, libKey = libKey ?: it.libKey) else it } else placed
+    val named = if (rootIds.size == 1) placed.map { if (it.id == rootIds[0]) it.copy(name = name ?: it.name, libKey = libKey ?: it.libKey, libProps = libProps.ifEmpty { it.libProps }) else it } else placed
     commit(nodes + named)
     selection = rootIds.toSet()
     tool = Tool.SELECT
@@ -51,7 +51,9 @@ fun EditorState.insertNodes(raw: List<Node>, name: String? = null, libKey: Strin
 }
 
 fun EditorState.insertLibraryItem(item: LibItem) {
-    insertNodes(item.build(Offset.Zero), libKey = item.key)
+    val p = item.param
+    if (p != null) insertNodes(p.build(Offset.Zero, item.startProps()), libKey = p.id, libProps = item.startProps())
+    else insertNodes(item.build(Offset.Zero), libKey = item.key)
     toast(tr("${item.title()} added", "Добавлено: ${item.title()}"))
 }
 
@@ -123,3 +125,26 @@ fun EditorState.swapIcon(iconId: String) {
     libraryTab = 2
     libraryOpen = true
 }
+
+/** Rebuilds a configurable component with new settings, in place. */
+fun EditorState.setComponentProps(rootId: String, comp: ParamComponent, props: Map<String, String>, coalesceKey: String?) {
+    val root = nodeMap[rootId] ?: return
+    val ids = setOf(rootId) + nodes.descendantIds(rootId)
+    val built = comp.build(Offset(root.x, root.y), props)
+    val rootNew = built.first { r -> built.none { it.id == r.parentId } }
+    val adjusted = built.map {
+        if (it.id == rootNew.id) it.copy(
+            id = rootId, parentId = root.parentId, libKey = comp.id, libProps = props,
+            rotation = root.rotation, opacity = root.opacity, name = root.name, visible = root.visible, locked = root.locked,
+        ) else if (it.parentId == rootNew.id) it.copy(parentId = rootId) else it
+    }
+    val prepared = fitTexts(adjusted).normalized()
+    val idx = nodes.indexOfFirst { it.id == rootId }
+    val rest = nodes.filter { it.id !in ids }.toMutableList()
+    val at = nodes.take(idx).count { it.id !in ids }
+    rest.addAll(at, prepared)
+    if (coalesceKey != null) commitCoalesced(coalesceKey, rest) else commit(rest)
+    selection = setOf(rootId)
+}
+
+fun componentFor(key: String?): ParamComponent? = ParamComponents.firstOrNull { it.id == key }

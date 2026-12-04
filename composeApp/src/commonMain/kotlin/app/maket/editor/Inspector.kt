@@ -178,7 +178,7 @@ enum class Section { COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, STROKE, LAYOUT
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
     val out = mutableListOf<Section>()
-    if (n.libKey != null && M3Library.any { it.key == n.libKey }) out += Section.COMPONENT
+    if (n.libKey != null && (componentFor(n.libKey) != null || M3Library.any { it.key == n.libKey })) out += Section.COMPONENT
     if (n.type == NodeType.TEXT) out += Section.TEXT
     if (n.type == NodeType.IMAGE) out += Section.IMAGE
     if (n.type == NodeType.POLYGON || n.type == NodeType.STAR) out += Section.SHAPE
@@ -827,9 +827,86 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
     if (n.type == NodeType.LINE) SwitchRow(tr("Arrow at the end", "Стрелка на конце"), n.arrowEnd) { v -> state.updateSelected { it.copy(arrowEnd = v) } }
 }
 
+/** Settings of a configurable component, laid out like Pixel settings: groups, toggles, switches. */
+@Composable
+private fun ParamBody(state: EditorState, n: Node, comp: ParamComponent) {
+    val values = comp.defaults + n.libProps
+    fun set(k: String, v: String, coalesce: Boolean = false) =
+        state.setComponentProps(n.id, comp, values + (k to v), if (coalesce) "prop-${n.id}-$k" else null)
+    var iconFor by remember { mutableStateOf<String?>(null) }
+    Row(Modifier.padding(horizontal = H), verticalAlignment = Alignment.CenterVertically) {
+        Text(comp.title(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(tr("Material 3", "Material 3"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    }
+    comp.props.filter { comp.visibleIf(it, values) }.forEach { p ->
+        when (p) {
+            is ChoiceProp -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(p.title(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+                    val labels = p.options.map { it.second() }
+                    val sel = p.options.indexOfFirst { it.first == values[p.key] }.coerceAtLeast(0)
+                    if (labels.sumOf { it.length } <= 30 && labels.size <= 5) {
+                        app.maket.ui.components.ConnectedToggle(labels, sel, { set(p.key, p.options[it].first) }, Modifier.padding(horizontal = H), height = 40.dp)
+                    } else {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = H), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            p.options.forEachIndexed { i, (k, label) ->
+                                FilterChip(
+                                    selected = i == sel, onClick = { set(p.key, k) }, label = { Text(label()) },
+                                    leadingIcon = if (i == sel) ({ Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }) else null,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            is ToggleProp -> SwitchRow(p.title(), values[p.key] == "true") { set(p.key, it.toString()) }
+            is NumberProp -> {
+                val v = values[p.key]?.toFloatOrNull() ?: p.min
+                SliderRow(p.title(), v, p.min..p.max, p.suffix) { set(p.key, it.roundToInt().toString(), coalesce = true) }
+            }
+            is TextProp -> {
+                var text by remember(n.id, p.key) { mutableStateOf(values[p.key].orEmpty()) }
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { t -> text = t; set(p.key, t, coalesce = true) },
+                    label = { Text(p.title()) },
+                    singleLine = p.key != "body",
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = H),
+                )
+            }
+            is IconProp -> {
+                val name = values[p.key].orEmpty()
+                val ic = BundledIcons.firstOrNull { it.name == name }
+                Row(
+                    Modifier.padding(horizontal = H).fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.large)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { iconFor = p.key }.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (ic != null) Icon(ic.vector(0), null, Modifier.size(24.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.title(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(name, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    iconFor?.let { key ->
+        IconPickerSheet(onDismiss = { iconFor = null }) { name -> set(key, name); iconFor = null }
+    }
+    Hint(tr("Change any setting — the component is rebuilt in place, keeping its position.", "Меняйте любые параметры — компонент перестраивается на месте."))
+}
+
 /** Library components: switch variant, edit texts and swap icons without digging into layers. */
 @Composable
 private fun ComponentBody(state: EditorState, n: Node) {
+    componentFor(n.libKey)?.let { comp ->
+        ParamBody(state, n, comp)
+        return
+    }
     val item = M3Library.firstOrNull { it.key == n.libKey } ?: return
     val variants = item.variants()
     val colors = MaterialTheme.colorScheme
@@ -1320,6 +1397,17 @@ private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit
         val upd: (Node) -> Node = { nn -> nn.copy(shadow = null, effects = f(nn.allEffects())) }
         if (key != null) state.updateSelected(key, upd) else state.updateSelected(f = upd)
     }
+    // Ready-made looks first: the quickest way to a good result
+    var libraryOpen by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Ready-made", "Готовые эффекты"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        TextButton(onClick = { libraryOpen = true }) { Text(tr("All ${EffectPresets.size}", "Все ${EffectPresets.size}")) }
+    }
+    val quick = remember { listOf("lvl2", "soft", "floating", "frosted", "glow-primary", "neon-pink", "pressed", "grain", "soft-focus").mapNotNull { k -> EffectPresets.firstOrNull { it.key == k } } }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        quick.forEach { pr -> EffectPresetTile(pr, list == pr.effects, Modifier.width(92.dp)) { state.applyEffectPreset(pr) } }
+    }
+    if (libraryOpen) EffectLibrarySheet(state) { libraryOpen = false }
     GroupLabel(tr("Add effect", "Добавить эффект"))
     val types = EffectType.entries.filter { it.allowedFor(n) }
     ConnectedActions(types.map { t ->
@@ -1626,13 +1714,14 @@ private fun ArrangeBody(state: EditorState, count: Int) {
         Triple(Icons.Outlined.FlipToBack, tr("To back", "Вниз")) { state.reorder(ZOrder.BACK) },
     ))
     GroupLabel(tr("Structure", "Структура"))
-    ConnectedActions(listOf(
+    listOf<Triple<ImageVector, String, () -> Unit>>(
         Triple(MaketIcons.Group, tr("Group", "Группа")) { state.group() },
         Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппир.")) { state.ungroup() },
         Triple(MaketIcons.Frame, tr("Frame it", "Во фрейм")) { state.wrapInFrame() },
         Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут")) { state.addAutoLayout() },
         Triple(MaketIcons.Components, tr("Component", "Компонент")) { state.saveSelectionAsComponent() },
-    ))
+        Triple(MaketIcons.Mask, tr("Mask", "Маска")) { state.useAsMask() },
+    ).chunked(3).forEach { ConnectedActions(it) }
     val hidden = sel.all { !it.visible }
     val locked = sel.all { it.locked }
     ConnectedActions(

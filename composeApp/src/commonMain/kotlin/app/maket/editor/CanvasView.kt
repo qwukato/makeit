@@ -181,7 +181,7 @@ fun EditorCanvas(
                 translate(state.offset.x, state.offset.y)
                 scale(state.scale, state.scale, Offset.Zero)
             }) {
-                tree[null]?.forEach { drawNode(it, tree, env) }
+                drawNodes(tree[null].orEmpty(), tree, env)
             }
             drawOverlays(state, measurer, colors.primary, colors.onPrimary, colors.tertiary, colors.onSurfaceVariant, colors.surface, labelStyle)
         }
@@ -554,16 +554,49 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                     while (true) { val ev = awaitPointerEvent(); if (ev.changes.none { it.pressed }) break }
                     return@awaitEachGesture
                 }
-                // Long press = context menu (touch)
-                val hit = state.hitTest(startWorld, true)?.let { state.selectable(it, false) }
-                if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
-                state.contextMenuAt = startPos
+                // Long press: hold still → menu; hold and slide → selection box (like on a desktop)
                 Haptics.play(Haptic.LONG_PRESS)
-                // swallow the rest of the gesture
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    ev.changes.forEach { it.consume() }
-                    if (ev.changes.none { it.pressed }) break
+                state.marqueeArmed = startPos
+                var boxing = false
+                var lastPointer = startPos
+                try {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        ev.changes.forEach { it.consume() }
+                        if (ch == null || !ch.pressed) break
+                        lastPointer = ch.position
+                        if (!boxing && (ch.position - startPos).getDistance() > viewConfiguration.touchSlop) {
+                            boxing = true
+                            state.marqueeArmed = null
+                            state.beginMarquee(startWorld, additive = false)
+                            Haptics.play(Haptic.TICK)
+                        }
+                        if (boxing) {
+                            // Auto-scroll when the finger reaches an edge
+                            val edge = 48f * state.density
+                            val sz = state.canvasSize
+                            var px = 0f
+                            var py = 0f
+                            if (ch.position.x < edge) px = 12f else if (ch.position.x > sz.width - edge) px = -12f
+                            if (ch.position.y < state.insetTop) py = 12f else if (ch.position.y > sz.height - state.insetBottom) py = -12f
+                            if (px != 0f || py != 0f) state.panBy(Offset(px, py))
+                            val before = state.selection.size
+                            state.updateMarquee(state.toWorld(ch.position))
+                            if (state.selection.size != before) Haptics.play(Haptic.TICK)
+                        }
+                    }
+                } finally {
+                    state.marqueeArmed = null
+                }
+                if (boxing) {
+                    state.endMarquee()
+                    val n = state.selection.size
+                    if (n > 0) state.toast(tr("Selected: $n", "Выбрано: $n"))
+                } else {
+                    val hit = state.hitTest(startWorld, true)?.let { state.selectable(it, false) }
+                    if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
+                    state.contextMenuAt = startPos
                 }
                 return@awaitEachGesture
             }
@@ -727,6 +760,14 @@ private fun handleTap(
                         }
                     }
                 }
+            }
+            // Tapping what is already selected digs one level deeper or picks the layer behind
+            // (Texts and vectors keep the first tap free, so a double tap still edits them.)
+            if (!selectedOnDown && !shift && !ctrl && state.selection.size == 1 && target.id in state.selection &&
+                (target.isContainer || (target.type != NodeType.TEXT && !target.isPointEditable()))
+            ) {
+                state.tapAgain(world, touch)
+                return
             }
             if (!selectedOnDown) {
                 state.selection = when {
@@ -994,8 +1035,27 @@ private fun DrawScope.drawOverlays(
     state.marquee?.let { r ->
         val a = state.toScreen(r.topLeft)
         val b = state.toScreen(r.bottomRight)
-        drawRect(primary.copy(alpha = 0.08f), a, Size(b.x - a.x, b.y - a.y))
-        drawRect(primary, a, Size(b.x - a.x, b.y - a.y), style = Stroke(1f * d))
+        val sz = Size(b.x - a.x, b.y - a.y)
+        val cr = androidx.compose.ui.geometry.CornerRadius(4f * d)
+        drawRoundRect(primary.copy(alpha = 0.10f), a, sz, cr)
+        drawRoundRect(primary, a, sz, cr, style = Stroke(1.5f * d, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f * d, 4f * d))))
+        // Live count badge at the corner under the finger
+        val count = state.selection.size
+        if (count > 0) {
+            val label = "$count"
+            val tl = measurer.measure(label, labelStyle.copy(color = onPrimary))
+            val bw = maxOf(tl.size.width + 16f * d, 24f * d)
+            val bh = 24f * d
+            val bx = (b.x + 6f * d).coerceAtMost(size.width - bw - 4f * d)
+            val by = (b.y + 6f * d).coerceAtMost(size.height - bh - 4f * d)
+            drawRoundRect(primary, Offset(bx, by), Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bh / 2f))
+            drawText(tl, topLeft = Offset(bx + (bw - tl.size.width) / 2f, by + (bh - tl.size.height) / 2f))
+        }
+    }
+    // Armed: held long enough — a soft ring says "slide to select"
+    state.marqueeArmed?.let { p ->
+        drawCircle(primary.copy(alpha = 0.16f), 28f * d, p)
+        drawCircle(primary, 28f * d, p, style = Stroke(2f * d))
     }
 
     // Pen preview

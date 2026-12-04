@@ -505,6 +505,33 @@ private fun app.maket.model.LayerBlend.toBlendMode(): androidx.compose.ui.graphi
     app.maket.model.LayerBlend.LUMINOSITY -> androidx.compose.ui.graphics.BlendMode.Luminosity
 }
 
+/**
+ * Draws siblings in order. A visible mask layer is not painted itself: everything above it
+ * in the same parent is clipped to its outline.
+ */
+fun DrawScope.drawNodes(list: List<Node>, tree: Map<String?, List<Node>>, env: RenderEnv, parentAlpha: Float = 1f) {
+    var i = 0
+    while (i < list.size) {
+        val n = list[i]
+        if (n.isMask && n.visible) {
+            val rest = list.subList(i + 1, list.size)
+            val c = n.center()
+            val clip = if (n.type == NodeType.TEXT || n.type == NodeType.GROUP || n.type == NodeType.FRAME && tree[n.id].orEmpty().isNotEmpty())
+                Path().apply { addRect(subtreeBounds(n, tree)) } else n.outline()
+            withTransform({
+                rotate(n.rotation, c)
+                clipPath(clip)
+                rotate(-n.rotation, c)
+            }) {
+                drawNodes(rest, tree, env, parentAlpha)
+            }
+            return
+        }
+        drawNode(n, tree, env, parentAlpha)
+        i++
+    }
+}
+
 /** Draws [node] and its subtree. [tree] maps parent id to ordered children. */
 fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEnv, parentAlpha: Float = 1f) {
     if (!node.visible) return
@@ -533,7 +560,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
     val c = node.center()
     when (node.type) {
         NodeType.GROUP -> {
-            tree[node.id]?.forEach { drawNode(it, tree, env, alpha) }
+            drawNodes(tree[node.id].orEmpty(), tree, env, alpha)
         }
         NodeType.FRAME -> {
             val path = node.outline()
@@ -554,10 +581,10 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                         clipPath(path)
                         rotate(-node.rotation, c)
                     }) {
-                        kids.forEach { drawNode(it, tree, env, alpha) }
+                        drawNodes(kids, tree, env, alpha)
                     }
                 } else {
-                    kids.forEach { drawNode(it, tree, env, alpha) }
+                    drawNodes(kids, tree, env, alpha)
                 }
             }
             rotate(node.rotation, c) {

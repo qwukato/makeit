@@ -96,6 +96,7 @@ import app.maket.data.Repository
 import app.maket.editor.ImageCache
 import app.maket.editor.RenderEnv
 import app.maket.editor.buildTree
+import app.maket.editor.drawNodes
 import app.maket.editor.drawNode
 import app.maket.editor.toColor
 import app.maket.model.DocTemplate
@@ -513,7 +514,7 @@ private fun Thumbnail(doc: Document, pad: androidx.compose.ui.unit.Dp = 12.dp) {
             scale(s, s, Offset.Zero)
             translate(-bounds.left, -bounds.top)
         }) {
-            tree[null]?.forEach { drawNode(it, tree, env) }
+            drawNodes(tree[null].orEmpty(), tree, env)
         }
     }
 }

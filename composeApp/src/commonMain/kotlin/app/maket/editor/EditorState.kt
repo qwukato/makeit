@@ -160,6 +160,8 @@ class EditorState(initial: Document) {
     var editingTextId by mutableStateOf<String?>(null)
     var guides by mutableStateOf<List<Guide>>(emptyList())
     var marquee by mutableStateOf<Rect?>(null)
+    /** Screen point of a long press that will turn into a selection box when the finger slides. */
+    var marqueeArmed by mutableStateOf<Offset?>(null)
     var penHover by mutableStateOf<Offset?>(null)
     var pencilPoints by mutableStateOf<List<Offset>>(emptyList())
     var presenting by mutableStateOf(false)
@@ -475,22 +477,77 @@ class EditorState(initial: Document) {
         return hit?.takeIf { !map.isEffectivelyLocked(it) }
     }
 
-    /** Maps a raw hit to what a click should select (outermost group unless deep). */
+    /**
+     * Maps a raw hit to what a click should select, Figma style: groups and nested frames are picked
+     * as a whole; children of top-level frames are picked directly; once you are inside a container
+     * (something in it is selected), its siblings are picked at that depth. Ctrl/⌘ picks the deepest layer.
+     */
     fun selectable(hit: Node, deep: Boolean): Node {
         if (deep) return hit
         val map = nodeMap
-        val chain = listOf(hit) + map.ancestors(hit)
-        // Once inside a group, siblings stay directly selectable
-        for (n in chain) {
-            val pid = n.parentId ?: continue
-            if (map[pid]?.type == NodeType.GROUP && selection.any { s -> map[s]?.parentId == pid }) return n
+        val path = map.ancestors(hit).reversed() + hit // top → hit
+        var depth = if (path.size > 1 && path[0].type == NodeType.FRAME && path[0].parentId == null) 1 else 0
+        // Already working inside a container on this path? Stay at that depth.
+        selection.forEach { sid ->
+            val s = map[sid] ?: return@forEach
+            val pi = path.indexOfFirst { it.id == s.parentId }
+            if (pi >= 0) depth = maxOf(depth, pi + 1)
         }
-        var result = hit
-        for (n in chain.drop(1)) {
-            if (n.type == NodeType.FRAME) break
-            if (n.type == NodeType.GROUP) result = n
+        return path[depth.coerceAtMost(path.lastIndex)]
+    }
+
+    /** Everything under [world], top-most first (leaf layers and frames that have no children). */
+    fun hitTestAll(world: Offset, touch: Boolean): List<Node> {
+        val tol = hitTolerance(touch)
+        val t = tree
+        val out = mutableListOf<Node>()
+        fun visit(children: List<Node>) {
+            for (n in children.asReversed()) {
+                if (!n.visible || n.locked) continue
+                when (n.type) {
+                    NodeType.FRAME -> {
+                        val inside = n.hitSelf(world, 0f)
+                        if (!n.clip || inside) visit(t[n.id].orEmpty())
+                        if (inside && !(n.parentId == null && t[n.id].orEmpty().isNotEmpty())) out += n
+                    }
+                    NodeType.GROUP -> visit(t[n.id].orEmpty())
+                    else -> if (n.hitSelf(world, tol)) out += n
+                }
+            }
         }
-        return result
+        visit(t[null].orEmpty())
+        return out
+    }
+
+    /**
+     * A tap on something already selected: go one level deeper if it is a container,
+     * otherwise pick the next layer underneath (like clicking again in Figma).
+     */
+    fun tapAgain(world: Offset, touch: Boolean): Boolean {
+        val map = nodeMap
+        val current = selection.singleOrNull()?.let { map[it] } ?: return false
+        val raw = hitTest(world, touch) ?: return false
+        val path = map.ancestors(raw).reversed() + raw
+        val ci = path.indexOfFirst { it.id == current.id }
+        if (ci >= 0 && ci < path.lastIndex) {
+            selection = setOf(path[ci + 1].id)
+            Haptics.play(Haptic.TICK)
+            return true
+        }
+        // A leaf: cycle to what lies behind it
+        val hits = hitTestAll(world, touch)
+        if (hits.size < 2) return false
+        val at = hits.indexOfFirst { h -> h.id == current.id || (listOf(h) + map.ancestors(h)).any { it.id == current.id } }
+        for (k in 1 until hits.size) {
+            val next = hits[(maxOf(at, 0) + k) % hits.size]
+            val pick = selectable(next, false).let { if (it.id == current.id) next else it }
+            if (pick.id != current.id) {
+                selection = setOf(pick.id)
+                Haptics.play(Haptic.TICK)
+                return true
+            }
+        }
+        return false
     }
 
     fun frameAt(world: Offset, exclude: Set<String>): Node? {
@@ -1310,6 +1367,35 @@ class EditorState(initial: Document) {
         val result = list.map { if (it.id in roots) it.copy(parentId = gid) else it }
         commit(result)
         selection = setOf(gid)
+    }
+
+    /**
+     * Figma "Use as mask": one layer toggles being a mask; several layers are grouped and the
+     * bottom one masks the rest.
+     */
+    fun useAsMask() {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection).mapNotNull { map[it] }
+        if (roots.isEmpty()) return
+        if (roots.size == 1) {
+            val n = roots[0]
+            commit(nodes.map { if (it.id == n.id) it.copy(isMask = !it.isMask) else it })
+            toast(if (n.isMask) tr("No longer a mask", "Больше не маска") else tr("Now masks the layers above it", "Теперь маскирует слои над ним"))
+            Haptics.play(Haptic.CONFIRM)
+            return
+        }
+        group()
+        val gid = selection.single()
+        val bottom = nodes.firstOrNull { it.parentId == gid } ?: return
+        commit(nodes.map {
+            when (it.id) {
+                bottom.id -> it.copy(isMask = true)
+                gid -> it.copy(name = tr("Mask group", "Группа с маской"))
+                else -> it
+            }
+        }, record = false)
+        Haptics.play(Haptic.CONFIRM)
+        toast(tr("“${bottom.name}” masks the group", "«${bottom.name}» маскирует группу"))
     }
 
     fun ungroup() {

@@ -402,7 +402,7 @@ private fun ComponentTile(
                 translate((size.width - b.width * s) / 2f, (size.height - b.height * s) / 2f) {
                     scale(s, s, Offset.Zero) {
                         translate(-b.left, -b.top) {
-                            roots.forEach { drawNode(it, tree, env) }
+                            drawNodes(roots, tree, env)
                         }
                     }
                 }

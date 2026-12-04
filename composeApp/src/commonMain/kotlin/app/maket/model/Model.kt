@@ -156,6 +156,10 @@ data class Node(
     val innerCorner: Float = -1f,
     /** Library component this frame was made from (enables Properties → Component). */
     val libKey: String? = null,
+    /** Settings of a configurable library component. */
+    val libProps: Map<String, String> = emptyMap(),
+    /** Masks the layers above it in the same parent (Figma "Use as mask"). */
+    val isMask: Boolean = false,
     val clip: Boolean = true,
     // Text
     val text: String = "",

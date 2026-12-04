@@ -224,3 +224,36 @@ private fun SymbolTile(name: String, style: Int, fill: Boolean, onPick: (Path) -
         Text(name.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
+
+/** Picks one of the bundled icons (used by component settings). */
+@Composable
+fun IconPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
+        Text(tr("Choose an icon", "Выберите иконку"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 12.dp))
+        Row(
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surfaceContainerHighest).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(tr("Search icons", "Поиск иконок"), color = colors.onSurfaceVariant)
+                androidx.compose.foundation.text.BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary), modifier = Modifier.fillMaxWidth())
+            }
+        }
+        val list = BundledIcons.filter { query.isBlank() || query.trim().lowercase() in it.name.lowercase() }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(56.dp),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.height(480.dp),
+        ) {
+            items(list.size, key = { list[it].name }) { i ->
+                val ic = list[i]
+                IconTile(ic.vector(0), ic.name) { onPick(ic.name) }
+            }
+        }
+    }
+}

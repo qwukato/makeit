@@ -79,7 +79,7 @@ import app.maket.ui.icons.MaketIcons
 import app.maket.ui.tr
 import kotlin.math.roundToInt
 
-fun Node.icon(): ImageVector = when (type) {
+fun Node.icon(): ImageVector = if (isMask) MaketIcons.Mask else when (type) {
     NodeType.FRAME -> if (layout != null && layout.direction != LayoutDirection.NONE) MaketIcons.AutoLayout else MaketIcons.Frame
     NodeType.GROUP -> MaketIcons.Group
     NodeType.RECT -> MaketIcons.Rectangle

@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import app.maket.ui.Haptic
 import app.maket.ui.Haptics
 
@@ -192,4 +193,45 @@ fun ConnectedToggle(
             }
         }
     }
+}
+
+/**
+ * Pixel-style large top app bar: a big title that collapses on scroll and a round tonal back button.
+ */
+@Composable
+fun PixelTopBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    scroll: androidx.compose.material3.TopAppBarScrollBehavior,
+    container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.material3.LargeTopAppBar(
+        title = {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+        },
+        navigationIcon = {
+            if (onBack != null) {
+                Box(
+                    Modifier
+                        .padding(start = 8.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainerHighest)
+                        .clickable { Haptics.play(Haptic.CLICK); onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, app.maket.ui.tr("Back", "Назад"), tint = colors.onSurface)
+                }
+            }
+        },
+        actions = actions,
+        expandedHeight = 168.dp,
+        colors = androidx.compose.material3.TopAppBarDefaults.largeTopAppBarColors(
+            containerColor = container,
+            scrolledContainerColor = container,
+        ),
+        scrollBehavior = scroll,
+    )
 }

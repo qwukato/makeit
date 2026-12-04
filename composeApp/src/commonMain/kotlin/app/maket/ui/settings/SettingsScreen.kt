@@ -59,19 +59,12 @@ import androidx.compose.material.icons.outlined.Vibration
 
 @Composable
 fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBack: () -> Unit) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     PlatformBackHandler(true, onBack)
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            androidx.compose.material3.TopAppBar(
-                expandedHeight = 76.dp,
-                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
-                title = { Text(tr("Settings", "Настройки"), style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) } },
-                scrollBehavior = scroll,
-            )
-        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        topBar = { app.maket.ui.components.PixelTopBar(tr("Settings", "Настройки"), onBack, scroll) },
     ) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
@@ -82,7 +75,7 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Spacer(Modifier.height(0.dp))
-                SegmentedGroup(title = tr("Appearance", "Оформление")) {
+                SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("Appearance", "Оформление")) {
                     item {
                         SegmentedItem(tr("Theme", "Тема"), icon = Icons.Outlined.DarkMode, below = {
                             val opts = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
@@ -127,7 +120,7 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                         }
                     }
                 }
-                SegmentedGroup(title = tr("Editor", "Редактор")) {
+                SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("Editor", "Редактор")) {
                     item {
                         SwitchRowItem(Icons.Outlined.Straighten, tr("Magnet", "Магнит"), tr("Snap to edges, centers, points, 45° angles and square sizes", "Привязка к краям, центрам, точкам, углам 45° и квадрату"), settings.smartGuides) {
                             onChange(settings.copy(smartGuides = it))
@@ -154,7 +147,7 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                         }
                     }
                 }
-                SegmentedGroup(title = tr("About", "О приложении")) {
+                SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("About", "О приложении")) {
                     item {
                         SegmentedItem(
                             "Makeit 1.3",
