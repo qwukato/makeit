@@ -608,14 +608,19 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                 }
                 val strokes = node.strokes.filter { it.visible && it.width > 0f }
                 if (strokes.isNotEmpty()) {
-                    // Glyph outlines of variable fonts overlap; stroking them raw shows the seams inside letters.
-                    // Merge the outlines first, then stroke the clean silhouette.
-                    val outline = TextOutlines.of(layout, node.text.length)
-                    translate(tl.x, tl.y) {
-                        strokes.forEach { s ->
-                            drawPath(outline, s.color.toColor(), alpha = alpha, style = Stroke(width = s.width, join = StrokeJoin.Round, cap = StrokeCap.Round))
-                        }
+                    // Glyph outlines (especially of variable fonts) overlap; stroking them raw shows seams inside letters.
+                    // Stroke in a separate layer, then cut the letters' insides out of it: a clean outside stroke, like Figma.
+                    val maxW = strokes.maxOf { it.width }
+                    val bounds = androidx.compose.ui.geometry.Rect(
+                        tl.x - maxW * 2f, tl.y - maxW * 2f,
+                        tl.x + layout.size.width + maxW * 2f, tl.y + layout.size.height + maxW * 2f,
+                    )
+                    drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint())
+                    strokes.forEach { s ->
+                        drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, drawStyle = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round))
                     }
+                    drawText(layout, color = Color.Black, topLeft = tl, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                    drawContext.canvas.restore()
                 }
             }
         }
@@ -677,18 +682,4 @@ fun Node.imageColorFilter(): androidx.compose.ui.graphics.ColorFilter? {
     ))
     m.timesAssign(cm)
     return androidx.compose.ui.graphics.ColorFilter.colorMatrix(m)
-}
-
-
-/** Merged (overlap-free) glyph outlines of laid-out text, cached per layout. */
-internal object TextOutlines {
-    private val cache = object : LinkedHashMap<androidx.compose.ui.text.TextLayoutResult, Path>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<androidx.compose.ui.text.TextLayoutResult, Path>?) = size > 48
-    }
-
-    fun of(layout: androidx.compose.ui.text.TextLayoutResult, length: Int): Path = cache.getOrPut(layout) {
-        val raw = layout.multiParagraph.getPathForRange(0, length.coerceAtMost(layout.layoutInput.text.length))
-        val clean = Path()
-        if (!clean.op(raw, Path(), androidx.compose.ui.graphics.PathOperation.Union)) raw else clean
-    }
 }
