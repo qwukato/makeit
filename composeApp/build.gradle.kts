@@ -122,3 +122,8 @@ compose.desktop {
         }
     }
 }
+
+tasks.withType<Test>().configureEach {
+    testLogging { events("started", "passed", "failed", "skipped") }
+    timeout.set(java.time.Duration.ofMinutes(15))
+}

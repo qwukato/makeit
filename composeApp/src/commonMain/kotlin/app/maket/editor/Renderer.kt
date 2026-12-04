@@ -619,7 +619,10 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     strokes.forEach { s ->
                         drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, drawStyle = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round))
                     }
-                    drawText(layout, color = Color.Black, topLeft = tl, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                    // The letters, composited with DstOut, erase the stroke inside them
+                    drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint().apply { blendMode = androidx.compose.ui.graphics.BlendMode.DstOut })
+                    drawText(layout, color = Color.Black, topLeft = tl)
+                    drawContext.canvas.restore()
                     drawContext.canvas.restore()
                 }
             }
