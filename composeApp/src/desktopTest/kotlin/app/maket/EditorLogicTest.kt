@@ -163,10 +163,10 @@ class EditorLogicTest {
     fun penCreatesClosedPath() {
         val s = state()
         s.tool = Tool.PEN
-        s.penTap(Offset(1000f, 100f))
-        s.penTap(Offset(1100f, 100f))
-        s.penTap(Offset(1050f, 200f))
-        s.penTap(Offset(1000f, 100f))
+        s.penAddPoint(Offset(1000f, 100f))
+        s.penAddPoint(Offset(1100f, 100f))
+        s.penAddPoint(Offset(1050f, 200f))
+        s.closeEditedPath()
         val n = s.nodeMap.getValue(s.selection.single())
         assertEquals(NodeType.PATH, n.type)
         assertTrue(n.closed)
