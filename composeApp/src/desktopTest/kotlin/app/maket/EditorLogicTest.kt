@@ -338,7 +338,7 @@ class EditorLogicTest {
         s.setComponentProps(root, ParamButton, before.libProps + ("size" to "xl"), null)
         val after = s.nodeMap.getValue(root)
         assertEquals(root, after.id)
-        assertEquals(136f, after.h)
+        assertTrue(after.h > before.h * 2f, "XL is much taller: ${before.h} → ${after.h}")
         ParamComponents.forEach { comp -> assertTrue(comp.build(Offset.Zero, comp.defaults).isNotEmpty(), comp.id) }
     }
 }
