@@ -33,6 +33,13 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import kotlin.test.Test
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import app.maket.editor.drawNodes
 
 /** Renders key screens headlessly into build/screenshots so the UI can be reviewed from CI. */
 class ScreenshotTest {
@@ -325,5 +332,46 @@ class ScreenshotTest {
     @Test
     fun settingsPhone() = shot("settings_phone", 412 * 2, 1300 * 2, 2f) {
         Themed { SettingsScreen(AppSettings(), {}, {}) }
+    }
+
+    /** Every library component drawn large, 12 per sheet, to review details. */
+    @Test
+    fun libraryGallery() {
+        val items = app.maket.editor.M3Library
+        items.chunked(12).forEachIndexed { page, chunk ->
+            shot("gallery_${(page + 1).toString().padStart(2, '0')}", 1500, 1640, 1f) {
+                Themed {
+                    val m = rememberTextMeasurer()
+                    val cache = remember { app.maket.editor.ImageCache() }
+                    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                        chunk.chunked(3).forEach { row ->
+                            androidx.compose.foundation.layout.Row(Modifier.weight(1f)) {
+                                row.forEach { item ->
+                                    val nodes = remember(item.key) { app.maket.editor.fitTextNodes(item.build(Offset.Zero), m).normalized() }
+                                    androidx.compose.foundation.layout.Column(Modifier.weight(1f).fillMaxSize().padding(8.dp)) {
+                                        androidx.compose.material3.Text("${item.key} · ${item.title()}", style = MaterialTheme.typography.labelLarge)
+                                        androidx.compose.foundation.Canvas(
+                                            Modifier.fillMaxSize().padding(top = 4.dp)
+                                                .background(androidx.compose.ui.graphics.Color(0xFFFEF7FF))
+                                                .border(1.dp, androidx.compose.ui.graphics.Color(0xFFE0E0E0))
+                                        ) {
+                                            val roots = nodes.filter { r -> nodes.none { it.id == r.parentId } }
+                                            val b = app.maket.model.unionBounds(roots) ?: return@Canvas
+                                            val k = minOf(2f, (size.width - 24f) / b.width, (size.height - 24f) / b.height)
+                                            val tree = app.maket.editor.buildTree(nodes)
+                                            val env = app.maket.editor.RenderEnv(m, emptyMap(), cache, background = androidx.compose.ui.graphics.Color(0xFFFEF7FF), pixelScale = k)
+                                            translate((size.width - b.width * k) / 2f - b.left * k, (size.height - b.height * k) / 2f - b.top * k) {
+                                                scale(k, k, Offset.Zero) { drawNodes(tree[null].orEmpty(), tree, env) }
+                                            }
+                                        }
+                                    }
+                                }
+                                repeat(3 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
