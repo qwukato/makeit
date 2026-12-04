@@ -6,6 +6,7 @@ import app.maket.editor.EditorState
 import app.maket.editor.Handle
 import app.maket.editor.Tool
 import app.maket.editor.*
+import app.maket.model.allEffects
 import app.maket.model.NodeType
 import app.maket.model.ZOrder
 import app.maket.model.createDocument
