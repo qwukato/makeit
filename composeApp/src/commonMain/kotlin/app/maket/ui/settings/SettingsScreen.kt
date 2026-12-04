@@ -137,7 +137,7 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                         }
                     }
                     item {
-                        SwitchRowItem(Icons.Outlined.Lightbulb, tr("Tips", "Подсказки"), tr("Short hints about gestures and tools", "Короткие советы по жестам и инструментам"), settings.showHints) {
+                        SwitchRowItem(Icons.Outlined.Lightbulb, tr("Tips", "Подсказки"), tr("Turns off every tip at once: tools, gestures, explanations in properties", "Выключает сразу все подсказки: по инструментам, жестам и пояснения в свойствах"), settings.showHints) {
                             onChange(settings.copy(showHints = it))
                         }
                     }

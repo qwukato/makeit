@@ -316,12 +316,19 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        Modifier.clip(MaterialTheme.shapes.small).clickable(enabled = sel.size == 1) { state.renamingId = n.id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (sel.size == 1) Icon(Icons.Outlined.Edit, tr("Rename", "Переименовать"), Modifier.padding(start = 6.dp).size(16.dp), tint = colors.onSurfaceVariant)
+                    }
                     val b = state.selectionBounds
                     Text(
                         (if (sel.size == 1) n.type.displayName() else tr("Mixed", "Разные")) +
@@ -443,7 +450,13 @@ fun DesignPanel(state: EditorState, compact: Boolean, modifier: Modifier = Modif
         } else {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.clip(MaterialTheme.shapes.small).clickable(enabled = sel.size == 1) { state.renamingId = n.id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (sel.size == 1) Icon(Icons.Outlined.Edit, tr("Rename", "Переименовать"), Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text(if (sel.size == 1) n.type.displayName() else tr("Mixed", "Разные"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val hidden = sel.all { !it.visible }
@@ -486,6 +499,7 @@ private val H = 16.dp
 
 @Composable
 private fun Hint(text: String) {
+    if (!app.maket.ui.Tips.enabled) return
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
 }
 
@@ -517,7 +531,7 @@ private fun ChipRow(options: List<Pair<Float, String>>, value: Float, onPick: (F
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { (v, label) ->
-            FilterChip(selected = kotlin.math.abs(value - v) < 0.5f, onClick = { Haptics.play(Haptic.TICK); onPick(v) }, label = { Text(label) })
+            app.maket.ui.components.TonalChip(selected = kotlin.math.abs(value - v) < 0.5f, onClick = { Haptics.play(Haptic.TICK); onPick(v) }, label = { Text(label) })
         }
     }
 }
@@ -544,11 +558,11 @@ private fun SliderRow(
 private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T?, onPick: (T) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = H), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options) { (v, label) ->
-            FilterChip(
+            app.maket.ui.components.TonalChip(
                 selected = v == selected,
                 onClick = { Haptics.play(Haptic.TICK); onPick(v) },
                 label = { Text(label) },
-                colors = FilterChipDefaults.filterChipColors(),
+                
             )
         }
     }
@@ -684,6 +698,7 @@ private fun PaintEditor(
     onRemove: () -> Unit,
     onCustom: () -> Unit,
     controls: Boolean = true,
+    inline: Boolean = false,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = H, end = if (controls) 8.dp else H),
@@ -701,6 +716,7 @@ private fun PaintEditor(
             }
         }
     }
+    if (inline) InlineColorPicker(color, onColor, keyPrefix)
     SwatchStrip(state, color, onPick = { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-swatch") }, onCustom = onCustom)
 }
 
@@ -734,23 +750,18 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
             val upd: (Node) -> Node = { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) g(ff) else ff }) }
             if (key != null) state.updateSelected(key, upd) else state.updateSelected(f = upd)
         }
-        FieldRow {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val opts = listOf(FillType.SOLID to tr("Solid", "Цвет"), FillType.LINEAR to tr("Linear", "Линейный"), FillType.RADIAL to tr("Radial", "Радиальный"))
-                opts.forEachIndexed { k, (t, label) ->
-                    SegmentedButton(
-                        selected = f.type == t,
-                        onClick = {
-                            updFill(null) { ff ->
-                                val stops = ff.stops.ifEmpty { listOf(GradientStop(0f, ff.color or 0xFF000000), GradientStop(1f, 0xFFD0BCFF)) }
-                                ff.copy(type = t, stops = stops)
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(k, opts.size),
-                        icon = {},
-                    ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                }
-            }
+        if (n.type != NodeType.TEXT) {
+            val opts = listOf(FillType.SOLID to tr("Solid", "Цвет"), FillType.LINEAR to tr("Linear", "Линейный"), FillType.RADIAL to tr("Radial", "Радиальный"))
+            app.maket.ui.components.ConnectedToggle(
+                opts.map { it.second }, opts.indexOfFirst { it.first == f.type }.coerceAtLeast(0),
+                { k ->
+                    updFill(null) { ff ->
+                        val stops = ff.stops.ifEmpty { listOf(GradientStop(0f, ff.color or 0xFF000000), GradientStop(1f, 0xFFD0BCFF)) }
+                        ff.copy(type = opts[k].first, stops = stops)
+                    }
+                },
+                Modifier.padding(horizontal = H), height = 40.dp,
+            )
         }
         if (f.type == FillType.SOLID) {
             PaintEditor(
@@ -759,6 +770,7 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
                 onToggle = { updFill(null) { it.copy(visible = !it.visible) } },
                 onRemove = { state.updateSelected { nn -> nn.copy(fills = nn.fills.filterIndexed { j, _ -> j != i }) } },
                 onCustom = { pick(ColorTarget.FillAt(i)) },
+                inline = i == 0,
             )
         } else {
             GradientEditor(state, f, "fill$i", onCustom = { stop -> pick(ColorTarget.StopAt(i, stop)) }) { key, g -> updFill(key, g) }
@@ -789,6 +801,7 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
             onToggle = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(visible = !ss.visible) else ss }) } },
             onRemove = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.filterIndexed { j, _ -> j != i }) } },
             onCustom = { pick(ColorTarget.StrokeAt(i)) },
+            inline = i == 0,
         )
         SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f, fieldRange = 0f..2000f) { v ->
             state.updateSelected("stroke-width$i") { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(width = v) else ss }) }
@@ -799,19 +812,12 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
         }
         val open = n.type == NodeType.LINE || (n.type == NodeType.PATH && !n.closed) || n.type == NodeType.TEXT
         if (!open) {
-            FieldRow {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val opts = listOf(1 to tr("Inside", "Внутри"), 0 to tr("Center", "По центру"), 2 to tr("Outside", "Снаружи"))
-                    opts.forEachIndexed { k, (v, label) ->
-                        SegmentedButton(
-                            selected = s.align == v,
-                            onClick = { updS(null) { it.copy(align = v) } },
-                            shape = SegmentedButtonDefaults.itemShape(k, opts.size),
-                            icon = {},
-                        ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                    }
-                }
-            }
+            val opts = listOf(1 to tr("Inside", "Внутри"), 0 to tr("Center", "По центру"), 2 to tr("Outside", "Снаружи"))
+            app.maket.ui.components.ConnectedToggle(
+                opts.map { it.second }, opts.indexOfFirst { it.first == s.align }.coerceAtLeast(0),
+                { k -> updS(null) { it.copy(align = opts[k].first) } },
+                Modifier.padding(horizontal = H), height = 40.dp,
+            )
         }
         if (n.type != NodeType.TEXT) {
             SwitchRow(tr("Dashed", "Пунктир"), s.dash > 0f) { on -> updS(null) { it.copy(dash = if (on) max(4f, it.width * 3f) else 0f, gap = if (on) max(4f, it.width * 2f) else 0f) } }
@@ -850,7 +856,7 @@ private fun ParamBody(state: EditorState, n: Node, comp: ParamComponent) {
                     } else {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = H), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             p.options.forEachIndexed { i, (k, label) ->
-                                FilterChip(
+                                app.maket.ui.components.TonalChip(
                                     selected = i == sel, onClick = { set(p.key, k) }, label = { Text(label()) },
                                     leadingIcon = if (i == sel) ({ Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }) else null,
                                 )
@@ -917,7 +923,7 @@ private fun ComponentBody(state: EditorState, n: Node) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             variants.forEach { v ->
-                FilterChip(
+                app.maket.ui.components.TonalChip(
                     selected = v.key == item.key,
                     onClick = { if (v.key != item.key) state.switchVariant(n.id, v) },
                     label = { Text(v.title()) },
@@ -1072,7 +1078,7 @@ private fun GradientEditor(state: EditorState, f: Fill, key: String, onCustom: (
         SliderRow(tr("Angle", "Угол"), f.angle, 0f..360f, "°") { v -> update("$key-angle") { it.copy(angle = v, from = null, to = null) } }
         ChipRow(listOf(0f, 45f, 90f, 135f, 180f).map { it to "${it.toInt()}°" }, f.angle) { v -> update(null) { it.copy(angle = v, from = null, to = null) } }
     }
-    Text(
+    if (app.maket.ui.Tips.enabled) Text(
         tr("Tap the bar to add a stop, drag stops to move them. On the canvas, drag the two handles to place the gradient.", "Нажмите на полосу — новая точка, тяните точки, чтобы сдвинуть. На холсте тяните два маркера, чтобы задать направление и размер."),
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
@@ -1082,24 +1088,16 @@ private fun GradientEditor(state: EditorState, f: Fill, key: String, onCustom: (
 
 @Composable
 private fun ImageBody(state: EditorState, n: Node) {
-    FieldRow {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val opts = listOf(
-                ImageScale.FILL to tr("Fill", "Заполнить"),
-                ImageScale.FIT to tr("Fit", "Вписать"),
-                ImageScale.STRETCH to tr("Stretch", "Растянуть"),
-                ImageScale.CROP to tr("Crop", "Обрезка"),
-            )
-            opts.forEachIndexed { i, (m, label) ->
-                SegmentedButton(
-                    selected = n.imageScale == m,
-                    onClick = { state.setImageScale(m) },
-                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                    icon = {},
-                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-            }
-        }
-    }
+    val opts = listOf(
+        ImageScale.FILL to tr("Fill", "Заполнить"),
+        ImageScale.FIT to tr("Fit", "Вписать"),
+        ImageScale.STRETCH to tr("Stretch", "Растянуть"),
+        ImageScale.CROP to tr("Crop", "Обрезка"),
+    )
+    app.maket.ui.components.ConnectedToggle(
+        opts.map { it.second }, opts.indexOfFirst { it.first == n.imageScale }.coerceAtLeast(0),
+        { state.setImageScale(opts[it].first) }, Modifier.padding(horizontal = H), height = 40.dp,
+    )
     Hint(
         when (n.imageScale) {
             ImageScale.FILL -> tr("Covers the layer, cropping the longer side.", "Заполняет слой, обрезая длинную сторону.")
@@ -1183,35 +1181,25 @@ private fun TextBody(state: EditorState, n: Node) {
         Icon(Icons.Outlined.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (fontsOpen) FontPickerSheet(state) { fontsOpen = false }
-    FieldRow {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val opts = listOf(300 to tr("Light", "Тонкий"), 400 to tr("Regular", "Обычный"), 500 to tr("Medium", "Средний"), 700 to tr("Bold", "Жирный"))
-            opts.forEachIndexed { i, (w, label) ->
-                SegmentedButton(
-                    selected = n.fontWeight == w,
-                    onClick = { state.updateSelected { it.copy(fontWeight = w) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                    icon = {},
-                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-            }
-        }
+    run {
+        val opts = listOf(300 to tr("Light", "Тонкий"), 400 to tr("Regular", "Обычный"), 500 to tr("Medium", "Средний"), 700 to tr("Bold", "Жирный"))
+        app.maket.ui.components.ConnectedToggle(
+            opts.map { it.second }, opts.indexOfFirst { it.first == n.fontWeight },
+            { k -> state.updateSelected { it.copy(fontWeight = opts[k].first) } }, Modifier.padding(horizontal = H), height = 40.dp,
+        )
     }
     SliderRow(tr("Font size", "Размер шрифта"), n.fontSize, 6f..200f, fieldRange = 1f..5000f) { v -> state.updateSelected("font-size") { it.copy(fontSize = v) } }
     FieldRow {
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            val opts = listOf(
-                TextAlignment.LEFT to Icons.AutoMirrored.Outlined.FormatAlignLeft,
-                TextAlignment.CENTER to Icons.Outlined.FormatAlignCenter,
-                TextAlignment.RIGHT to Icons.AutoMirrored.Outlined.FormatAlignRight,
+        val opts = listOf(
+            TextAlignment.LEFT to Icons.AutoMirrored.Outlined.FormatAlignLeft,
+            TextAlignment.CENTER to Icons.Outlined.FormatAlignCenter,
+            TextAlignment.RIGHT to Icons.AutoMirrored.Outlined.FormatAlignRight,
+        )
+        Box(Modifier.weight(1f)) {
+            app.maket.ui.components.ConnectedToggle(
+                listOf("", "", ""), opts.indexOfFirst { it.first == n.textAlign },
+                { k -> state.updateSelected { it.copy(textAlign = opts[k].first) } }, icons = opts.map { it.second }, height = 44.dp,
             )
-            opts.forEachIndexed { i, (a, icon) ->
-                SegmentedButton(
-                    selected = n.textAlign == a,
-                    onClick = { state.updateSelected { it.copy(textAlign = a) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                    icon = {},
-                ) { Icon(icon, null, Modifier.size(18.dp)) }
-            }
         }
         TipToggleButton(Icons.Outlined.FormatItalic, tr("Italic", "Курсив"), n.italic, { v -> state.updateSelected { it.copy(italic = v) } }, size = 44.dp)
     }
@@ -1600,39 +1588,23 @@ private fun AutoLayoutBody(state: EditorState, n: Node, count: Int) {
         return
     }
     fun upd(key: String, f: (AutoLayout) -> AutoLayout) = state.updateSelected(key) { it.copy(layout = f(it.layout ?: AutoLayout())) }
-    FieldRow {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            SegmentedButton(
-                selected = lay.direction == LayoutDirection.VERTICAL,
-                onClick = { upd("dir") { it.copy(direction = LayoutDirection.VERTICAL) } },
-                shape = SegmentedButtonDefaults.itemShape(0, 2),
-                icon = { Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(18.dp)) },
-            ) { Text(tr("Vertical", "Колонка")) }
-            SegmentedButton(
-                selected = lay.direction == LayoutDirection.HORIZONTAL,
-                onClick = { upd("dir") { it.copy(direction = LayoutDirection.HORIZONTAL) } },
-                shape = SegmentedButtonDefaults.itemShape(1, 2),
-                icon = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp)) },
-            ) { Text(tr("Horizontal", "Ряд")) }
-        }
-    }
+    app.maket.ui.components.ConnectedToggle(
+        listOf(tr("Vertical", "Колонка"), tr("Horizontal", "Ряд")),
+        if (lay.direction == LayoutDirection.VERTICAL) 0 else 1,
+        { k -> upd("dir") { it.copy(direction = if (k == 0) LayoutDirection.VERTICAL else LayoutDirection.HORIZONTAL) } },
+        Modifier.padding(horizontal = H), icons = listOf(Icons.Outlined.ArrowDownward, Icons.AutoMirrored.Outlined.ArrowForward), height = 40.dp,
+    )
     SliderRow(tr("Gap between items", "Промежуток"), lay.gap, 0f..96f) { v -> upd("gap") { it.copy(gap = v) } }
     FieldRow {
         NumberField(tr("Pad X", "Поля X"), lay.paddingH, { v -> upd("padH") { it.copy(paddingH = v) } }, Modifier.weight(1f), min = 0f)
         NumberField(tr("Pad Y", "Поля Y"), lay.paddingV, { v -> upd("padV") { it.copy(paddingV = v) } }, Modifier.weight(1f), min = 0f)
     }
-    FieldRow {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val opts = listOf(LayoutAlign.START to tr("Start", "Начало"), LayoutAlign.CENTER to tr("Center", "Центр"), LayoutAlign.END to tr("End", "Конец"))
-            opts.forEachIndexed { i, (a, label) ->
-                SegmentedButton(
-                    selected = lay.align == a,
-                    onClick = { upd("align") { it.copy(align = a) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                    icon = {},
-                ) { Text(label, maxLines = 1) }
-            }
-        }
+    run {
+        val opts = listOf(LayoutAlign.START to tr("Start", "Начало"), LayoutAlign.CENTER to tr("Center", "Центр"), LayoutAlign.END to tr("End", "Конец"))
+        app.maket.ui.components.ConnectedToggle(
+            opts.map { it.second }, opts.indexOfFirst { it.first == lay.align },
+            { k -> upd("align") { it.copy(align = opts[k].first) } }, Modifier.padding(horizontal = H), height = 40.dp,
+        )
     }
     SwitchRow(tr("Hug contents", "По содержимому"), lay.hug) { v -> upd("hug") { it.copy(hug = v) } }
     Row(Modifier.padding(horizontal = 8.dp)) {
@@ -1747,22 +1719,10 @@ private fun ExportBody(state: EditorState) {
         val map = state.nodeMap
         sel.filter { n -> map.ancestors(n).none { it.id in state.selection } }
     } else state.topFrames().ifEmpty { state.nodes.filter { it.parentId == null && it.visible } }
-    FieldRow {
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            ExportFormat.entries.forEachIndexed { i, f ->
-                SegmentedButton(selected = format == f, onClick = { format = f }, shape = SegmentedButtonDefaults.itemShape(i, ExportFormat.entries.size)) { Text(f.label) }
-            }
-        }
-    }
+    app.maket.ui.components.ConnectedToggle(ExportFormat.entries.map { it.label }, ExportFormat.entries.indexOf(format), { format = ExportFormat.entries[it] }, Modifier.padding(horizontal = H), height = 40.dp)
     if (format == ExportFormat.PNG) {
-        FieldRow {
-            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                val scales = listOf(1f, 2f, 3f, 4f)
-                scales.forEachIndexed { i, s ->
-                    SegmentedButton(selected = scale == s, onClick = { scale = s }, shape = SegmentedButtonDefaults.itemShape(i, scales.size), icon = {}) { Text("${s.toInt()}×") }
-                }
-            }
-        }
+        val scales = listOf(1f, 2f, 3f, 4f)
+        app.maket.ui.components.ConnectedToggle(scales.map { "${it.toInt()}×" }, scales.indexOf(scale), { scale = scales[it] }, Modifier.padding(horizontal = H), height = 40.dp)
     }
     val what = when {
         targets.isEmpty() -> tr("Nothing to export", "Нечего экспортировать")

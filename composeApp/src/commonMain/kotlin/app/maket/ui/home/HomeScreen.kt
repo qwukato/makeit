@@ -194,9 +194,9 @@ fun HomeScreen(
                     Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Your files", "Ваши файлы"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
                         if (docs.size > 1) {
-                            FilterChip(selected = sort == SortMode.RECENT, onClick = { sort = SortMode.RECENT }, label = { Text(tr("Recent", "Недавние")) })
+                            app.maket.ui.components.TonalChip(selected = sort == SortMode.RECENT, onClick = { sort = SortMode.RECENT }, label = { Text(tr("Recent", "Недавние")) })
                             Spacer(Modifier.width(8.dp))
-                            FilterChip(selected = sort == SortMode.NAME, onClick = { sort = SortMode.NAME }, label = { Text(tr("A–Z", "А–Я")) })
+                            app.maket.ui.components.TonalChip(selected = sort == SortMode.NAME, onClick = { sort = SortMode.NAME }, label = { Text(tr("A–Z", "А–Я")) })
                         }
                     }
                 }
@@ -595,7 +595,7 @@ private fun NewDesignChooser(onDismiss: () -> Unit, onExample: () -> Unit, onPic
     BoxWithConstraints {
         if (maxWidth < 600.dp) {
             val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+            ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
                 Text(tr("New design", "Новый дизайн"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
                 ChooserContent(onPick, onExample)
                 Spacer(Modifier.height(16.dp))

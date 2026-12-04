@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.outlined.MoreVert
@@ -358,7 +360,7 @@ fun ColorPickerContent(
                         androidx.compose.material3.Icon(Icons.Outlined.Add, app.maket.ui.tr("Add current color", "Добавить текущий цвет"), Modifier.size(18.dp))
                     }
                 }
-                if (pal.colors.isEmpty()) {
+                if (pal.colors.isEmpty() && app.maket.ui.Tips.enabled) {
                     Text(app.maket.ui.tr("Tap + to keep the current colour here. Long press a colour to remove it.", "Нажмите +, чтобы сохранить текущий цвет. Долгое нажатие — убрать цвет."), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
@@ -396,7 +398,7 @@ private fun SwatchSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun GradientSlider(value: Float, onValue: (Float) -> Unit, brush: Brush, checker: Boolean) {
+internal fun GradientSlider(value: Float, onValue: (Float) -> Unit, brush: Brush, checker: Boolean) {
     val onValueLatest by rememberUpdatedState(onValue)
     var widthPx by remember { mutableFloatStateOf(1f) }
     Canvas(
@@ -451,7 +453,7 @@ fun ColorPickerHost(
 ) {
     if (compact) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
             ColorPickerContent(initial, onChange, documentColors, Modifier.padding(bottom = 16.dp).androidx_verticalScroll())
         }
@@ -476,3 +478,58 @@ fun ColorPickerHost(
 
 @Composable
 private fun Modifier.androidx_verticalScroll(): Modifier = this.verticalScroll(androidx.compose.foundation.rememberScrollState())
+
+
+/**
+ * Compact picker that lives right inside the Fill / Stroke section: saturation-brightness pad and hue,
+ * so the colour can be tuned while the canvas stays in view.
+ */
+@Composable
+fun InlineColorPicker(color: Long, onColor: (Long, String) -> Unit, keyPrefix: String) {
+    val ext = color.toColor()
+    var hsv by remember { mutableStateOf(ext.toHsv()) }
+    // Follow outside changes (hex field, swatches, undo) without losing the hue of greys
+    LaunchedEffect(color) { if (hsv.toColor().toArgbLong() != color) hsv = ext.toHsv().let { if (it.s < 0.01f || it.v < 0.01f) it.copy(h = hsv.h) else it } }
+    val cur by rememberUpdatedState(hsv)
+    val emit by rememberUpdatedState(onColor)
+    fun update(n: Hsv, key: String) { hsv = n; emit(n.toColor().toArgbLong(), "$keyPrefix-$key") }
+    val hueColor = Color.hsv(hsv.h.coerceIn(0f, 359.99f), 1f, 1f)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Canvas(
+            Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(20.dp))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        fun setAt(p: Offset) = update(cur.copy(s = (p.x / size.width).coerceIn(0f, 1f), v = 1f - (p.y / size.height).coerceIn(0f, 1f)), "sv")
+                        setAt(down.position); down.consume()
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            setAt(ch.position); ch.consume()
+                        }
+                    }
+                }
+        ) {
+            drawRect(Brush.horizontalGradient(listOf(Color.White, hueColor)))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+            val p = Offset(hsv.s * size.width, (1f - hsv.v) * size.height)
+            drawCircle(hsv.copy(a = 1f).toColor(), 9.dp.toPx(), p)
+            drawCircle(Color.White, 11.dp.toPx(), p, style = Stroke(3.dp.toPx()))
+            drawCircle(Color.Black.copy(alpha = 0.2f), 12.5f.dp.toPx(), p, style = Stroke(1.dp.toPx()))
+        }
+        GradientSlider(
+            value = hsv.h / 360f,
+            onValue = { update(cur.copy(h = it * 360f), "hue") },
+            brush = Brush.horizontalGradient(listOf(0f, 60f, 120f, 180f, 240f, 300f, 359.9f).map { Color.hsv(it, 1f, 1f) }),
+            checker = false,
+        )
+        val opaque = hsv.copy(a = 1f).toColor()
+        GradientSlider(
+            value = hsv.a,
+            onValue = { update(cur.copy(a = it), "alpha") },
+            brush = Brush.horizontalGradient(listOf(opaque.copy(alpha = 0f), opaque)),
+            checker = true,
+        )
+    }
+}

@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import app.maket.model.title
@@ -185,7 +186,7 @@ fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> 
         state.libraryOpen = true
         state.dockOpen = false
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = colors.surfaceContainerLow) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(tr("Add", "Добавить"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
             // Library: connected cards — big one for components, two for shapes and icons

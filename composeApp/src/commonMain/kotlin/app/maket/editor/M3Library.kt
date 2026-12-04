@@ -132,7 +132,12 @@ private fun elevation(level: Int): List<Effect> = when (level) {
 internal class B(val o: Offset) {
     val nodes = mutableListOf<Node>()
 
-    private fun add(n: Node): String { nodes += n; return n.id }
+    /** Coordinates are local to the parent: a child at (16, 16) sits 16 px inside its parent's corner. */
+    private fun add(n: Node): String {
+        val p = n.parentId?.let { id -> nodes.lastOrNull { it.id == id } }
+        nodes += if (p == null) n else n.copy(x = n.x + (p.x - o.x), y = n.y + (p.y - o.y))
+        return n.id
+    }
 
     /** Places a ready node (its own x/y relative to this component) inside [parent]. */
     fun node(n: Node, x: Float, y: Float, parent: String?): String = add(n.copy(x = o.x + x, y = o.y + y, parentId = parent))
@@ -249,10 +254,11 @@ private val StaticLibrary: List<LibItem> = listOf(
         }
     },
     item("segmented", LibCategory.BUTTONS, "Segmented button", "Сегментированная кнопка", "Pick one option", "Выбор одного варианта") {
-        val row = frame("Segmented button", 0f, 0f, 10f, 10f, radius = 20f, stroke = StrokeStyle(M3.outline, 1f, align = 1), layout = hug(gap = 0f, ph = 0f, pv = 0f))
+        val row = frame("Segmented button", 0f, 0f, 10f, 10f, radius = 20f, stroke = StrokeStyle(M3.outline, 1f, align = 1), layout = hug(gap = 0f, ph = 0f, pv = 0f), clip = true)
         listOf(tr("Songs", "Песни"), tr("Albums", "Альбомы"), tr("Artists", "Артисты")).forEachIndexed { i, l ->
             val sel = i == 0
-            val f = frame(l, 0f, 0f, 10f, 40f, row, fill = if (sel) M3.secondaryContainer else null, stroke = if (i > 0) StrokeStyle(M3.outline, 1f) else null, layout = hug(gap = 8f, ph = 16f, pv = 10f))
+            if (i > 0) rect("Divider", 0f, 0f, 1f, 40f, row, M3.outline)
+            val f = frame(l, 0f, 0f, 10f, 40f, row, fill = if (sel) M3.secondaryContainer else null, layout = hug(gap = 8f, ph = 16f, pv = 10f))
             if (sel) icon(Icons.Outlined.Check, 0f, 0f, f, M3.onSecondaryContainer, 18f)
             text("Label", 0f, 0f, l, f, 14f, 500, if (sel) M3.onSecondaryContainer else M3.onSurface)
         }
@@ -720,7 +726,7 @@ private val StaticLibrary: List<LibItem> = listOf(
         }
     },
     item("date-picker", LibCategory.PICKERS, "Date picker", "Выбор даты", "Month grid", "Сетка месяца") {
-        val f = frame("Date picker", 0f, 0f, 328f, 360f, fill = M3.surfaceHigh, radius = 28f, effects = elevation(3))
+        val f = frame("Date picker", 0f, 0f, 328f, 396f, fill = M3.surfaceHigh, radius = 28f, effects = elevation(3))
         text("Label", 24f, 16f, tr("Select date", "Выберите дату"), f, 12f, 500, M3.onSurfaceVariant)
         text("Headline", 24f, 36f, tr("Mon, Aug 17", "Пн, 17 авг."), f, 28f, 400, M3.onSurface)
         rect("Divider", 0f, 84f, 328f, 1f, f, M3.outlineVariant)

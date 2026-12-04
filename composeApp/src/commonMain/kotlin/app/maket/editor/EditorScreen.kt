@@ -156,6 +156,7 @@ fun EditorScreen(
 ) {
     val state = remember(initial.id) { EditorState(initial).apply { selection = initialSelection; dockOpen = initialDockOpen } }
     state.settings = settings
+    app.maket.ui.Tips.enabled = settings.showHints
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
@@ -296,7 +297,7 @@ fun EditorScreen(
                                 HintCard(expanded) { onSettingsChange(settings.copy(showHints = false)) }
                             }
                             AnimatedVisibility(
-                                state.tool != Tool.SELECT,
+                                state.tool != Tool.SELECT && settings.showHints,
                                 enter = fadeIn(Motion.effects()),
                                 exit = fadeOut(Motion.effects()),
                             ) {
@@ -474,6 +475,11 @@ fun EditorScreen(
         }
     }
 
+    state.renamingId?.let { id ->
+        val node = state.nodeMap[id]
+        if (node == null) state.renamingId = null
+        else RenameDialog(tr("Rename layer", "Переименовать слой"), node.name, onConfirm = { state.rename(id, it); state.renamingId = null }, onDismiss = { state.renamingId = null })
+    }
     if (renamingDoc) {
         RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
@@ -659,6 +665,7 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         val single = sel.singleOrNull()
         ConnectedActions(buildList {
             if (compact) add(Triple(Icons.Outlined.Tune, tr("Properties", "Свойства"), act { state.openDock() }))
+            if (single != null) add(Triple(Icons.Outlined.Edit, tr("Rename", "Имя"), act { state.renamingId = single.id }))
             if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
                 add(Triple(MaketIcons.Vector, tr("Points", "Точки"), act { state.startPointEditing(single.id) }))
             }
@@ -679,7 +686,7 @@ private fun ShapeBuilderBar(state: EditorState) {
             Text(
                 when {
                     sb == null -> ""
-                    sb.selected.isEmpty() -> tr("Tap pieces to select them", "Нажимайте на части, чтобы выбрать")
+                    sb.selected.isEmpty() -> if (app.maket.ui.Tips.enabled) tr("Tap pieces to select them", "Нажимайте на части, чтобы выбрать") else tr("Shape builder", "Конструктор фигур")
                     else -> tr("Selected: ${sb.selected.size}", "Выбрано: ${sb.selected.size}")
                 },
                 style = MaterialTheme.typography.titleSmall,
@@ -707,6 +714,7 @@ private fun PointEditBar(state: EditorState) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
+                        !app.maket.ui.Tips.enabled && i == null -> if (pen) tr("Pen", "Перо") else tr("Points", "Точки")
                         pen && n.points.size < 2 -> tr("Tap to place points, drag to pull out a curve", "Ставьте точки; потяните — получится кривая")
                         pen -> tr("Tap the first point to close the shape", "Нажмите на первую точку, чтобы замкнуть")
                         i != null -> tr("Point ${i + 1} of ${n.points.size}", "Точка ${i + 1} из ${n.points.size}")
@@ -727,17 +735,10 @@ private fun PointEditBar(state: EditorState) {
             }
             if (i != null) {
                 val p = n.points[i]
-                androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    val opts = listOf(0 to tr("Corner", "Угол"), 1 to tr("Smooth", "Плавная"), 2 to tr("Free", "Свободная"))
-                    opts.forEachIndexed { k, (m, label) ->
-                        SegmentedButton(
-                            selected = p.m == m,
-                            onClick = { state.setPointMode(i, m) },
-                            shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(k, opts.size),
-                            icon = {},
-                        ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                    }
-                }
+                app.maket.ui.components.ConnectedToggle(
+                    listOf(tr("Corner", "Угол"), tr("Smooth", "Плавная"), tr("Free", "Свободная")), p.m.coerceIn(0, 2),
+                    { state.setPointMode(i, it) }, Modifier.padding(horizontal = 16.dp), height = 40.dp,
+                )
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     app.maket.ui.components.NumberField(
                         tr("Radius", "Радиус"),
@@ -898,6 +899,10 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
     val shift = e.isShiftPressed
     val alt = e.isAltPressed
     val step = if (shift) 10f else 1f
+    if (e.key == Key.F2 && state.selection.size == 1) {
+        state.renamingId = state.selection.first()
+        return true
+    }
     if (ctrl) {
         when (e.key) {
             Key.Z -> if (shift) state.redo() else state.undo()
@@ -969,7 +974,7 @@ private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> U
     if (!expanded) return
     if (compact) {
         val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp), content = content)
         }
     } else {
@@ -981,7 +986,7 @@ private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> U
 @Composable
 fun ActionSheet(state: EditorState, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
         val sel = state.selectedNodes
         Text(
             if (sel.size == 1) sel[0].name else if (sel.isEmpty()) tr("Canvas", "Холст") else tr("${sel.size} layers", "Слоёв: ${sel.size}"),

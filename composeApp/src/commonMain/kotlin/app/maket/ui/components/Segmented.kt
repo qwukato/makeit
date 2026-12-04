@@ -182,10 +182,10 @@ fun ConnectedToggle(
             ) {
                 val ic = icons?.getOrNull(i)
                 if (ic != null) {
-                    Icon(ic, null, Modifier.size(18.dp), tint = fg)
-                    Spacer(Modifier.width(8.dp))
+                    Icon(ic, label.ifEmpty { null }, Modifier.size(if (label.isEmpty()) 20.dp else 18.dp), tint = fg)
+                    if (label.isNotEmpty()) Spacer(Modifier.width(8.dp))
                 }
-                Text(
+                if (label.isNotEmpty()) Text(
                     label,
                     style = if (options.size >= 4 && label.length > 8) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                     color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -215,8 +215,8 @@ fun PixelTopBar(
             if (onBack != null) {
                 Box(
                     Modifier
-                        .padding(start = 8.dp)
-                        .size(48.dp)
+                        .padding(start = 12.dp, end = 4.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(colors.surfaceContainerHighest)
                         .clickable { Haptics.play(Haptic.CLICK); onBack() },
@@ -233,5 +233,33 @@ fun PixelTopBar(
             scrolledContainerColor = container,
         ),
         scrollBehavior = scroll,
+    )
+}
+
+/** Borderless tonal filter chip (Pixel style): quiet when off, secondary container when on. */
+@Composable
+fun TonalChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.material3.FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        modifier = modifier.height(36.dp),
+        leadingIcon = leadingIcon,
+        shape = RoundedCornerShape(12.dp),
+        border = null,
+        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+            containerColor = c.surfaceContainerHighest,
+            labelColor = c.onSurfaceVariant,
+            selectedContainerColor = c.secondaryContainer,
+            selectedLabelColor = c.onSecondaryContainer,
+            selectedLeadingIconColor = c.onSecondaryContainer,
+        ),
     )
 }

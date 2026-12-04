@@ -231,11 +231,11 @@ private fun LibraryGrid(
             modifier = Modifier.fillMaxWidth().fadingEdges(fs, fe, 24.dp),
         ) {
             item {
-                FilterChip(selected = category == null, onClick = { onCategory(null); Haptics.play(Haptic.TICK) }, label = { Text(tr("All", "Все")) })
+                app.maket.ui.components.TonalChip(selected = category == null, onClick = { onCategory(null); Haptics.play(Haptic.TICK) }, label = { Text(tr("All", "Все")) })
             }
             items(LibCategory.entries.size) { i ->
                 val c = LibCategory.entries[i]
-                FilterChip(selected = category == c, onClick = { onCategory(if (category == c) null else c); Haptics.play(Haptic.TICK) }, label = { Text(c.title) })
+                app.maket.ui.components.TonalChip(selected = category == c, onClick = { onCategory(if (category == c) null else c); Haptics.play(Haptic.TICK) }, label = { Text(c.title) })
             }
         }
         val items = M3Library.filter { (category == null || it.category == category) && matches(query, it.title(), it.note(), it.category.title) }

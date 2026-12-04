@@ -592,7 +592,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                 if (boxing) {
                     state.endMarquee()
                     val n = state.selection.size
-                    if (n > 0) state.toast(tr("Selected: $n", "Выбрано: $n"))
+                    if (n > 0) state.tip(tr("Selected: $n", "Выбрано: $n"))
                 } else {
                     val hit = state.hitTest(startWorld, true)?.let { state.selectable(it, false) }
                     if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
@@ -656,7 +656,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                         // Area selection is a one-shot: once something is picked, go back to the normal cursor
                         if (state.selectMode == SelectMode.AREA && state.selection.isNotEmpty()) {
                             state.selectMode = SelectMode.NORMAL
-                            state.toast(tr("Selected ${state.selection.size} — back to the normal cursor", "Выбрано: ${state.selection.size} — курсор снова обычный"))
+                            state.tip(tr("Selected ${state.selection.size} — back to the normal cursor", "Выбрано: ${state.selection.size} — курсор снова обычный"))
                         }
                     }
                     Intent.CREATE -> state.endCreate()

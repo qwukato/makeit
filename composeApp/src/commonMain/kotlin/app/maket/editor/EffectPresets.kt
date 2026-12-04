@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.background
@@ -198,17 +199,17 @@ fun EffectLibrarySheet(state: EditorState, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var cat by remember { mutableStateOf<PresetCategory?>(null) }
     val current = state.selectedNodes.singleOrNull()?.allEffects()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Text(tr("Effect library", "Библиотека эффектов"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 4.dp))
         Text(
             tr("${EffectPresets.size} ready-made looks. Tap one — then fine-tune it in Effects.", "${EffectPresets.size} готовых эффектов. Нажмите — и донастройте во вкладке «Эффекты»."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(cat == null, { cat = null }, label = { Text(tr("All", "Все")) }) }
+            item { app.maket.ui.components.TonalChip(cat == null, { cat = null }, label = { Text(tr("All", "Все")) }) }
             items(PresetCategory.entries.size) { i ->
                 val c = PresetCategory.entries[i]
-                FilterChip(cat == c, { cat = if (cat == c) null else c }, label = { Text(c.title) })
+                app.maket.ui.components.TonalChip(cat == c, { cat = if (cat == c) null else c }, label = { Text(c.title) })
             }
         }
         val list = EffectPresets.filter { cat == null || it.category == cat }

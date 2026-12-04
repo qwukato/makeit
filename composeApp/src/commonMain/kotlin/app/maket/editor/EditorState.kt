@@ -200,6 +200,9 @@ class EditorState(initial: Document) {
     var insetTop = 0f
     var insetBottom = 0f
     var contextMenuAt by mutableStateOf<Offset?>(null)
+
+    /** Layer whose rename dialog is open. */
+    var renamingId by mutableStateOf<String?>(null)
     var activeOverlay by mutableStateOf<String?>(null) // live label (size / angle) shown while dragging
     var settings by mutableStateOf(AppSettings())
     var canUndo by mutableStateOf(false)
@@ -226,6 +229,11 @@ class EditorState(initial: Document) {
 
     fun toast(text: String) {
         messages.tryEmit(text)
+    }
+
+    /** A tip: shown only while tips are on in settings. */
+    fun tip(text: String) {
+        if (app.maket.ui.Tips.enabled) messages.tryEmit(text)
     }
 
     // ------------------------------------------------------------------ viewport
@@ -1380,7 +1388,7 @@ class EditorState(initial: Document) {
         if (roots.size == 1) {
             val n = roots[0]
             commit(nodes.map { if (it.id == n.id) it.copy(isMask = !it.isMask) else it })
-            toast(if (n.isMask) tr("No longer a mask", "Больше не маска") else tr("Now masks the layers above it", "Теперь маскирует слои над ним"))
+            tip(if (n.isMask) tr("No longer a mask", "Больше не маска") else tr("Now masks the layers above it", "Теперь маскирует слои над ним"))
             Haptics.play(Haptic.CONFIRM)
             return
         }
@@ -1395,7 +1403,7 @@ class EditorState(initial: Document) {
             }
         }, record = false)
         Haptics.play(Haptic.CONFIRM)
-        toast(tr("“${bottom.name}” masks the group", "«${bottom.name}» маскирует группу"))
+        tip(tr("“${bottom.name}” masks the group", "«${bottom.name}» маскирует группу"))
     }
 
     fun ungroup() {

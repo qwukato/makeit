@@ -151,7 +151,7 @@ fun EditorState.closeEditedPath() {
     tool = Tool.SELECT
     editingPoint = null
     Haptics.play(Haptic.CONFIRM)
-    toast(tr("Shape closed — keep editing points or tap Done", "Контур замкнут — продолжайте править точки или нажмите «Готово»"))
+    tip(tr("Shape closed — keep editing points or tap Done", "Контур замкнут — продолжайте править точки или нажмите «Готово»"))
 }
 
 /** Pen: adds a point at the end of the edited path, starting a new path when needed. Returns its index. */

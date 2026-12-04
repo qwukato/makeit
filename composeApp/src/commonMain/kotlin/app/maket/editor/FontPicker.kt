@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +86,7 @@ fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
         state.updateSelected { it.copy(fontFamily = name) }
         state.refitTexts()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = colors.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(tr("Fonts", "Шрифты"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp))
             ConnectedToggle(listOf(tr("On device", "На устройстве"), "Google Fonts"), tab, { tab = it })
