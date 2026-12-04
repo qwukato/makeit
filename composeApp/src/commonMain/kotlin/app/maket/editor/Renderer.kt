@@ -396,7 +396,7 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
                 }
                 val fills = node.fills.filter { it.visible }
                 fills.forEachIndexed { i, f ->
-                    val b = f.brush(node)
+                    val b = f.brush(node.copy(x = 0f, y = 0f)) // text brushes live in the layout's own coordinates
                     if (b != null) drawText(layout, brush = b, topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
                     else drawText(layout, color = f.color.toColor(), topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
                 }
