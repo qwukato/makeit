@@ -40,6 +40,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -58,12 +62,20 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.outlined.Vibration
 
 @Composable
-fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(
+    settings: AppSettings,
+    onChange: (AppSettings) -> Unit,
+    /** Null when settings are a tab of the home screen: no back button then. */
+    onBack: (() -> Unit)?,
+    bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    PlatformBackHandler(true, onBack)
+    var uiScaleDraft by remember(settings.uiScale) { mutableStateOf(settings.uiScale) }
+    if (onBack != null) PlatformBackHandler(true, onBack)
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentWindowInsets = if (onBack == null) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = { app.maket.ui.components.PixelTopBar(tr("Settings", "Настройки"), onBack, scroll) },
     ) { padding ->
         Column(
@@ -99,13 +111,21 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                             supporting = tr("Make buttons and text smaller or larger", "Кнопки и текст меньше или крупнее"),
                             icon = Icons.Outlined.FormatSize,
                             trailing = {
-                                Text("${(settings.uiScale * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("${(uiScaleDraft * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                             },
                             below = {
-                                val steps = listOf(0.8f, 0.85f, 0.92f, 1f, 1.1f, 1.2f)
-                                val labels = listOf("80", "85", "92", "100", "110", "120")
-                                val idx = steps.indices.minByOrNull { kotlin.math.abs(steps[it] - settings.uiScale) } ?: 2
-                                ConnectedToggle(labels, idx, { onChange(settings.copy(uiScale = steps[it])) }, height = 40.dp)
+                                // The whole UI rescales, so the value is applied when the finger lifts — the slider never jumps away
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("A", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    androidx.compose.material3.Slider(
+                                        value = uiScaleDraft,
+                                        onValueChange = { uiScaleDraft = it },
+                                        onValueChangeFinished = { onChange(settings.copy(uiScale = (uiScaleDraft * 100).roundToInt() / 100f)) },
+                                        valueRange = 0.75f..1.3f,
+                                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                                    )
+                                    Text("A", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             },
                         )
                     }
@@ -163,7 +183,7 @@ fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Unit, onBac
                         )
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(24.dp + bottomPadding))
             }
         }
     }

@@ -157,6 +157,7 @@ fun EditorScreen(
     val state = remember(initial.id) { EditorState(initial).apply { selection = initialSelection; dockOpen = initialDockOpen } }
     state.settings = settings
     app.maket.ui.Tips.enabled = settings.showHints
+    state.canvasIsDark = canvasBackground(state).luminanceApprox() < 0.5f
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
@@ -420,8 +421,9 @@ fun EditorScreen(
                     // Property dock floats over everything at the bottom and opens only on request
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showDock,
-                        enter = slideInVertically(Motion.intOffsetSmooth) { it } + fadeIn(Motion.effects()),
-                        exit = slideOutVertically(Motion.intOffsetSmooth) { it } + fadeOut(Motion.effects()),
+                        // Solid all the way: the sheet slides, it never fades over the canvas
+                        enter = slideInVertically(Motion.intOffsetSmooth) { it },
+                        exit = slideOutVertically(Motion.intOffsetSmooth) { it },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
                         PropertyDock(state)
@@ -439,7 +441,7 @@ fun EditorScreen(
                             compact = !expanded,
                             onClose = { state.libraryOpen = false },
                             modifier = if (expanded) Modifier.padding(start = 16.dp, bottom = 16.dp).width(420.dp).fillMaxHeight(0.82f)
-                            else Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp).fillMaxHeight(0.8f),
+                            else Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp),
                         )
                     }
                 }
@@ -973,7 +975,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
 private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     if (!expanded) return
     if (compact) {
-        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp), content = content)
         }
@@ -985,7 +987,7 @@ private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> U
 /** Phone action menu: a swipe-to-dismiss sheet with the grouped actions. */
 @Composable
 fun ActionSheet(state: EditorState, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
-    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
         val sel = state.selectedNodes
         Text(

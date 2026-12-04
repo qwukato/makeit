@@ -316,7 +316,7 @@ class ScreenshotTest {
             Themed {
                 HomeScreen(
                     docs = listOf(DocumentMeta("shot-example", example.name, System.currentTimeMillis() - 120_000), DocumentMeta("missing", "Landing page", System.currentTimeMillis() - 7_200_000)),
-                    loaded = true, onOpen = {}, onCreate = {}, onOpenExample = {}, onRename = { _, _ -> }, onDuplicate = {}, onDelete = {}, onSettings = {},
+                    loaded = true, onOpen = {}, onCreate = {}, onOpenExample = {}, onRename = { _, _ -> }, onDuplicate = {}, onDelete = {}, settings = AppSettings(), onSettingsChange = {},
                 )
             }
         }
@@ -325,7 +325,7 @@ class ScreenshotTest {
     @Test
     fun homeEmptyDarkRu() = shot("home_empty_dark_ru", 412 * 2, 900 * 2, 2f, ru = true) {
         Themed(dark = true) {
-            HomeScreen(docs = emptyList(), loaded = true, onOpen = {}, onCreate = {}, onOpenExample = {}, onRename = { _, _ -> }, onDuplicate = {}, onDelete = {}, onSettings = {})
+            HomeScreen(docs = emptyList(), loaded = true, onOpen = {}, onCreate = {}, onOpenExample = {}, onRename = { _, _ -> }, onDuplicate = {}, onDelete = {}, settings = AppSettings(), onSettingsChange = {})
         }
     }
 
@@ -371,6 +371,27 @@ class ScreenshotTest {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    fun textStroke() = shot("text_stroke", 900, 420, 1f) {
+        Themed {
+            val m = rememberTextMeasurer()
+            val cache = remember { app.maket.editor.ImageCache() }
+            val nodes = remember {
+                val t = app.maket.model.Node(
+                    "t1", app.maket.model.NodeType.TEXT, "T", null, 30f, 40f, 840f, 300f,
+                    text = "Привет КАК у тебя дела", fontSize = 96f, fontWeight = 900, autoWidth = false,
+                    fills = listOf(app.maket.model.Fill(0xFFEADDFF)),
+                    strokes = listOf(app.maket.model.StrokeStyle(0xFF6200EE, 6f)),
+                )
+                app.maket.editor.fitTextNodes(listOf(t), m)
+            }
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val tree = app.maket.editor.buildTree(nodes)
+                drawNodes(nodes, tree, app.maket.editor.RenderEnv(m, emptyMap(), cache))
             }
         }
     }

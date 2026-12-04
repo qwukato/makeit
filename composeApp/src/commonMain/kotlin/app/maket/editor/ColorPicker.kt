@@ -452,7 +452,7 @@ fun ColorPickerHost(
     onDismiss: () -> Unit,
 ) {
     if (compact) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
             ColorPickerContent(initial, onChange, documentColors, Modifier.padding(bottom = 16.dp).androidx_verticalScroll())

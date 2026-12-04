@@ -306,9 +306,7 @@ private fun LayersList(
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
-                                // Hold still → menu; keep moving → drag to reorder
-                                if (n.id !in state.selection) state.select(n.id, false)
-                                menuFor = n.id
+                                // The menu is opened by onLongClick; moving on turns the press into a drag
                                 dragId = n.id
                                 dragDy = 0f
                                 dragStart = (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset ?: 0).toFloat()
@@ -342,6 +340,12 @@ private fun LayersList(
                             onItemChosen()
                         },
                         onDoubleClick = { onRename(n) },
+                        // With a long-click handler, letting go after a hold is not a tap — the drawer stays open
+                        onLongClick = {
+                            app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
+                            if (n.id !in state.selection) state.selection = setOf(n.id)
+                            menuFor = n.id
+                        },
                     )
                     .padding(start = (8 + row.depth * 16).dp),
                 verticalAlignment = Alignment.CenterVertically,

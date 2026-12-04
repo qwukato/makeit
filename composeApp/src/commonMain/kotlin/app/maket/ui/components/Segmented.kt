@@ -1,5 +1,7 @@
 package app.maket.ui.components
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -196,7 +198,8 @@ fun ConnectedToggle(
 }
 
 /**
- * Pixel-style large top app bar: a big title that collapses on scroll and a round tonal back button.
+ * Pixel-style collapsing top bar. Expanded: a round tonal back button and a large title below it.
+ * On scroll the title shrinks and glides up into the bar, next to the back button — it never slides away.
  */
 @Composable
 fun PixelTopBar(
@@ -207,33 +210,40 @@ fun PixelTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    androidx.compose.material3.LargeTopAppBar(
-        title = {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
-        },
-        navigationIcon = {
-            if (onBack != null) {
-                Box(
-                    Modifier
-                        .padding(start = 12.dp, end = 4.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceContainerHighest)
-                        .clickable { Haptics.play(Haptic.CLICK); onBack() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, app.maket.ui.tr("Back", "Назад"), tint = colors.onSurface)
-                }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val expanded = 136.dp
+    val collapsed = 64.dp
+    val limit = with(density) { (collapsed - expanded).toPx() }
+    androidx.compose.runtime.SideEffect {
+        if (scroll.state.heightOffsetLimit != limit) scroll.state.heightOffsetLimit = limit
+    }
+    val f = scroll.state.collapsedFraction.coerceIn(0f, 1f)
+    val h = androidx.compose.ui.unit.lerp(expanded, collapsed, f)
+    val big = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 44.sp)
+    val small = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
+    val style = androidx.compose.ui.text.lerp(big, small, f)
+    val titleTop = androidx.compose.ui.unit.lerp(expanded - 16.dp - 44.dp, (collapsed - 28.dp) / 2, f)
+    val titleStart = androidx.compose.ui.unit.lerp(24.dp, if (onBack != null) 68.dp else 20.dp, f)
+    Box(Modifier.fillMaxWidth().background(container).statusBarsPadding().height(h)) {
+        if (onBack != null) {
+            Box(
+                Modifier
+                    .padding(start = 12.dp, top = 12.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainerHighest)
+                    .clickable { Haptics.play(Haptic.CLICK); onBack() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, app.maket.ui.tr("Back", "Назад"), tint = colors.onSurface, modifier = Modifier.size(22.dp))
             }
-        },
-        actions = actions,
-        expandedHeight = 168.dp,
-        colors = androidx.compose.material3.TopAppBarDefaults.largeTopAppBarColors(
-            containerColor = container,
-            scrolledContainerColor = container,
-        ),
-        scrollBehavior = scroll,
-    )
+        }
+        Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
+        Text(
+            title, style = style, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = titleStart, top = titleTop, end = 64.dp),
+        )
+    }
 }
 
 /** Borderless tonal filter chip (Pixel style): quiet when off, secondary container when on. */

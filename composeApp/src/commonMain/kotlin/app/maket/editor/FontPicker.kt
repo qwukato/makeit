@@ -68,7 +68,7 @@ fun app.maket.model.Node.fontTitle(): String = fontFamily?.takeIf { FontRegistry
  */
 @Composable
 fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val n = state.selectedNodes.singleOrNull()
@@ -141,11 +141,18 @@ fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
                 } else {
                     val list = (if (q.isNotEmpty() && PopularGoogleFonts.none { it.lowercase() == q }) listOf(query.trim()) else emptyList()) +
                         PopularGoogleFonts.filter { q.isEmpty() || q in it.lowercase() }
-                    items(list.size) { i ->
+                    items(list.size, key = { list[it] }) { i ->
                         val name = list[i]
                         val have = FontRegistry.names.any { it.equals(name, ignoreCase = true) }
+                        var fam by remember(name) { mutableStateOf(FontRegistry.previewCached(name)) }
+                        LaunchedEffect(name) {
+                            if (fam == null) {
+                                kotlinx.coroutines.delay(120) // skip rows that fly past while scrolling
+                                fam = FontRegistry.preview(name)
+                            }
+                        }
                         FontRow(
-                            name, FontRegistry.family(name) ?: FontFamily.Default, n?.fontFamily.equals(name, true), i == 0, i == list.lastIndex,
+                            name, fam ?: FontFamily.Default, n?.fontFamily.equals(name, true), i == 0, i == list.lastIndex, loading = fam == null,
                             subtitle = when {
                                 busy == name -> tr("Downloading…", "Загрузка…")
                                 have -> tr("Downloaded · tap to use", "Загружен · нажмите, чтобы применить")
@@ -193,6 +200,7 @@ private fun FontRow(
     last: Boolean,
     subtitle: String,
     trailing: (@Composable () -> Unit)? = null,
+    loading: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -212,7 +220,10 @@ private fun FontRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleLarge.copy(fontFamily = family), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) colors.onSecondaryContainer else colors.onSurface)
+            val tint by androidx.compose.animation.animateColorAsState(
+                when { selected -> colors.onSecondaryContainer; loading -> colors.onSurfaceVariant.copy(alpha = 0.5f); else -> colors.onSurface }, label = "font",
+            )
+            Text(name, style = MaterialTheme.typography.titleLarge.copy(fontFamily = family), maxLines = 1, overflow = TextOverflow.Ellipsis, color = tint)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         if (trailing != null) trailing() else if (selected) Icon(Icons.Outlined.Check, null, tint = colors.onSecondaryContainer)

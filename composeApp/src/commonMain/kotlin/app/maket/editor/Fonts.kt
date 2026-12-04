@@ -11,6 +11,9 @@ import app.maket.platform.listFileNames
 import app.maket.platform.readBinaryFile
 import app.maket.platform.unzip
 import app.maket.platform.writeBinaryFile
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Fonts the user added (from .ttf / .otf files, .zip archives or Google Fonts).
@@ -101,31 +104,59 @@ object FontRegistry {
      * Downloads a Google Fonts family (regular, medium, semibold, bold and italics when available).
      * Uses the CSS API, which serves plain TrueType files to simple clients.
      */
-    suspend fun downloadGoogleFont(family: String): Boolean {
-        val q = family.trim().replace(' ', '+')
-        val variants = listOf(
-            "https://fonts.googleapis.com/css2?family=$q:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700",
-            "https://fonts.googleapis.com/css2?family=$q:wght@400;500;600;700",
-            "https://fonts.googleapis.com/css2?family=$q",
-        )
-        var css: String? = null
-        for (u in variants) {
-            css = httpGet(u)?.decodeToString()
-            if (css != null && "@font-face" in css) break
+    suspend fun downloadGoogleFont(family: String): Boolean = kotlinx.coroutines.coroutineScope {
+        val name = family.trim()
+        val q = name.replace(' ', '+')
+        // One request per style: the CSS API rejects the whole request if any listed weight is missing,
+        // so asking separately gets every weight the family really has (Thin … Black)
+        val styles = (100..900 step 100).map { it to false } + listOf(400 to true, 700 to true)
+        val results = styles.map { (w, italic) ->
+            async {
+                val url = if (italic) "https://fonts.googleapis.com/css2?family=$q:ital,wght@1,$w" else "https://fonts.googleapis.com/css2?family=$q:wght@$w"
+                val css = httpGet(url)?.decodeToString() ?: return@async false
+                val file = Regex("url\\((https://[^)]+)\\)").find(css)?.groupValues?.get(1) ?: return@async false
+                val bytes = httpGet(file) ?: return@async false
+                store(name, w, italic, bytes)
+                true
+            }
+        }.awaitAll()
+        var any = results.any { it }
+        if (!any) {
+            // Families with an unusual axis setup: take whatever the plain request gives
+            val css = httpGet("https://fonts.googleapis.com/css2?family=$q")?.decodeToString()
+            if (css != null) for (b in css.split("@font-face").drop(1)) {
+                val url = Regex("url\\((https://[^)]+)\\)").find(b)?.groupValues?.get(1) ?: continue
+                val bytes = httpGet(url) ?: continue
+                store(name, 400, false, bytes)
+                any = true
+            }
         }
-        if (css == null || "@font-face" !in css) return false
-        val blocks = css.split("@font-face").drop(1)
-        var any = false
-        for (b in blocks) {
-            val url = Regex("url\\((https://[^)]+)\\)").find(b)?.groupValues?.get(1) ?: continue
-            val w = Regex("font-weight:\\s*(\\d+)").find(b)?.groupValues?.get(1)?.toIntOrNull() ?: 400
-            val italic = Regex("font-style:\\s*italic").containsMatchIn(b)
-            val bytes = httpGet(url) ?: continue
-            store(family.trim(), w, italic, bytes)
-            any = true
+        if (any) loadFamily(name.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim())
+        any
+    }
+
+    private val previews = HashMap<String, FontFamily>()
+    private val previewGate = kotlinx.coroutines.sync.Semaphore(4)
+
+    fun previewCached(name: String): FontFamily? = family(name) ?: previews[name]
+
+    /**
+     * A tiny subset of a Google font containing just the letters of its name, so the list can show
+     * every family in its own typeface without downloading whole fonts.
+     */
+    suspend fun preview(name: String): FontFamily? {
+        previewCached(name)?.let { return it }
+        return previewGate.withPermit {
+            previews[name] ?: run {
+                val q = name.trim().replace(' ', '+')
+                val text = name.trim().replace(" ", "%20")
+                val css = httpGet("https://fonts.googleapis.com/css2?family=$q&text=$text")?.decodeToString() ?: return@run null
+                val url = Regex("url\\((https://[^)]+)\\)").find(css)?.groupValues?.get(1) ?: return@run null
+                val bytes = httpGet(url) ?: return@run null
+                val font = fontFromBytes("preview-$q", bytes, 400, false) ?: return@run null
+                FontFamily(font).also { previews[name] = it }
+            }
         }
-        if (any) loadFamily(family.trim().replace(Regex("[^A-Za-z0-9 ._-]"), "").trim())
-        return any
     }
 }
 

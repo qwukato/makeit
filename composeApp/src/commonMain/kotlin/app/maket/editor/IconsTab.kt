@@ -229,7 +229,7 @@ private fun SymbolTile(name: String, style: Int, fill: Boolean, onPick: (Path) -
 /** Picks one of the bundled icons (used by component settings). */
 @Composable
 fun IconPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var query by remember { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = colors.surfaceContainerLow) {

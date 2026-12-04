@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -605,9 +606,15 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     if (b != null) drawText(layout, brush = b, topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
                     else drawText(layout, color = f.color.toColor(), topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
                 }
-                node.strokes.forEach { s ->
-                    if (s.visible && s.width > 0f) {
-                        drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, drawStyle = Stroke(width = s.width, join = StrokeJoin.Round))
+                val strokes = node.strokes.filter { it.visible && it.width > 0f }
+                if (strokes.isNotEmpty()) {
+                    // Glyph outlines of variable fonts overlap; stroking them raw shows the seams inside letters.
+                    // Merge the outlines first, then stroke the clean silhouette.
+                    val outline = TextOutlines.of(layout, node.text.length)
+                    translate(tl.x, tl.y) {
+                        strokes.forEach { s ->
+                            drawPath(outline, s.color.toColor(), alpha = alpha, style = Stroke(width = s.width, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                        }
                     }
                 }
             }
@@ -670,4 +677,18 @@ fun Node.imageColorFilter(): androidx.compose.ui.graphics.ColorFilter? {
     ))
     m.timesAssign(cm)
     return androidx.compose.ui.graphics.ColorFilter.colorMatrix(m)
+}
+
+
+/** Merged (overlap-free) glyph outlines of laid-out text, cached per layout. */
+internal object TextOutlines {
+    private val cache = object : LinkedHashMap<androidx.compose.ui.text.TextLayoutResult, Path>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<androidx.compose.ui.text.TextLayoutResult, Path>?) = size > 48
+    }
+
+    fun of(layout: androidx.compose.ui.text.TextLayoutResult, length: Int): Path = cache.getOrPut(layout) {
+        val raw = layout.multiParagraph.getPathForRange(0, length.coerceAtMost(layout.layoutInput.text.length))
+        val clean = Path()
+        if (!clean.op(raw, Path(), androidx.compose.ui.graphics.PathOperation.Union)) raw else clean
+    }
 }

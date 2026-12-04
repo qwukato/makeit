@@ -142,7 +142,8 @@ fun App() {
                                 refresh()
                             }
                         },
-                        onSettings = { screen = Screen.Settings },
+                        settings = settings,
+                        onSettingsChange = updateSettings,
                     )
                     Screen.Settings -> SettingsScreen(settings, updateSettings) { screen = Screen.Home }
                     is Screen.Editor -> EditorScreen(

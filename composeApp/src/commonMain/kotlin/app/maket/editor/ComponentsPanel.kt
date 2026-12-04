@@ -103,12 +103,21 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
     val settle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val dismissPx = with(LocalDensity.current) { 72.dp.toPx() }
-    val dragState = rememberDraggableState { d -> dragY = (dragY + d).coerceAtLeast(0f) }
+    // Opens at half height; pull up to expand to almost full screen, pull down to shrink / close
+    var full by remember { mutableStateOf(false) }
+    val frac by androidx.compose.animation.core.animateFloatAsState(if (full) 0.92f else 0.52f, Motion.smooth(), label = "lib-h")
+    val screenH = state.canvasSize.height
+    val dragState = rememberDraggableState { d -> dragY += d }
     val dragMod = if (!compact) Modifier else Modifier.draggable(
         dragState, Orientation.Vertical,
         onDragStarted = { settle.snapTo(0f) },
         onDragStopped = { v ->
-            if (dragY > dismissPx || v > 900f) {
+            val up = dragY < -dismissPx || v < -900f
+            val down = dragY > dismissPx || v > 900f
+            val wasFull = full
+            if (up && !wasFull) { Haptics.play(Haptic.TICK); full = true }
+            if (down && wasFull) { Haptics.play(Haptic.TICK); full = false }
+            if (down && !wasFull) {
                 Haptics.play(Haptic.CLICK)
                 onClose()
             } else {
@@ -121,8 +130,13 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
         },
     )
 
+    val density = LocalDensity.current
+    val sized = if (!compact || screenH <= 0f) modifier else {
+        val h = (screenH * frac - dragY).coerceIn(screenH * 0.3f, screenH * 0.95f)
+        modifier.height(with(density) { h.toDp() })
+    }
     Surface(
-        modifier = modifier.graphicsLayer { translationY = dragY },
+        modifier = sized,
         shape = RoundedCornerShape(if (compact) 32.dp else 28.dp),
         color = colors.surfaceContainerLow,
         shadowElevation = 8.dp,

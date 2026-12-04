@@ -1,5 +1,8 @@
 package app.maket.editor
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.derivedStateOf
+import app.maket.ui.components.fadingEdges
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -292,7 +295,7 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
             .navigationBarsPadding()
             .padding(horizontal = 8.dp, vertical = 8.dp)
             .onSizeChanged { state.dockHeight = it.height.toFloat() }
-            .graphicsLayer { translationY = dragY; alpha = 1f - (dragY / (dismissPx * 4f)).coerceIn(0f, 0.4f) },
+            .graphicsLayer { translationY = dragY },
         shape = RoundedCornerShape(32.dp),
         color = colors.surfaceContainerLow,
         shadowElevation = 8.dp,
@@ -345,6 +348,7 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
             // Property tabs
             LazyRow(
+                modifier = Modifier.fadingEdges(horizontal = true, start = 16.dp, end = 24.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -371,11 +375,15 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                     },
                     label = "dock",
                 ) { sec ->
+                    val scroll = rememberScrollState()
+                    val atTop by remember { derivedStateOf { scroll.value == 0 } }
+                    val atEnd by remember { derivedStateOf { !scroll.canScrollForward } }
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 400.dp)
-                            .verticalScroll(rememberScrollState())
+                            .heightIn(max = 320.dp)
+                            .fadingEdges(horizontal = false, start = if (atTop) 0.dp else 16.dp, end = if (atEnd) 0.dp else 24.dp)
+                            .verticalScroll(scroll)
                             .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -1181,13 +1189,7 @@ private fun TextBody(state: EditorState, n: Node) {
         Icon(Icons.Outlined.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (fontsOpen) FontPickerSheet(state) { fontsOpen = false }
-    run {
-        val opts = listOf(300 to tr("Light", "Тонкий"), 400 to tr("Regular", "Обычный"), 500 to tr("Medium", "Средний"), 700 to tr("Bold", "Жирный"))
-        app.maket.ui.components.ConnectedToggle(
-            opts.map { it.second }, opts.indexOfFirst { it.first == n.fontWeight },
-            { k -> state.updateSelected { it.copy(fontWeight = opts[k].first) } }, Modifier.padding(horizontal = H), height = 40.dp,
-        )
-    }
+    WeightPicker(n) { w -> state.updateSelected { it.copy(fontWeight = w) }; state.refitTexts() }
     SliderRow(tr("Font size", "Размер шрифта"), n.fontSize, 6f..200f, fieldRange = 1f..5000f) { v -> state.updateSelected("font-size") { it.copy(fontSize = v) } }
     FieldRow {
         val opts = listOf(
@@ -1857,4 +1859,53 @@ private fun lerpArgb(a: Long, b: Long): Long {
     fun ch(v: Long, sh: Int) = (v shr sh) and 0xFF
     fun mix(sh: Int) = ((ch(a, sh) + ch(b, sh)) / 2) shl sh
     return mix(24) or mix(16) or mix(8) or mix(0)
+}
+
+
+private val FontWeights = listOf(
+    100 to ("Thin" to "Тонкий"), 200 to ("Extra light" to "Сверхсветлый"), 300 to ("Light" to "Светлый"),
+    400 to ("Regular" to "Обычный"), 500 to ("Medium" to "Средний"), 600 to ("Semibold" to "Полужирный"),
+    700 to ("Bold" to "Жирный"), 800 to ("Extra bold" to "Сверхжирный"), 900 to ("Black" to "Black"),
+)
+
+/** Thin … Black, each tile previews the weight in the layer's own font. */
+@Composable
+private fun WeightPicker(n: Node, onPick: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val current = FontWeights.minBy { kotlin.math.abs(it.first - n.fontWeight) }.first
+    val fam = FontRegistry.family(n.fontFamily) ?: n.font.family()
+    LaunchedEffect(n.id) {
+        val i = FontWeights.indexOfFirst { it.first == current }
+        if (i > 1) list.scrollToItem(i - 1)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = H), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Weight", "Насыщенность"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("${FontWeights.first { it.first == current }.second.let { tr(it.first, it.second) }} · $current", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+        }
+        LazyRow(
+            state = list,
+            modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 24.dp),
+            contentPadding = PaddingValues(horizontal = H),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(FontWeights.size) { i ->
+                val (w, names) = FontWeights[i]
+                val on = w == current
+                val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "w-bg")
+                val fg by androidx.compose.animation.animateColorAsState(if (on) colors.onPrimary else colors.onSurface, label = "w-fg")
+                val r by androidx.compose.animation.core.animateDpAsState(if (on) 28.dp else 16.dp, label = "w-r")
+                Column(
+                    Modifier.size(width = 64.dp, height = 68.dp).clip(RoundedCornerShape(r)).background(bg)
+                        .clickable { Haptics.play(Haptic.TICK); onPick(w) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("Aa", fontFamily = fam, fontWeight = androidx.compose.ui.text.font.FontWeight(w), fontSize = 22.sp, color = fg, maxLines = 1)
+                    Text("$w", style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.8f))
+                }
+            }
+        }
+    }
 }

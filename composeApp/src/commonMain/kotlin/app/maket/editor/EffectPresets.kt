@@ -196,7 +196,7 @@ fun EffectPresetTile(pr: EffectPreset, selected: Boolean, modifier: Modifier = M
 /** Full effect library, grouped by kind. */
 @Composable
 fun EffectLibrarySheet(state: EditorState, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var cat by remember { mutableStateOf<PresetCategory?>(null) }
     val current = state.selectedNodes.singleOrNull()?.allEffects()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {

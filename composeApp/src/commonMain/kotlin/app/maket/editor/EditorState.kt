@@ -13,6 +13,7 @@ import app.maket.data.AppSettings
 import app.maket.model.AutoLayout
 import app.maket.model.Document
 import app.maket.model.Fill
+import app.maket.model.FillType
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
 import app.maket.model.NodeType
@@ -502,6 +503,36 @@ class EditorState(initial: Document) {
             if (pi >= 0) depth = maxOf(depth, pi + 1)
         }
         return path[depth.coerceAtMost(path.lastIndex)]
+    }
+
+    /** Whether the canvas looks dark when no page colour is set (follows the app theme). */
+    var canvasIsDark by mutableStateOf(false)
+
+    /** Colour visible at [world]: the top-most opaque fill under the point, else the page. */
+    fun backgroundAt(world: Offset): Long {
+        val t = tree
+        fun visit(children: List<Node>): Long? {
+            for (n in children.asReversed()) {
+                if (!n.visible || n.type == NodeType.TEXT) continue
+                val inside = n.hitSelf(world, 0f)
+                if (n.isContainer && (!n.clip || inside)) visit(t[n.id].orEmpty())?.let { return it }
+                if (inside) {
+                    val f = n.fills.lastOrNull { it.visible } ?: continue
+                    val c = if (f.type == FillType.SOLID) f.color else f.stops.firstOrNull()?.color ?: f.color
+                    if (((c ushr 24) and 0xFF) >= 0x80L) return c
+                }
+            }
+            return null
+        }
+        return visit(t[null].orEmpty()) ?: page.background.takeIf { it != 0L } ?: if (canvasIsDark) 0xFF1E1E1E else 0xFFF0F0F0
+    }
+
+    fun isDarkAt(world: Offset): Boolean {
+        val c = backgroundAt(world)
+        val r = ((c shr 16) and 0xFF) / 255f
+        val g = ((c shr 8) and 0xFF) / 255f
+        val b = (c and 0xFF) / 255f
+        return 0.2126f * r + 0.7152f * g + 0.0722f * b < 0.5f
     }
 
     /** Everything under [world], top-most first (leaf layers and frames that have no children). */
@@ -1079,7 +1110,8 @@ class EditorState(initial: Document) {
             fills = when (type) {
                 NodeType.FRAME -> listOf(Fill(0xFFFFFFFF))
                 NodeType.LINE -> emptyList()
-                NodeType.TEXT -> listOf(Fill(0xFF1D1B20))
+                // Like Figma: new text is black on light backgrounds and white on dark ones
+                NodeType.TEXT -> listOf(Fill(if (isDarkAt(Offset(x + 1f, y + 1f))) 0xFFFFFFFF else 0xFF1D1B20))
                 else -> listOf(Fill(0xFFD9D9D9))
             },
             strokes = if (type == NodeType.LINE) listOf(StrokeStyle(0xFF1D1B20, 2f)) else emptyList(),

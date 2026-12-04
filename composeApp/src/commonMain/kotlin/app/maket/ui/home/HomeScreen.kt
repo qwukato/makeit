@@ -1,5 +1,14 @@
 package app.maket.ui.home
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -130,8 +139,11 @@ fun HomeScreen(
     onRename: (String, String) -> Unit,
     onDuplicate: (String) -> Unit,
     onDelete: (String) -> Unit,
-    onSettings: () -> Unit,
+    settings: app.maket.data.AppSettings,
+    onSettingsChange: (app.maket.data.AppSettings) -> Unit,
 ) {
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    app.maket.platform.PlatformBackHandler(tab != 0) { tab = 0 }
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     var creating by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -145,6 +157,46 @@ fun HomeScreen(
         SortMode.NAME -> docs.sortedBy { it.name.lowercase() }
     }
 
+    val fabExpanded by remember { androidx.compose.runtime.derivedStateOf { grid.firstVisibleItemIndex < 2 } }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 600.dp
+    Row(Modifier.fillMaxSize()) {
+    if (wide) HomeRail(tab, { tab = it }) { Haptics.play(Haptic.CLICK); creating = true }
+    Scaffold(
+        modifier = Modifier.weight(1f),
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        bottomBar = { if (!wide) HomeNavBar(tab) { tab = it } },
+        floatingActionButton = {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = tab == 0 && !wide,
+                enter = androidx.compose.animation.scaleIn(Motion.smooth()) + fadeIn(Motion.effects()),
+                exit = androidx.compose.animation.scaleOut(Motion.smooth()) + fadeOut(Motion.effects()),
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = { Haptics.play(Haptic.CLICK); creating = true },
+                    icon = { Icon(Icons.Outlined.Add, null) },
+                    text = { Text(tr("New design", "Новый дизайн")) },
+                    expanded = fabExpanded,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        },
+    ) { outer ->
+    androidx.compose.animation.AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+            // M3 "fade through" between destinations
+            (fadeIn(androidx.compose.animation.core.tween(210, delayMillis = 90)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(210, delayMillis = 90), initialScale = 0.96f))
+                .togetherWith(fadeOut(androidx.compose.animation.core.tween(90)))
+        },
+        label = "home-tabs",
+        modifier = Modifier.fillMaxSize(),
+    ) { t ->
+    when (t) {
+    1 -> TemplatesTab(bottom = outer.calculateBottomPadding(), onPick = { tpl -> Haptics.play(Haptic.CLICK); onCreate(tpl) }, onExample = onOpenExample)
+    2 -> app.maket.ui.settings.SettingsScreen(settings, onSettingsChange, onBack = null, bottomPadding = outer.calculateBottomPadding())
+    else ->
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -160,26 +212,18 @@ fun HomeScreen(
                     },
                     actions = {
                         IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
-                        IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, tr("Settings", "Настройки")) }
                         Spacer(Modifier.width(4.dp))
                     },
                     scrollBehavior = scroll,
                     colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
                 )
             },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = { Haptics.play(Haptic.CLICK); creating = true },
-                    icon = { Icon(Icons.Outlined.Add, null) },
-                    text = { Text(tr("New design", "Новый дизайн")) },
-                    expanded = grid.firstVisibleItemIndex < 2,
-                )
-            },
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         ) { padding ->
             LazyVerticalGrid(
                 state = grid,
                 columns = GridCells.Adaptive(156.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 104.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = outer.calculateBottomPadding() + 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -227,6 +271,11 @@ fun HomeScreen(
         ) {
             SearchView(docs, thumbs, onClose = { searching = false }, onOpen = { searching = false; onOpen(it) })
         }
+    }
+    }
+    }
+    }
+    }
     }
 
     if (creating) NewDesignChooser(onDismiss = { creating = false }, onExample = { creating = false; onOpenExample() }) { creating = false; onCreate(it) }
@@ -594,7 +643,7 @@ private fun TemplateCardWide(t: DocTemplate, onClick: () -> Unit) {
 private fun NewDesignChooser(onDismiss: () -> Unit, onExample: () -> Unit, onPick: (DocTemplate) -> Unit) {
     BoxWithConstraints {
         if (maxWidth < 600.dp) {
-            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
             ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
                 Text(tr("New design", "Новый дизайн"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
                 ChooserContent(onPick, onExample)
@@ -609,6 +658,79 @@ private fun NewDesignChooser(onDismiss: () -> Unit, onExample: () -> Unit, onPic
                     }
                 }
             }
+        }
+    }
+}
+
+
+// ------------------------------------------------------------------ navigation
+
+private data class HomeDest(val icon: androidx.compose.ui.graphics.vector.ImageVector, val selectedIcon: androidx.compose.ui.graphics.vector.ImageVector, val label: () -> String)
+
+private val HomeDests = listOf(
+    HomeDest(Icons.Outlined.Home, Icons.Filled.Home) { tr("Home", "Главная") },
+    HomeDest(Icons.Outlined.Dashboard, Icons.Filled.Dashboard) { tr("Templates", "Шаблоны") },
+    HomeDest(Icons.Outlined.Settings, Icons.Filled.Settings) { tr("Settings", "Настройки") },
+)
+
+/** M3 navigation bar: a flat container with a pill indicator behind the selected icon. */
+@Composable
+private fun HomeNavBar(selected: Int, onSelect: (Int) -> Unit) {
+    androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        HomeDests.forEachIndexed { i, d ->
+            androidx.compose.material3.NavigationBarItem(
+                selected = i == selected,
+                onClick = { if (i != selected) { Haptics.play(Haptic.TICK); onSelect(i) } },
+                icon = { Icon(if (i == selected) d.selectedIcon else d.icon, null) },
+                label = { Text(d.label(), fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium) },
+            )
+        }
+    }
+}
+
+/** On large screens the same destinations live in a rail, with the create FAB at its top. */
+@Composable
+private fun HomeRail(selected: Int, onSelect: (Int) -> Unit, onCreate: () -> Unit) {
+    androidx.compose.material3.NavigationRail(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        header = {
+            androidx.compose.material3.FloatingActionButton(
+                onClick = onCreate,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.padding(top = 12.dp, bottom = 12.dp),
+            ) { Icon(Icons.Outlined.Add, tr("New design", "Новый дизайн")) }
+        },
+        modifier = Modifier.fillMaxHeight(),
+    ) {
+        HomeDests.forEachIndexed { i, d ->
+            androidx.compose.material3.NavigationRailItem(
+                selected = i == selected,
+                onClick = { if (i != selected) { Haptics.play(Haptic.TICK); onSelect(i) } },
+                icon = { Icon(if (i == selected) d.selectedIcon else d.icon, null) },
+                label = { Text(d.label()) },
+            )
+        }
+    }
+}
+
+/** Every template in one place, with a Pixel-style collapsing title. */
+@Composable
+private fun TemplatesTab(bottom: androidx.compose.ui.unit.Dp, onPick: (DocTemplate) -> Unit, onExample: () -> Unit) {
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        topBar = { app.maket.ui.components.PixelTopBar(tr("Templates", "Шаблоны"), null, scroll, container = MaterialTheme.colorScheme.surface) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Text(
+                tr("Start from a ready canvas — every size is a real frame you can change later.", "Начните с готового холста — размер любого фрейма потом можно поменять."),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            )
+            ChooserContent(onPick, onExample)
+            Spacer(Modifier.height(bottom + 16.dp))
         }
     }
 }
