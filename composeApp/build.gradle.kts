@@ -1,3 +1,4 @@
+import java.time.Duration
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -125,5 +126,5 @@ compose.desktop {
 
 tasks.withType<Test>().configureEach {
     testLogging { events("started", "passed", "failed", "skipped") }
-    timeout.set(java.time.Duration.ofMinutes(15))
+    timeout.set(Duration.ofMinutes(15))
 }
