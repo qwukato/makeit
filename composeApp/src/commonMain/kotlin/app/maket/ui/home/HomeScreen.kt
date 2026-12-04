@@ -1,5 +1,6 @@
 package app.maket.ui.home
 
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -166,22 +167,7 @@ fun HomeScreen(
         modifier = Modifier.weight(1f),
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         bottomBar = { if (!wide) HomeNavBar(tab) { tab = it } },
-        floatingActionButton = {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = tab == 0 && !wide,
-                enter = androidx.compose.animation.scaleIn(Motion.smooth()) + fadeIn(Motion.effects()),
-                exit = androidx.compose.animation.scaleOut(Motion.smooth()) + fadeOut(Motion.effects()),
-            ) {
-                ExtendedFloatingActionButton(
-                    onClick = { Haptics.play(Haptic.CLICK); creating = true },
-                    icon = { Icon(Icons.Outlined.Add, null) },
-                    text = { Text(tr("New design", "Новый дизайн")) },
-                    expanded = fabExpanded,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-        },
+        floatingActionButton = { HomeFab(tab == 0 && !wide, fabExpanded) { Haptics.play(Haptic.CLICK); creating = true } },
     ) { outer ->
     androidx.compose.animation.AnimatedContent(
         targetState = tab,
@@ -678,7 +664,7 @@ private val HomeDests = listOf(
 private fun HomeNavBar(selected: Int, onSelect: (Int) -> Unit) {
     androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         HomeDests.forEachIndexed { i, d ->
-            androidx.compose.material3.NavigationBarItem(
+            NavigationBarItem(
                 selected = i == selected,
                 onClick = { if (i != selected) { Haptics.play(Haptic.TICK); onSelect(i) } },
                 icon = { Icon(if (i == selected) d.selectedIcon else d.icon, null) },
@@ -732,5 +718,23 @@ private fun TemplatesTab(bottom: androidx.compose.ui.unit.Dp, onPick: (DocTempla
             ChooserContent(onPick, onExample)
             Spacer(Modifier.height(bottom + 16.dp))
         }
+    }
+}
+
+@Composable
+private fun HomeFab(visible: Boolean, expanded: Boolean, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.scaleIn(Motion.smooth()) + fadeIn(Motion.effects()),
+        exit = androidx.compose.animation.scaleOut(Motion.smooth()) + fadeOut(Motion.effects()),
+    ) {
+        ExtendedFloatingActionButton(
+            onClick = onClick,
+            icon = { Icon(Icons.Outlined.Add, null) },
+            text = { Text(tr("New design", "Новый дизайн")) },
+            expanded = expanded,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
     }
 }

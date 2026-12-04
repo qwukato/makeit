@@ -145,7 +145,7 @@ fun App() {
                         settings = settings,
                         onSettingsChange = updateSettings,
                     )
-                    Screen.Settings -> SettingsScreen(settings, updateSettings) { screen = Screen.Home }
+                    Screen.Settings -> SettingsScreen(settings, updateSettings, onBack = { screen = Screen.Home })
                     is Screen.Editor -> EditorScreen(
                         initial = s.doc,
                         settings = settings,
