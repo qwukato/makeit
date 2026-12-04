@@ -89,6 +89,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -683,7 +684,7 @@ private fun PointEditBar(state: EditorState) {
                 androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     val opts = listOf(0 to tr("Corner", "Угол"), 1 to tr("Smooth", "Плавная"), 2 to tr("Free", "Свободная"))
                     opts.forEachIndexed { k, (m, label) ->
-                        androidx.compose.material3.SegmentedButton(
+                        SegmentedButton(
                             selected = p.m == m,
                             onClick = { state.setPointMode(i, m) },
                             shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(k, opts.size),
