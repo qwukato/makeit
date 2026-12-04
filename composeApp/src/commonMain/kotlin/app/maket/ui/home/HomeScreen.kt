@@ -250,13 +250,7 @@ fun HomeScreen(
         }
 
         // M3 full screen search view
-        AnimatedVisibility(
-            visible = searching,
-            enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSmooth) { -it / 12 },
-            exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 12 },
-        ) {
-            SearchView(docs, thumbs, onClose = { searching = false }, onOpen = { searching = false; onOpen(it) })
-        }
+        SearchOverlay(searching, docs, thumbs, onClose = { searching = false }, onOpen = { searching = false; onOpen(it) })
     }
     }
     }
@@ -736,5 +730,16 @@ private fun HomeFab(visible: Boolean, expanded: Boolean, onClick: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         )
+    }
+}
+
+@Composable
+private fun SearchOverlay(visible: Boolean, docs: List<DocumentMeta>, thumbs: Map<String, Document?>, onClose: () -> Unit, onOpen: (String) -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSmooth) { -it / 12 },
+        exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 12 },
+    ) {
+        SearchView(docs, thumbs, onClose = onClose, onOpen = onOpen)
     }
 }
