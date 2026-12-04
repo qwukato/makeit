@@ -175,7 +175,7 @@ fun ConnectedToggle(
                             onSelect(i)
                         }
                     }
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = if (options.size >= 4) 4.dp else 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -184,7 +184,11 @@ fun ConnectedToggle(
                     Icon(ic, null, Modifier.size(18.dp), tint = fg)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    label,
+                    style = if (options.size >= 4 && label.length > 8) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                    color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
