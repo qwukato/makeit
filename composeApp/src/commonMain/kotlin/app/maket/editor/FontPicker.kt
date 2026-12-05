@@ -78,12 +78,12 @@ fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { FontRegistry.ensure() }
     fun applyKind(k: FontKind) {
         Haptics.play(Haptic.TICK)
-        state.updateSelected { it.copy(font = k, fontFamily = null) }
+        state.updateSelected { it.copy(font = k, fontFamily = null).let { n -> n.copy(fontWeight = n.availableWeights().nearest(n.fontWeight)) } }
         state.refitTexts()
     }
     fun applyFamily(name: String) {
         Haptics.play(Haptic.TICK)
-        state.updateSelected { it.copy(fontFamily = name) }
+        state.updateSelected { it.copy(fontFamily = name).let { n -> n.copy(fontWeight = n.availableWeights().nearest(n.fontWeight)) } }
         state.refitTexts()
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = colors.surfaceContainerLow) {

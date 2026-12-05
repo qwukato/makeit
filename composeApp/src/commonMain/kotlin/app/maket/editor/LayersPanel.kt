@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -393,53 +395,42 @@ private fun LayersList(
 }
 
 
-/** Long-press menu of a layer: the few actions you need on a layer, nothing more. */
+/** Long-press menu of a layer: one row of quick buttons and the few actions a layer needs. */
 @Composable
 private fun LayerMenu(state: EditorState, n: Node, onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     fun act(a: () -> Unit): () -> Unit = { onDismiss(); app.maket.ui.Haptics.play(app.maket.ui.Haptic.CLICK); a() }
+    fun only(a: () -> Unit): () -> Unit = act { state.selection = setOf(n.id); a() }
     DropdownMenu(
         expanded = true,
         onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.large,
-        containerColor = colors.surfaceContainer,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = colors.surfaceContainerHigh,
         offset = androidx.compose.ui.unit.DpOffset(16.dp, 0.dp),
     ) {
-        // Header: what this menu is about
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).widthIn(min = 200.dp, max = 260.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(n.icon(), null, Modifier.size(18.dp), tint = colors.primary)
-            Spacer(Modifier.width(10.dp))
-            Text(n.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.width(248.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                QuickAction(androidx.compose.material.icons.Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = n.id })
+                QuickAction(androidx.compose.material.icons.Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), onClick = only { state.duplicate() })
+                QuickAction(
+                    if (n.visible) androidx.compose.material.icons.Icons.Outlined.VisibilityOff else androidx.compose.material.icons.Icons.Outlined.Visibility,
+                    if (n.visible) tr("Hide", "Скрыть") else tr("Show", "Показать"), onClick = act { state.toggleVisible(listOf(n.id)) },
+                )
+                QuickAction(
+                    if (n.locked) androidx.compose.material.icons.Icons.Outlined.LockOpen else androidx.compose.material.icons.Icons.Outlined.Lock,
+                    if (n.locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить"), onClick = act { state.toggleLocked(listOf(n.id)) },
+                )
+                QuickAction(androidx.compose.material.icons.Icons.Outlined.Delete, tr("Delete", "Удалить"), container = colors.errorContainer, content = colors.onErrorContainer, onClick = only { state.deleteSelection() })
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
+            if (n.type == NodeType.GROUP) MenuRow(androidx.compose.material.icons.Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = only { state.ungroup() })
+            else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { if (n.id !in state.selection) state.selection = setOf(n.id); state.group() })
+            MenuRow(MaketIcons.Mask, if (n.isMask) tr("Remove mask", "Снять маску") else tr("Use as mask", "Маска"), onClick = only { state.useAsMask() })
+            MenuRow(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Order", "Порядок")) {
+                InlineIcon(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), only { state.reorder(app.maket.model.ZOrder.FRONT) })
+                InlineIcon(androidx.compose.material.icons.Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), only { state.reorder(app.maket.model.ZOrder.BACK) })
+            }
+            MenuRow(MaketIcons.Size, tr("Show on canvas", "Показать на холсте"), onClick = only { state.zoomToSelection() })
         }
-        HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = colors.outlineVariant)
-        @Composable
-        fun item(icon: ImageVector, label: String, tint: androidx.compose.ui.graphics.Color = colors.onSurfaceVariant, textColor: androidx.compose.ui.graphics.Color = colors.onSurface, onClick: () -> Unit) =
-            DropdownMenuItem(
-                text = { Text(label, color = textColor) },
-                leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = tint) },
-                onClick = onClick,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-            )
-        item(androidx.compose.material.icons.Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = n.id })
-        item(androidx.compose.material.icons.Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), onClick = act { state.selection = setOf(n.id); state.duplicate() })
-        item(
-            if (n.visible) androidx.compose.material.icons.Icons.Outlined.VisibilityOff else androidx.compose.material.icons.Icons.Outlined.Visibility,
-            if (n.visible) tr("Hide", "Скрыть") else tr("Show", "Показать"),
-            onClick = act { state.toggleVisible(listOf(n.id)) },
-        )
-        item(
-            if (n.locked) androidx.compose.material.icons.Icons.Outlined.LockOpen else androidx.compose.material.icons.Icons.Outlined.Lock,
-            if (n.locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить"),
-            onClick = act { state.toggleLocked(listOf(n.id)) },
-        )
-        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
-        if (n.type == NodeType.GROUP) item(androidx.compose.material.icons.Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.selection = setOf(n.id); state.ungroup() })
-        else item(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { if (n.id !in state.selection) state.selection = setOf(n.id); state.group() })
-        item(MaketIcons.Mask, if (n.isMask) tr("Remove mask", "Снять маску") else tr("Use as mask", "Сделать маской"), onClick = act { state.selection = setOf(n.id); state.useAsMask() })
-        item(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), onClick = act { state.selection = setOf(n.id); state.reorder(app.maket.model.ZOrder.FRONT) })
-        item(androidx.compose.material.icons.Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), onClick = act { state.selection = setOf(n.id); state.reorder(app.maket.model.ZOrder.BACK) })
-        item(MaketIcons.Size, tr("Show on canvas", "Показать на холсте"), onClick = act { state.selection = setOf(n.id); state.zoomToSelection() })
-        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
-        item(androidx.compose.material.icons.Icons.Outlined.Delete, tr("Delete", "Удалить"), tint = colors.error, textColor = colors.error, onClick = act { state.selection = setOf(n.id); state.deleteSelection() })
     }
 }

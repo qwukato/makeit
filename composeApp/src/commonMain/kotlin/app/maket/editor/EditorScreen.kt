@@ -1,5 +1,13 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -181,7 +189,14 @@ fun EditorScreen(
     LaunchedEffect(state) {
         state.messages.collect { msg ->
             snackbar.currentSnackbarData?.dismiss()
-            launch { snackbar.showSnackbar(msg) }
+            launch {
+                val undo = msg in state.undoableMessages
+                val r = snackbar.showSnackbar(
+                    msg, actionLabel = if (undo) tr("Undo", "Вернуть") else null,
+                    duration = if (undo) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
+                )
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) { Haptics.play(Haptic.CLICK); state.undo() }
+            }
         }
     }
     LaunchedEffect(Unit) {
@@ -267,6 +282,33 @@ fun EditorScreen(
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
+                    // Eyedropper: a transparent layer over the canvas takes the next tap
+                    state.eyedropper?.let { pick ->
+                        Box(
+                            Modifier.fillMaxSize().pointerInput(pick) {
+                                detectTapGestures { p ->
+                                    val c = state.colorAt(state.toWorld(p))
+                                    Haptics.play(Haptic.CONFIRM)
+                                    state.eyedropper = null
+                                    pick(c)
+                                }
+                            }
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 120.dp),
+                        ) {
+                            Row(Modifier.padding(start = 14.dp, end = 4.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Colorize, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(tr("Tap a colour on the canvas", "Нажмите на цвет на холсте"), style = MaterialTheme.typography.bodyMedium)
+                                IconButton(onClick = { state.eyedropper = null }) { Icon(Icons.Outlined.Close, tr("Cancel", "Отмена"), Modifier.size(18.dp)) }
+                            }
+                        }
+                    }
 
                     // ---------------- floating top chrome
                     Column(
@@ -441,7 +483,7 @@ fun EditorScreen(
                             compact = !expanded,
                             onClose = { state.libraryOpen = false },
                             modifier = if (expanded) Modifier.padding(start = 16.dp, bottom = 16.dp).width(420.dp).fillMaxHeight(0.82f)
-                            else Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp),
+                            else Modifier.fillMaxWidth(),
                         )
                     }
                 }
@@ -615,67 +657,93 @@ private fun Shortcut(text: String) {
 @Composable
 fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
     val hasSel = state.selection.isNotEmpty()
-    fun act(a: () -> Unit): () -> Unit = { onDismiss(); a() }
-    Column(Modifier.widthIn(min = 320.dp, max = 420.dp).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val colors = MaterialTheme.colorScheme
+    fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); onDismiss(); a() }
+    Column(Modifier.width(264.dp).padding(vertical = 4.dp)) {
         if (!hasSel) {
-            ConnectedActions(listOf(
-                Triple(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), act { state.paste() }),
-                Triple(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), act { state.selectAll() }),
-                Triple(MaketIcons.Image, tr("Image", "Картинка"), act { onInsertImage() }),
-                Triple(MaketIcons.Size, tr("Fit all", "Показать всё"), act { state.zoomToFit() }),
-            ))
+            MenuRow(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() })
+            MenuRow(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() })
+            MenuRow(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() })
+            MenuRow(MaketIcons.Size, tr("Fit all", "Показать всё"), onClick = act { state.zoomToFit() })
             return@Column
         }
         val sel = state.selectedNodes
-        GroupLabel(tr("Edit", "Правка"))
-        ConnectedActions(listOf(
-            Triple(Icons.Outlined.ContentCopy, tr("Copy", "Копир."), act { state.copy() }),
-            Triple(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), act { state.paste() }),
-            Triple(MaketIcons.Group, tr("Duplicate", "Дубль"), act { state.duplicate() }),
-            Triple(Icons.Outlined.Delete, tr("Delete", "Удалить"), act { state.deleteSelection() }),
-        ))
-        GroupLabel(tr("Structure", "Структура"))
-        val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
-        buildList<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, () -> Unit>> {
-            add(Triple(MaketIcons.Group, tr("Group", "Группа"), act { state.group() }))
-            if (canUngroup) add(Triple(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруп."), act { state.ungroup() }))
-            add(Triple(MaketIcons.Frame, tr("Frame", "Фрейм"), act { state.wrapInFrame() }))
-            add(Triple(MaketIcons.AutoLayout, tr("Auto layout", "Автолэйаут"), act { state.addAutoLayout() }))
-            add(Triple(MaketIcons.Components, tr("Component", "Компонент"), act { state.saveSelectionAsComponent() }))
-            add(Triple(MaketIcons.Mask, if (sel.singleOrNull()?.isMask == true) tr("Unmask", "Снять маску") else tr("Mask", "Маска"), act { state.useAsMask() }))
-        }.chunked(3).forEach { ConnectedActions(it) }
-        if (sel.size >= 2) {
-            GroupLabel(tr("Combine", "Объединение"))
-            ConnectedActions(listOf(
-                Triple(MaketIcons.BoolUnion, tr("Union", "Объед."), act { state.booleanOp(app.maket.model.BoolOp.UNION) }),
-                Triple(MaketIcons.BoolSubtract, tr("Subtract", "Вычесть"), act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) }),
-                Triple(MaketIcons.BoolIntersect, tr("Intersect", "Пересечь"), act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) }),
-                Triple(MaketIcons.BoolExclude, tr("Exclude", "Исключить"), act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) }),
-                Triple(MaketIcons.ShapeBuilder, tr("Builder", "Конструктор"), act { state.startShapeBuilder() }),
-            ))
-        }
-        GroupLabel(tr("Order", "Порядок"))
-        ConnectedActions(listOf(
-            Triple(Icons.Outlined.FlipToFront, tr("Front", "Наверх"), act { state.reorder(ZOrder.FRONT) }),
-            Triple(Icons.Outlined.ArrowUpward, tr("Forward", "Выше"), act { state.reorder(ZOrder.FORWARD) }),
-            Triple(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже"), act { state.reorder(ZOrder.BACKWARD) }),
-            Triple(Icons.Outlined.FlipToBack, tr("Back", "Вниз"), act { state.reorder(ZOrder.BACK) }),
-        ))
-        GroupLabel(tr("Layer", "Слой"))
-        val hidden = sel.all { !it.visible }
-        val locked = sel.all { it.locked }
         val single = sel.singleOrNull()
-        ConnectedActions(buildList {
-            if (compact) add(Triple(Icons.Outlined.Tune, tr("Properties", "Свойства"), act { state.openDock() }))
-            if (single != null) add(Triple(Icons.Outlined.Edit, tr("Rename", "Имя"), act { state.renamingId = single.id }))
-            if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
-                add(Triple(MaketIcons.Vector, tr("Points", "Точки"), act { state.startPointEditing(single.id) }))
-            }
-            add(Triple(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), act { state.toggleVisible() }))
-            add(Triple(if (locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить"), act { state.toggleLocked() }))
-            add(Triple(MaketIcons.Size, tr("Zoom to", "Показать"), act { state.zoomToSelection() }))
-        })
+        val hidden = sel.all { !it.visible }
+        // The everyday actions as one row of round buttons
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            QuickAction(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), onClick = act { state.copy() })
+            QuickAction(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() })
+            QuickAction(Icons.Outlined.LibraryAdd, tr("Duplicate", "Дублировать"), onClick = act { state.duplicate() })
+            QuickAction(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = act { state.toggleVisible() })
+            QuickAction(Icons.Outlined.Delete, tr("Delete", "Удалить"), container = colors.errorContainer, content = colors.onErrorContainer, onClick = act { state.deleteSelection() })
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
+        if (compact) MenuRow(Icons.Outlined.Tune, tr("Properties", "Свойства"), onClick = act { state.openDock() })
+        if (single != null) MenuRow(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = single.id })
+        val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
+        if (canUngroup && sel.size == 1) MenuRow(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.ungroup() })
+        else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { state.group() })
+        MenuRow(MaketIcons.Mask, if (single?.isMask == true) tr("Remove mask", "Снять маску") else tr("Use as mask", "Маска"), onClick = act { state.useAsMask() })
+        if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
+            MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
+        }
+        // Order and booleans fit on one line each
+        MenuRow(Icons.Outlined.FlipToFront, tr("Order", "Порядок")) {
+            InlineIcon(Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), act { state.reorder(ZOrder.FRONT) })
+            InlineIcon(Icons.Outlined.ArrowUpward, tr("Forward", "Выше"), act { state.reorder(ZOrder.FORWARD) })
+            InlineIcon(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже"), act { state.reorder(ZOrder.BACKWARD) })
+            InlineIcon(Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), act { state.reorder(ZOrder.BACK) })
+        }
+        if (sel.size >= 2) MenuRow(MaketIcons.BoolUnion, tr("Combine", "Объединить")) {
+            InlineIcon(MaketIcons.BoolUnion, tr("Union", "Объединение"), act { state.booleanOp(app.maket.model.BoolOp.UNION) })
+            InlineIcon(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) })
+            InlineIcon(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) })
+            InlineIcon(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) })
+        }
+        MenuRow(MaketIcons.Components, tr("Create component", "Создать компонент"), onClick = act { state.saveSelectionAsComponent() })
     }
+}
+
+/** Round tonal button for the quick row at the top of a menu. */
+@Composable
+internal fun QuickAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    content: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(container).clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(20.dp), tint = content) }
+}
+
+/** A 44 dp menu row; [trailing] holds inline icon buttons instead of making the row clickable. */
+@Composable
+internal fun MenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        trailing?.invoke(this)
+    }
+}
+
+@Composable
+internal fun InlineIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface) }
 }
 
 /** Floating bar for the shape builder session. */
@@ -770,7 +838,7 @@ private fun SwipeableSnackbarHost(host: SnackbarHostState, modifier: Modifier = 
             },
         )
         androidx.compose.material3.SwipeToDismissBox(state = dismissState, backgroundContent = {}) {
-            androidx.compose.material3.Snackbar(data, shape = MaterialTheme.shapes.large)
+            CompactSnackbar(data)
         }
     }
 }
@@ -997,6 +1065,39 @@ fun ActionSheet(state: EditorState, onDismiss: () -> Unit, onInsertImage: () -> 
         )
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).verticalScroll(rememberScrollState())) {
             ActionMenu(state, compact = true, onDismiss = onDismiss, onInsertImage = onInsertImage)
+        }
+    }
+}
+
+/** A small pill snackbar: inverse surface, one line, optional tonal "Undo" button with an icon. */
+@Composable
+private fun CompactSnackbar(data: androidx.compose.material3.SnackbarData) {
+    val colors = MaterialTheme.colorScheme
+    val action = data.visuals.actionLabel
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = colors.inverseSurface,
+        contentColor = colors.inverseOnSurface,
+        shadowElevation = 3.dp,
+        modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 420.dp),
+    ) {
+        Row(
+            Modifier.heightIn(min = 44.dp).padding(start = 18.dp, end = if (action != null) 6.dp else 18.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(data.visuals.message, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (action != null) {
+                Spacer(Modifier.width(12.dp))
+                Row(
+                    Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(colors.inversePrimary.copy(alpha = 0.18f))
+                        .clickable { data.performAction() }.padding(start = 10.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp), tint = colors.inversePrimary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(action, style = MaterialTheme.typography.labelLarge, color = colors.inversePrimary)
+                }
+            }
         }
     }
 }

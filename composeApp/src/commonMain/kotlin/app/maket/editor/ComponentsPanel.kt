@@ -1,5 +1,8 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -105,43 +108,75 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
     val dismissPx = with(LocalDensity.current) { 72.dp.toPx() }
     // Opens at half height; pull up to expand to almost full screen, pull down to shrink / close
     var full by remember { mutableStateOf(false) }
-    val frac by androidx.compose.animation.core.animateFloatAsState(if (full) 0.92f else 0.52f, Motion.smooth(), label = "lib-h")
+    val halfFrac = 0.52f
+    val fullFrac = 0.94f
+    val frac by androidx.compose.animation.core.animateFloatAsState(if (full) fullFrac else halfFrac, Motion.smooth(), label = "lib-h")
     val screenH = state.canvasSize.height
     val dragState = rememberDraggableState { d -> dragY += d }
+    fun settleDrag(v: Float) {
+        val up = dragY < -dismissPx || v < -900f
+        val down = dragY > dismissPx || v > 900f
+        val wasFull = full
+        if (up && !wasFull) { Haptics.play(Haptic.TICK); full = true }
+        if (down && wasFull) { Haptics.play(Haptic.TICK); full = false }
+        if (down && !wasFull) {
+            Haptics.play(Haptic.CLICK)
+            onClose()
+        } else {
+            val from = dragY
+            scope.launch {
+                settle.snapTo(from)
+                settle.animateTo(0f, Motion.smooth()) { dragY = value }
+            }
+        }
+    }
     val dragMod = if (!compact) Modifier else Modifier.draggable(
         dragState, Orientation.Vertical,
         onDragStarted = { settle.snapTo(0f) },
-        onDragStopped = { v ->
-            val up = dragY < -dismissPx || v < -900f
-            val down = dragY > dismissPx || v > 900f
-            val wasFull = full
-            if (up && !wasFull) { Haptics.play(Haptic.TICK); full = true }
-            if (down && wasFull) { Haptics.play(Haptic.TICK); full = false }
-            if (down && !wasFull) {
-                Haptics.play(Haptic.CLICK)
-                onClose()
-            } else {
-                val from = dragY
-                scope.launch {
-                    settle.snapTo(from)
-                    settle.animateTo(0f, Motion.smooth()) { dragY = value }
-                }
-            }
-        },
+        onDragStopped = { v -> settleDrag(v) },
     )
+    // Scrolling the content also expands the floating panel, and pulling down at the top collapses it (like Telegram)
+    val nested = remember(compact) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (!compact) return Offset.Zero
+                if (!full && available.y < 0f) { dragY += available.y; return Offset(0f, available.y) }
+                if (dragY > 0f && available.y < 0f) { val d = maxOf(available.y, -dragY); dragY += d; return Offset(0f, d) }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (!compact || available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                dragY += available.y
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (!compact || dragY == 0f) return androidx.compose.ui.unit.Velocity.Zero
+                settleDrag(available.y)
+                return available
+            }
+        }
+    }
 
     val density = LocalDensity.current
+    val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // 0 = floating card, 1 = full sheet; everything in between follows the finger
+    var morph = 0f
     val sized = if (!compact || screenH <= 0f) modifier else {
-        val h = (screenH * frac - dragY).coerceIn(screenH * 0.3f, screenH * 0.95f)
-        modifier.height(with(density) { h.toDp() })
+        val h = (screenH * frac - dragY).coerceIn(screenH * 0.3f, screenH * 0.97f)
+        morph = ((h - screenH * halfFrac) / (screenH * (fullFrac - halfFrac))).coerceIn(0f, 1f)
+        val side = 8.dp * (1f - morph)
+        modifier
+            .padding(start = side, end = side, bottom = (navBottom + 8.dp) * (1f - morph))
+            .height(with(density) { h.toDp() } - navBottom * (1f - morph))
     }
+    val bottomCorner = if (compact) 32.dp * (1f - morph) else 28.dp
     Surface(
-        modifier = sized,
-        shape = RoundedCornerShape(if (compact) 32.dp else 28.dp),
+        modifier = sized.nestedScroll(nested),
+        shape = RoundedCornerShape(topStart = if (compact) 32.dp else 28.dp, topEnd = if (compact) 32.dp else 28.dp, bottomStart = bottomCorner, bottomEnd = bottomCorner),
         color = colors.surfaceContainerLow,
-        shadowElevation = 8.dp,
+        shadowElevation = 8.dp * (1f - morph * 0.6f),
     ) {
-        Column {
+        Column(Modifier.padding(bottom = if (compact) navBottom * morph else 0.dp)) {
             if (compact) {
                 Box(
                     Modifier.fillMaxWidth().height(24.dp).then(dragMod)

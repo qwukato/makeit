@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.filled.Circle
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -103,22 +105,39 @@ fun EditorState.placeIcon(path24: Path, name: String) {
 @Composable
 fun IconsTab(state: EditorState, query: String, compact: Boolean, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    var style by remember { mutableStateOf(0) }
+    // Like fonts.google.com/icons: a style (Outlined / Rounded / Sharp) and a separate Fill switch
+    var family by remember { mutableStateOf(0) }
+    var fill by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val swapping = state.selectedNodes.singleOrNull()?.let { it.type == NodeType.PATH && it.name.isIconLayer() } == true
     val q = query.trim().lowercase().replace(" ", "")
     val bundled = BundledIcons.filter { q.isEmpty() || q in it.name.lowercase() }
-    val symbolStyle = when (style) { 2 -> 1; 3 -> 2; else -> 0 }
-    val symbolFill = style == 1
+    val symbolStyle = family
+    val symbolFill = fill
+    // Bundled icons (Material Icons) have Rounded and Sharp only filled; unfilled = Outlined
+    val bundledStyle = if (!fill) 0 else when (family) { 1 -> 2; 2 -> 3; else -> 1 }
+    val bundledExact = fill || family == 0
     val online = if (MaterialSymbols.state == 2) {
         val qq = query.trim().lowercase().replace(" ", "_")
         MaterialSymbols.names.filter { qq.isEmpty() || qq in it }.take(if (qq.isEmpty()) 120 else 300)
     } else emptyList()
+    // Fetch the full Material Symbols list right away, so every style/fill combination is available
+    LaunchedEffect(Unit) { if (MaterialSymbols.state == 0) MaterialSymbols.loadNames() }
     Column {
-        ConnectedToggle(
-            listOf(tr("Outlined", "Контур"), tr("Filled", "Залитые"), tr("Rounded", "Скруглённые"), tr("Sharp", "Острые")),
-            style, { style = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), height = 40.dp,
-        )
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                ConnectedToggle(
+                    listOf(tr("Outlined", "Контурные"), tr("Rounded", "Скруглённые"), tr("Sharp", "Острые")),
+                    family, { family = it }, height = 40.dp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            app.maket.ui.components.TonalChip(
+                selected = fill, onClick = { Haptics.play(Haptic.TICK); fill = !fill },
+                label = { Text(tr("Fill", "Заливка")) },
+                leadingIcon = { Icon(if (fill) Icons.Filled.Circle else Icons.Outlined.Circle, null, Modifier.size(16.dp)) },
+            )
+        }
         if (swapping) {
             Text(
                 tr("Tap an icon to replace the selected one", "Нажмите на иконку, чтобы заменить выбранную"),
@@ -131,11 +150,12 @@ fun IconsTab(state: EditorState, query: String, compact: Boolean, onClose: () ->
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (bundled.isNotEmpty()) {
+            // Offline icons only when they match the chosen style exactly (or nothing else is available)
+            if (bundled.isNotEmpty() && (bundledExact || MaterialSymbols.state != 2)) {
                 item(span = { GridItemSpan(maxLineSpan) }) { Header(tr("On this device · ${bundled.size}", "На устройстве · ${bundled.size}")) }
                 items(bundled.size, key = { "b-" + bundled[it].name }) { i ->
                     val ic = bundled[i]
-                    val v = ic.vector(style)
+                    val v = ic.vector(bundledStyle)
                     IconTile(v, ic.name) {
                         state.placeIcon(v.toPath24(), ic.name)
                         if (compact && !swapping) onClose()

@@ -166,9 +166,14 @@ fun ConnectedToggle(
                 topEnd = if (last) full else innerR,
                 bottomEnd = if (last) full else innerR,
             )
+            // Width follows the label (longer words get more room) and the selected item swells a little — M3 Expressive
+            val w by androidx.compose.animation.core.animateFloatAsState(
+                (if (label.isEmpty()) 4f else label.length.coerceIn(3, 14).toFloat() + 3f) * (if (on && options.size > 2) 1.18f else 1f),
+                spring(dampingRatio = 0.8f, stiffness = 500f), label = "w",
+            )
             Row(
                 Modifier
-                    .weight(1f)
+                    .weight(w)
                     .height(height)
                     .clip(shape)
                     .background(bg)

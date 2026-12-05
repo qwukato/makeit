@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import app.maket.model.FontKind
+import app.maket.model.Node
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.Font
@@ -34,6 +36,15 @@ object FontRegistry {
         listFileNames(dir).sorted().forEach { fam -> loadFamily(fam) }
     }
 
+    private val weightMap = HashMap<String, List<Int>>()
+
+    /** Upright weights a downloaded/imported family really has (Figma shows only these). */
+    fun weights(name: String?): List<Int>? {
+        if (name == null) return null
+        ensure()
+        return weightMap[name]
+    }
+
     fun family(name: String?): FontFamily? {
         if (name == null) return null
         ensure()
@@ -50,6 +61,8 @@ object FontRegistry {
             fontFromBytes("$fam-$stem", bytes, w, italic)
         }
         if (fonts.isEmpty()) return
+        weightMap[fam] = files.map { it.substringBeforeLast('.') }.filter { !it.endsWith("i") }
+            .mapNotNull { it.toIntOrNull() }.distinct().sorted().ifEmpty { listOf(400) }
         families[fam] = FontFamily(fonts)
         if (fam !in names) names += fam
         version.value++
@@ -172,3 +185,13 @@ val PopularGoogleFonts = listOf(
 
 @Suppress("unused")
 private fun keep(f: Font) = f
+
+
+/** Weights the layer's font actually supports, so the weight picker never offers a fake one. */
+fun Node.availableWeights(): List<Int> = FontRegistry.weights(fontFamily) ?: when (font) {
+    FontKind.SANS -> listOf(400, 500, 600, 700)                 // Google Sans, bundled
+    FontKind.ROBOTO -> (100..900 step 100).toList()           // Roboto: Thin … Black
+    FontKind.SERIF, FontKind.MONO, FontKind.CURSIVE -> listOf(400, 700)
+}
+
+fun List<Int>.nearest(w: Int): Int = minByOrNull { kotlin.math.abs(it - w) } ?: w

@@ -38,6 +38,7 @@ import app.maket.model.LayoutAlign
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
 import app.maket.model.NodeType
+import app.maket.model.Pt
 import app.maket.model.StrokeStyle
 import app.maket.model.TextAlignment
 import app.maket.model.newId
@@ -148,6 +149,16 @@ internal class B(val o: Offset) {
         return add(Node(
             newId(), NodeType.PATH, name, parent, o.x + x + b.left, o.y + y + b.top, b.width.coerceAtLeast(0.01f), b.height.coerceAtLeast(0.01f),
             segs = p.toSegs(Offset(b.left, b.top)), closed = closed, fills = listOfNotNull(fill?.let { Fill(it) }), strokes = listOfNotNull(stroke),
+        ))
+    }
+
+    /** Open polyline from points (local to the component) — exact geometry, no platform path conversion. */
+    fun poly(name: String, pts: List<Offset>, parent: String?, stroke: StrokeStyle): String {
+        val minX = pts.minOf { it.x }; val minY = pts.minOf { it.y }
+        val maxX = pts.maxOf { it.x }; val maxY = pts.maxOf { it.y }
+        return add(Node(
+            newId(), NodeType.PATH, name, parent, o.x + minX, o.y + minY, (maxX - minX).coerceAtLeast(0.01f), (maxY - minY).coerceAtLeast(0.01f),
+            points = pts.map { Pt(it.x - minX, it.y - minY) }, closed = false, strokes = listOf(stroke),
         ))
     }
 
@@ -997,19 +1008,26 @@ val ParamCheckbox = ParamComponent(
     if (v["label"].orEmpty().isNotBlank()) text("Label", 0f, 0f, v["label"].orEmpty(), row, 16f, 400, M3.onSurface)
 }
 
-private fun B.wave(x0: Float, x1: Float, cy: Float, amp: Float, len: Float): Path {
-    val p = Path()
-    p.moveTo(x0, cy)
-    var x = x0
-    var up = true
-    while (x < x1 - 0.1f) {
-        val nx = minOf(x + len / 2f, x1)
-        p.quadraticTo((x + nx) / 2f, if (up) cy - amp * 2f else cy + amp * 2f, nx, cy)
-        up = !up
-        x = nx
+/** Sine wave from x0 to x1 as points: [amp] is the half-height, [len] the wavelength. */
+private fun wavePts(x0: Float, x1: Float, cy: Float, amp: Float, len: Float): List<Offset> {
+    val n = ((x1 - x0) / 1.5f).toInt().coerceIn(2, 600)
+    return (0..n).map { k ->
+        val x = x0 + (x1 - x0) * k / n
+        Offset(x, cy + amp * kotlin.math.sin((x - x0) / len * 2 * kotlin.math.PI).toFloat())
     }
-    return p
 }
+
+/** Points along a circle arc; angles in degrees, 0° = 12 o'clock, clockwise. */
+private fun arcPts(c: Float, r: Float, fromDeg: Float, sweepDeg: Float, wave: Float = 0f, waves: Float = 0f): List<Offset> {
+    val n = (kotlin.math.abs(sweepDeg) / 2f).toInt().coerceIn(2, 360)
+    return (0..n).map { k ->
+        val t = k / n.toFloat()
+        val a = ((fromDeg + sweepDeg * t - 90f) * kotlin.math.PI / 180.0).toFloat()
+        val rr = r + wave * kotlin.math.sin(t * waves * 2 * kotlin.math.PI).toFloat()
+        Offset(c + rr * kotlin.math.cos(a), c + rr * kotlin.math.sin(a))
+    }
+}
+
 
 val ParamProgress = ParamComponent(
     "p-progress", t("Progress indicator", "Индикатор прогресса"),
@@ -1027,31 +1045,24 @@ val ParamProgress = ParamComponent(
     val th = v.num("thickness", 4f)
     val wavy = v.on("wavy")
     if (v["type"] == "circular") {
-        val d = if (wavy) 48f else 40f + th
+        // Container grows with the track, so thick indicators keep their proportions
+        val amp = if (wavy) th * 0.3f + 0.8f else 0f
+        val d = 40f + th * 2f + amp * 2f
         val f = frame(tr("Circular progress", "Круговой прогресс"), 0f, 0f, d, d)
         val c = d / 2f
-        val r = d / 2f - th / 2f - (if (wavy) 2f else 0f)
-        val gapDeg = 18f
-        // Track: the rest of the circle, with gaps on both ends
-        val track = Path()
-        val start = -90f + 360f * value + gapDeg
-        val sweep = 360f * (1f - value) - gapDeg * 2f
-        if (sweep > 1f) {
-            track.arcTo(Rect(c - r, c - r, c + r, c + r), start, sweep, true)
-            path("Track", 0f, 0f, f, track, stroke = StrokeStyle(M3.secondaryContainer, th, round = true))
-        }
-        if (value > 0.005f) {
-            val p = Path()
-            val steps = 160
-            for (k in 0..steps) {
-                val tt = k / steps.toFloat()
-                val a = (-kotlin.math.PI / 2 + tt * 2 * kotlin.math.PI * value).toFloat()
-                val rr = if (wavy) r + 1.6f * kotlin.math.sin(tt * 2 * kotlin.math.PI * 10 * value).toFloat() else r
-                val px = c + rr * kotlin.math.cos(a)
-                val py = c + rr * kotlin.math.sin(a)
-                if (k == 0) p.moveTo(px, py) else p.lineTo(px, py)
+        val r = d / 2f - th / 2f - amp
+        // Gap between indicator and track: round caps take th/2 each, plus 4 px of air
+        val gapDeg = ((th + 4f) / r * 180f / kotlin.math.PI.toFloat())
+        val sweep = 360f * value
+        when {
+            value <= 0.001f -> node(Node(newId(), NodeType.ELLIPSE, "Track", null, 0f, 0f, r * 2f, r * 2f, strokes = listOf(StrokeStyle(M3.secondaryContainer, th))), c - r, c - r, f)
+            value >= 0.999f -> poly("Indicator", arcPts(c, r, 0f, 360f, amp, if (wavy) 12f else 0f), f, StrokeStyle(M3.primary, th, round = true))
+            else -> {
+                val trackSweep = 360f - sweep - gapDeg * 2f
+                if (trackSweep > 0.5f) poly("Track", arcPts(c, r, sweep + gapDeg, trackSweep), f, StrokeStyle(M3.secondaryContainer, th, round = true))
+                // Waves keep a constant length along the arc
+                poly("Indicator", arcPts(c, r, 0f, sweep, amp, if (wavy) 12f * value else 0f), f, StrokeStyle(M3.primary, th, round = true))
             }
-            path("Indicator", 0f, 0f, f, p, stroke = StrokeStyle(M3.primary, th, round = true))
         }
     } else {
         val w = v.num("width", 240f)
@@ -1059,11 +1070,12 @@ val ParamProgress = ParamComponent(
         val f = frame(tr("Linear progress", "Линейный прогресс"), 0f, 0f, w, h)
         val ax = (w * value).coerceIn(0f, w)
         if (ax > 1f) {
-            if (wavy) path("Indicator", 0f, 0f, f, wave(th / 2f, ax - th / 2f, h / 2f, 2f, 20f), stroke = StrokeStyle(M3.primary, th, round = true))
+            if (wavy) poly("Indicator", wavePts(th / 2f, ax - th / 2f, h / 2f, 2f, 20f), f, StrokeStyle(M3.primary, th, round = true))
             else rect("Indicator", 0f, (h - th) / 2f, ax, th, f, M3.primary, th / 2f)
         }
-        if (w - ax - 4f > th) {
-            rect("Track", ax + 4f, (h - th) / 2f, w - ax - 4f, th, f, M3.secondaryContainer, th / 2f)
+        val tx = if (ax > 1f) ax + 4f else 0f
+        if (w - tx > th) {
+            rect("Track", tx, (h - th) / 2f, w - tx, th, f, M3.secondaryContainer, th / 2f)
             dot("Stop", w - th, (h - th) / 2f, th, f, M3.primary)
         }
     }
@@ -1093,7 +1105,7 @@ val ParamSlider = ParamComponent(
     val hx = ((w - 4f) * value).coerceIn(0f, w - 4f)
     val cy = handleH / 2f
     if (hx > 6f) {
-        if (v.on("wavy")) path("Active track", 0f, 0f, f, wave(3f, hx - 6f, cy, 3f, 24f), stroke = StrokeStyle(M3.primary, 6f, round = true))
+        if (v.on("wavy")) poly("Active track", wavePts(3f, hx - 6f, cy, 3f, 24f), f, StrokeStyle(M3.primary, 6f, round = true))
         else {
             rect("Active track", 0f, cy - track / 2f, hx - 6f, track, f, M3.primary, r)
             nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(r, 2f, 2f, r))

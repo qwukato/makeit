@@ -1,5 +1,9 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
@@ -370,9 +374,7 @@ fun ColorPickerContent(
             androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
             Text(app.maket.ui.tr("New palette", "Новая палитра"))
         }
-        SwatchSection(app.maket.ui.tr("Basic", "Базовые")) {
-            PaletteColors.forEach { c -> ColorSwatch(c.toColor(), size = 30.dp) { update(c.toColor().toHsv().copy(a = currentHsv.a)) } }
-        }
+        ColorLibraries(hsv.toColor().toArgbLong()) { c -> update(c.toColor().toHsv().copy(a = currentHsv.a)) }
         renaming?.let { i ->
             app.maket.ui.components.RenameDialog(
                 app.maket.ui.tr("Rename palette", "Переименовать палитру"), PaletteStore.palettes.getOrNull(i)?.name ?: "",
@@ -533,5 +535,97 @@ fun InlineColorPicker(color: Long, onColor: (Long, String) -> Unit, keyPrefix: S
             brush = Brush.horizontalGradient(listOf(opaque.copy(alpha = 0f), opaque)),
             checker = true,
         )
+    }
+}
+
+
+// ------------------------------------------------------------------ colour libraries
+
+/** A named set of tonal ramps (dark → light). */
+class ColorLibrary(val title: () -> String, val ramps: List<Pair<String, List<Long>>>)
+
+private fun ramp(vararg hex: Long) = hex.toList()
+
+/** Material 3 baseline tonal palettes (the lavender scheme), tones 10 … 99. */
+private val M3Baseline = ColorLibrary({ app.maket.ui.tr("M3 lavender", "M3 лаванда") }, listOf(
+    "Primary" to ramp(0xFF21005D, 0xFF381E72, 0xFF4F378B, 0xFF6750A4, 0xFF7F67BE, 0xFF9A82DB, 0xFFB69DF8, 0xFFD0BCFF, 0xFFEADDFF, 0xFFF6EDFF, 0xFFFFFBFE),
+    "Secondary" to ramp(0xFF1D192B, 0xFF332D41, 0xFF4A4458, 0xFF625B71, 0xFF7A7289, 0xFF958DA5, 0xFFB0A7C0, 0xFFCCC2DC, 0xFFE8DEF8, 0xFFF6EDFF, 0xFFFFFBFE),
+    "Tertiary" to ramp(0xFF31111D, 0xFF492532, 0xFF633B48, 0xFF7D5260, 0xFF986977, 0xFFB58392, 0xFFD29DAC, 0xFFEFB8C8, 0xFFFFD8E4, 0xFFFFECF1, 0xFFFFFBFA),
+    "Error" to ramp(0xFF410E0B, 0xFF601410, 0xFF8C1D18, 0xFFB3261E, 0xFFDC362E, 0xFFE46962, 0xFFEC928E, 0xFFF2B8B5, 0xFFF9DEDC, 0xFFFCEEEE, 0xFFFFFBF9),
+    "Neutral" to ramp(0xFF1C1B1F, 0xFF313033, 0xFF484649, 0xFF605D62, 0xFF787579, 0xFF939094, 0xFFAEAAAE, 0xFFC9C5CA, 0xFFE6E1E5, 0xFFF4EFF4, 0xFFFFFBFE),
+    "Neutral variant" to ramp(0xFF1D1A22, 0xFF322F37, 0xFF49454F, 0xFF605D66, 0xFF79747E, 0xFF938F99, 0xFFAEA9B4, 0xFFCAC4D0, 0xFFE7E0EC, 0xFFF5EEFA, 0xFFFFFBFE),
+))
+
+/** M3 accent hues as tonal ramps — lavender first, then the rest of the wheel. */
+private val M3Accents = ColorLibrary({ app.maket.ui.tr("Accents", "Акценты") }, listOf(
+    "Lavender" to 0xFF8E6FD8, "Violet" to 0xFF7B4FD6, "Indigo" to 0xFF4F5BD5, "Blue" to 0xFF2F6FE4, "Sky" to 0xFF2196D3,
+    "Teal" to 0xFF1A9A8A, "Green" to 0xFF3A9A47, "Lime" to 0xFF8BAA1F, "Amber" to 0xFFE0A100, "Orange" to 0xFFE8711A,
+    "Red" to 0xFFD93A32, "Pink" to 0xFFD8437F, "Rose" to 0xFFC2577A,
+).map { (n, c) -> n to tonalRamp(c) })
+
+/** Classic Material palette, shades 50 … 900. */
+private val Material2 = ColorLibrary({ "Material" }, listOf(
+    "Red" to ramp(0xFFFFEBEE, 0xFFFFCDD2, 0xFFEF9A9A, 0xFFE57373, 0xFFEF5350, 0xFFF44336, 0xFFE53935, 0xFFD32F2F, 0xFFC62828, 0xFFB71C1C).reversed(),
+    "Purple" to ramp(0xFFF3E5F5, 0xFFE1BEE7, 0xFFCE93D8, 0xFFBA68C8, 0xFFAB47BC, 0xFF9C27B0, 0xFF8E24AA, 0xFF7B1FA2, 0xFF6A1B9A, 0xFF4A148C).reversed(),
+    "Deep purple" to ramp(0xFFEDE7F6, 0xFFD1C4E9, 0xFFB39DDB, 0xFF9575CD, 0xFF7E57C2, 0xFF673AB7, 0xFF5E35B1, 0xFF512DA8, 0xFF4527A0, 0xFF311B92).reversed(),
+    "Indigo" to ramp(0xFFE8EAF6, 0xFFC5CAE9, 0xFF9FA8DA, 0xFF7986CB, 0xFF5C6BC0, 0xFF3F51B5, 0xFF3949AB, 0xFF303F9F, 0xFF283593, 0xFF1A237E).reversed(),
+    "Blue" to ramp(0xFFE3F2FD, 0xFFBBDEFB, 0xFF90CAF9, 0xFF64B5F6, 0xFF42A5F5, 0xFF2196F3, 0xFF1E88E5, 0xFF1976D2, 0xFF1565C0, 0xFF0D47A1).reversed(),
+    "Teal" to ramp(0xFFE0F2F1, 0xFFB2DFDB, 0xFF80CBC4, 0xFF4DB6AC, 0xFF26A69A, 0xFF009688, 0xFF00897B, 0xFF00796B, 0xFF00695C, 0xFF004D40).reversed(),
+    "Green" to ramp(0xFFE8F5E9, 0xFFC8E6C9, 0xFFA5D6A7, 0xFF81C784, 0xFF66BB6A, 0xFF4CAF50, 0xFF43A047, 0xFF388E3C, 0xFF2E7D32, 0xFF1B5E20).reversed(),
+    "Amber" to ramp(0xFFFFF8E1, 0xFFFFECB3, 0xFFFFE082, 0xFFFFD54F, 0xFFFFCA28, 0xFFFFC107, 0xFFFFB300, 0xFFFFA000, 0xFFFF8F00, 0xFFFF6F00).reversed(),
+    "Deep orange" to ramp(0xFFFBE9E7, 0xFFFFCCBC, 0xFFFFAB91, 0xFFFF8A65, 0xFFFF7043, 0xFFFF5722, 0xFFF4511E, 0xFFE64A19, 0xFFD84315, 0xFFBF360C).reversed(),
+    "Blue grey" to ramp(0xFFECEFF1, 0xFFCFD8DC, 0xFFB0BEC5, 0xFF90A4AE, 0xFF78909C, 0xFF607D8B, 0xFF546E7A, 0xFF455A64, 0xFF37474F, 0xFF263238).reversed(),
+))
+
+private val Greys = ColorLibrary({ app.maket.ui.tr("Greys", "Серые") }, listOf(
+    "Grey" to (0..10).map { k -> val v = (k * 25.5f).toInt().coerceIn(0, 255).toLong(); 0xFF000000 or (v shl 16) or (v shl 8) or v },
+    "Warm" to (0..10).map { k -> Color.hsv(30f, 0.06f, (k / 10f).coerceIn(0.04f, 1f)).toArgbLong() },
+    "Cool" to (0..10).map { k -> Color.hsv(250f, 0.07f, (k / 10f).coerceIn(0.04f, 1f)).toArgbLong() },
+))
+
+private fun tonalRamp(c: Long): List<Long> {
+    val hsv = c.toColor().toHsv()
+    // 11 tones like M3: deep → pale, saturation eased at both ends
+    return listOf(0.12f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.88f, 0.94f, 0.98f).map { l ->
+        val v = if (l < 0.5f) 0.25f + l * 1.5f else 1f
+        val sMul = if (l < 0.5f) 1f else (1f - (l - 0.5f) * 1.85f).coerceAtLeast(0.06f)
+        Color.hsv(hsv.h.coerceIn(0f, 359.99f), (hsv.s * sMul).coerceIn(0f, 1f), v.coerceIn(0f, 1f)).toArgbLong()
+    }
+}
+
+val ColorLibraries: List<ColorLibrary> = listOf(M3Baseline, M3Accents, Material2, Greys)
+
+/**
+ * Colour libraries: a chip row to switch, then compact tonal strips — each ramp is one connected bar,
+ * the selected colour is marked with a ring.
+ */
+@Composable
+fun ColorLibraries(current: Long, onPick: (Long) -> Unit) {
+    var lib by remember { mutableStateOf(0) }
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(app.maket.ui.tr("Libraries", "Библиотеки"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ColorLibraries.forEachIndexed { i, l ->
+                app.maket.ui.components.TonalChip(selected = i == lib, onClick = { lib = i }, label = { Text(l.title()) })
+            }
+        }
+        ColorLibraries[lib].ramps.forEach { (_, tones) -> TonalStrip(tones, current, onPick) }
+    }
+}
+
+@Composable
+private fun TonalStrip(tones: List<Long>, current: Long, onPick: (Long) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(14.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        tones.forEach { c ->
+            val on = (c and 0xFFFFFF) == (current and 0xFFFFFF)
+            Box(
+                Modifier.weight(1f).fillMaxSize().background(c.toColor())
+                    .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); onPick(c) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (c.toColor().luminanceApprox() > 0.5f) Color.Black else Color.White))
+            }
+        }
     }
 }

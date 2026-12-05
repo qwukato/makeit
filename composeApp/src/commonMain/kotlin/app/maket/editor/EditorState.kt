@@ -212,6 +212,9 @@ class EditorState(initial: Document) {
     var viewTarget by mutableStateOf<ViewTarget?>(null)
 
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Messages whose snackbar offers "Undo" (deletions). */
+    val undoableMessages = mutableSetOf<String>()
     val imageCache = ImageCache()
     var measurer: TextMeasurer? = null
     var initialFitDone = false
@@ -520,6 +523,28 @@ class EditorState(initial: Document) {
                     val f = n.fills.lastOrNull { it.visible } ?: continue
                     val c = if (f.type == FillType.SOLID) f.color else f.stops.firstOrNull()?.color ?: f.color
                     if (((c ushr 24) and 0xFF) >= 0x80L) return c
+                }
+            }
+            return null
+        }
+        return visit(t[null].orEmpty()) ?: page.background.takeIf { it != 0L } ?: if (canvasIsDark) 0xFF1E1E1E else 0xFFF0F0F0
+    }
+
+    /** Active eyedropper: the next tap on the canvas picks a colour and hands it here. */
+    var eyedropper by mutableStateOf<((Long) -> Unit)?>(null)
+
+    /** Colour under [world] for the eyedropper: top-most visible fill, text included. */
+    fun colorAt(world: Offset): Long {
+        val t = tree
+        fun visit(children: List<Node>): Long? {
+            for (n in children.asReversed()) {
+                if (!n.visible) continue
+                val inside = if (n.type == NodeType.TEXT) n.hitSelf(world, 0f) else n.hitSelf(world, 0f)
+                if (n.isContainer && (!n.clip || inside)) visit(t[n.id].orEmpty())?.let { return it }
+                if (inside) {
+                    val f = n.fills.lastOrNull { it.visible }
+                    if (f != null) return if (f.type == FillType.SOLID) f.color else f.stops.firstOrNull()?.color ?: f.color
+                    n.strokes.lastOrNull { it.visible }?.let { return it.color }
                 }
             }
             return null
@@ -1326,7 +1351,9 @@ class EditorState(initial: Document) {
         commit(nodes.removeWithDescendants(selection))
         selection = emptySet()
         dockOpen = false
-        toast(if (n == 1) tr("Deleted", "Удалено") else tr("Deleted $n layers", "Удалено слоёв: $n"))
+        val msg = if (n == 1) tr("Deleted", "Удалено") else tr("Deleted $n layers", "Удалено слоёв: $n")
+        undoableMessages += msg
+        toast(msg)
         app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
     }
 

@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.derivedStateOf
 import app.maket.ui.components.fadingEdges
@@ -714,6 +715,17 @@ private fun PaintEditor(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HexField(color, { onColor(it, "$keyPrefix-hex") }, onCustom, Modifier.weight(1f))
+        // Eyedropper: pick any colour from the canvas
+        val picking = state.eyedropper != null
+        IconButton(
+            onClick = {
+                Haptics.play(Haptic.CLICK)
+                state.eyedropper = if (picking) null else { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-eyedropper") }
+            },
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (picking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            Icon(Icons.Outlined.Colorize, tr("Eyedropper", "Пипетка"), Modifier.size(20.dp), tint = if (picking) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+        }
         NumberField("", alphaPercent(color), { a -> onColor(withAlpha(color, a), "$keyPrefix-alpha") }, Modifier.width(72.dp), min = 0f, max = 100f, suffix = "%")
         if (controls) {
             IconButton(onClick = onToggle, modifier = Modifier.size(36.dp)) {
@@ -725,7 +737,9 @@ private fun PaintEditor(
         }
     }
     if (inline) InlineColorPicker(color, onColor, keyPrefix)
-    SwatchStrip(state, color, onPick = { c -> onColor((c and 0x00FFFFFF) or (color and 0xFF000000).let { if (it == 0L) 0xFF000000 else it }, "$keyPrefix-swatch") }, onCustom = onCustom)
+    val keepAlpha: (Long) -> Long = { c -> (c and 0x00FFFFFF) or (color and 0xFF000000).let { if (it == 0L) 0xFF000000 else it } }
+    SwatchStrip(state, color, onPick = { c -> onColor(keepAlpha(c), "$keyPrefix-swatch") }, onCustom = onCustom)
+    if (inline) Box(Modifier.padding(horizontal = H)) { ColorLibraries(color) { c -> onColor(keepAlpha(c), "$keyPrefix-lib") } }
 }
 
 @Composable
@@ -1873,10 +1887,12 @@ private val FontWeights = listOf(
 private fun WeightPicker(n: Node, onPick: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    val current = FontWeights.minBy { kotlin.math.abs(it.first - n.fontWeight) }.first
+    val supported = n.availableWeights()
+    val weights = FontWeights.filter { it.first in supported }.ifEmpty { FontWeights.filter { it.first == 400 } }
+    val current = weights.minBy { kotlin.math.abs(it.first - n.fontWeight) }.first
     val fam = FontRegistry.family(n.fontFamily) ?: n.font.family()
-    LaunchedEffect(n.id) {
-        val i = FontWeights.indexOfFirst { it.first == current }
+    LaunchedEffect(n.id, n.fontFamily, n.font) {
+        val i = weights.indexOfFirst { it.first == current }
         if (i > 1) list.scrollToItem(i - 1)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1890,8 +1906,8 @@ private fun WeightPicker(n: Node, onPick: (Int) -> Unit) {
             contentPadding = PaddingValues(horizontal = H),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(FontWeights.size) { i ->
-                val (w, names) = FontWeights[i]
+            items(weights.size, key = { weights[it].first }) { i ->
+                val (w, _) = weights[i]
                 val on = w == current
                 val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "w-bg")
                 val fg by androidx.compose.animation.animateColorAsState(if (on) colors.onPrimary else colors.onSurface, label = "w-fg")

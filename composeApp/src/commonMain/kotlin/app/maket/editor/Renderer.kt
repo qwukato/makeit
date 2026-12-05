@@ -603,8 +603,11 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                 val fills = node.fills.filter { it.visible }
                 fills.forEachIndexed { i, f ->
                     val b = f.brush(node.copy(x = 0f, y = 0f)) // text brushes live in the layout's own coordinates
-                    if (b != null) drawText(layout, brush = b, topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
-                    else drawText(layout, color = f.color.toColor(), topLeft = tl, alpha = alpha, shadow = if (i == 0) sh else null)
+                    // Paragraph paint is sticky on Android: unset style/shadow keep the previous draw's values,
+                    // so every call states them explicitly (otherwise text stays outlined after a stroke draw)
+                    val shadow = (if (i == 0) sh else null) ?: androidx.compose.ui.graphics.Shadow.None
+                    if (b != null) drawText(layout, brush = b, topLeft = tl, alpha = alpha, shadow = shadow, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
+                    else drawText(layout, color = f.color.toColor(), topLeft = tl, alpha = alpha, shadow = shadow, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
                 }
                 val strokes = node.strokes.filter { it.visible && it.width > 0f }
                 if (strokes.isNotEmpty()) {
@@ -617,11 +620,11 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     )
                     drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint())
                     strokes.forEach { s ->
-                        drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, drawStyle = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                        drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round))
                     }
                     // The letters, composited with DstOut, erase the stroke inside them
                     drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint().apply { blendMode = androidx.compose.ui.graphics.BlendMode.DstOut })
-                    drawText(layout, color = Color.Black, topLeft = tl)
+                    drawText(layout, color = Color.Black, topLeft = tl, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
                     drawContext.canvas.restore()
                     drawContext.canvas.restore()
                 }
