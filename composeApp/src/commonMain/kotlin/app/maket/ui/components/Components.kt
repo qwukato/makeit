@@ -164,6 +164,8 @@ fun NumberField(
     step: Float = 1f,
     suffix: String = "",
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    onFocus: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
@@ -249,12 +251,13 @@ fun NumberField(
     ) {
         Box(
             Modifier
-                .then(if (label.isEmpty()) Modifier.width(12.dp) else Modifier.widthIn(min = 32.dp).padding(start = 12.dp, end = 6.dp))
+                .then(if (label.isEmpty() && leading == null) Modifier.width(12.dp) else Modifier.widthIn(min = 32.dp).padding(start = 12.dp, end = 6.dp))
                 .fillMaxHeight()
                 .pointerHoverIcon(PointerIcon.Hand),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+            if (leading != null) leading()
+            else Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
         }
         BasicTextField(
             value = text,
@@ -273,7 +276,10 @@ fun NumberField(
                 .padding(end = 8.dp)
                 .onFocusChanged {
                     if (focused && !it.isFocused) commit()
-                    if (!focused && it.isFocused) text = text.copy(selection = TextRange(0, text.text.length))
+                    if (!focused && it.isFocused) {
+                        text = text.copy(selection = TextRange(0, text.text.length))
+                        onFocus?.invoke()
+                    }
                     focused = it.isFocused
                 }
                 .onPreviewKeyEvent { e ->

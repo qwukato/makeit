@@ -1,0 +1,166 @@
+package app.maket.editor
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The phone's layers drawer. Unlike the stock modal drawer it can be pulled out from anywhere —
+ * the bottom toolbar feeds its swipe in through [toolbarConnection], so the panel follows the finger.
+ */
+@Stable
+class SideDrawerState(private val scope: CoroutineScope) {
+    val progress = Animatable(0f)
+    internal var widthPx by mutableFloatStateOf(1f)
+    private var dragValue = 0f
+    private var dragging by mutableStateOf(false)
+
+    val isOpen: Boolean get() = progress.targetValue > 0.5f || progress.value > 0.01f
+    val isVisible: Boolean get() = dragging || progress.value > 0f || progress.isRunning
+
+    private val motion = spring<Float>(dampingRatio = 1f, stiffness = 520f)
+
+    suspend fun open() = progress.animateTo(1f, motion)
+    suspend fun close() = progress.animateTo(0f, motion)
+
+    fun drag(px: Float) {
+        if (!dragging) {
+            dragging = true
+            dragValue = progress.value
+        }
+        dragValue = (dragValue + px / widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val v = dragValue
+        scope.launch { progress.snapTo(v) }
+    }
+
+    fun settle(velocityPx: Float) {
+        if (!dragging) return
+        dragging = false
+        val v = velocityPx / widthPx.coerceAtLeast(1f)
+        val target = when {
+            v > 1.2f -> 1f
+            v < -1.2f -> 0f
+            dragValue > 0.5f -> 1f
+            else -> 0f
+        }
+        if (target == 1f && progress.value < 1f) app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+        scope.launch { progress.animateTo(target, motion, initialVelocity = v) }
+    }
+
+    /**
+     * Attach to the bottom toolbar: a rightward swipe the toolbar can't use (its tools are already
+     * scrolled to the start) pulls the drawer out under the finger; swiping back pushes it in again.
+     */
+    val toolbarConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            // While the drawer is being pulled, every horizontal move belongs to it
+            if (dragging && source == NestedScrollSource.UserInput) {
+                drag(available.x)
+                return Offset(available.x, 0f)
+            }
+            return Offset.Zero
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.UserInput && available.x > 0.5f && !isOpenForGesture()) {
+                drag(available.x)
+                return Offset(available.x, 0f)
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (!dragging) return Velocity.Zero
+            settle(available.x)
+            return available
+        }
+    }
+
+    private fun isOpenForGesture() = progress.value >= 1f && !dragging
+}
+
+@Composable
+fun rememberSideDrawerState(): SideDrawerState {
+    val scope = rememberCoroutineScope()
+    return remember { SideDrawerState(scope) }
+}
+
+@Composable
+fun SideDrawer(
+    state: SideDrawerState,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    drawerContent: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        content()
+        if (state.isVisible) {
+            val dragState = rememberDraggableState { delta -> state.drag(delta) }
+            // Scrim: tap or swipe left to close
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = state.progress.value.coerceIn(0f, 1f) }
+                    .background(Color.Black.copy(alpha = 0.32f))
+                    .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } }
+                    .draggable(dragState, Orientation.Horizontal, onDragStopped = { v -> state.settle(v) }),
+            )
+            val sheetW = min(320.dp, maxWidth - 56.dp)
+            Box(
+                Modifier
+                    .width(sheetW + 8.dp)
+                    .fillMaxHeight()
+                    .onSizeChanged { state.widthPx = it.width.toFloat() }
+                    .graphicsLayer { translationX = -size.width * (1f - state.progress.value.coerceIn(0f, 1f)) }
+                    .draggable(dragState, Orientation.Horizontal, onDragStopped = { v -> state.settle(v) }),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(cornerRadius),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp).fillMaxSize(),
+                ) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) { drawerContent() }
+                }
+            }
+        }
+    }
+}

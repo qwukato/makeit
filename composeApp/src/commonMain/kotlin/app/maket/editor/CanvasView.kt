@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -1022,7 +1023,30 @@ private fun DrawScope.drawOverlays(
 
     // Smart guides
     state.guides.forEach { g ->
-        if (g.a == g.b) {
+        if (g.kind == 1) {
+            // Equal-spacing marker: the gap with end ticks and its size in a pill, like Figma
+            val a = state.toScreen(g.a)
+            val b = state.toScreen(g.b)
+            val horizontal = kotlin.math.abs(b.x - a.x) >= kotlin.math.abs(b.y - a.y)
+            val t = 4f * d
+            drawLine(guideColor, a, b, 1f * d)
+            if (horizontal) {
+                drawLine(guideColor, Offset(a.x, a.y - t), Offset(a.x, a.y + t), 1f * d)
+                drawLine(guideColor, Offset(b.x, b.y - t), Offset(b.x, b.y + t), 1f * d)
+            } else {
+                drawLine(guideColor, Offset(a.x - t, a.y), Offset(a.x + t, a.y), 1f * d)
+                drawLine(guideColor, Offset(b.x - t, b.y), Offset(b.x + t, b.y), 1f * d)
+            }
+            g.label?.let { label ->
+                val tl = measurer.measure(label, labelStyle.copy(color = if (guideColor.luminance() > 0.5f) Color.Black else Color.White))
+                val pw = tl.size.width + 10f * d
+                val ph = tl.size.height + 2f * d
+                val c = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+                val o = if (horizontal) Offset(c.x - pw / 2f, c.y + 6f * d) else Offset(c.x + 6f * d, c.y - ph / 2f)
+                drawRoundRect(guideColor, o, Size(pw, ph), androidx.compose.ui.geometry.CornerRadius(ph / 2f))
+                drawText(tl, topLeft = Offset(o.x + 5f * d, o.y + 1f * d))
+            }
+        } else if (g.a == g.b) {
             // Point magnet marker
             val p = state.toScreen(g.a)
             val r = 5f * d

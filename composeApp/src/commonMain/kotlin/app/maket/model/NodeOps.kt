@@ -280,12 +280,38 @@ fun Node.flipped(horizontal: Boolean, around: Rect): Node {
     val pts = points.map {
         if (horizontal) it.copy(x = w - it.x, ix = -it.ix, ox = -it.ox) else it.copy(y = h - it.y, iy = -it.iy, oy = -it.oy)
     }
+    // Mirroring in world space: M·R(r) = R(-r)·M, so the angle flips and the mirror moves into the layer's own space
+    val boxy = type == NodeType.RECT || type == NodeType.FRAME || type == NodeType.IMAGE
+    // Corner order is TL, TR, BR, BL
+    val radii = if (boxy && cornerRadii.size == 4) {
+        if (horizontal) listOf(cornerRadii[1], cornerRadii[0], cornerRadii[3], cornerRadii[2])
+        else listOf(cornerRadii[3], cornerRadii[2], cornerRadii[1], cornerRadii[0])
+    } else cornerRadii
+    val symmetric = type == NodeType.POLYGON || type == NodeType.STAR
+    val rot = when {
+        // Regular polygons and stars are symmetric about their vertical axis: a vertical flip is a half turn
+        symmetric && !horizontal -> normalizeAngle(180f - rotation)
+        rotation == 0f -> 0f
+        else -> normalizeAngle(-rotation)
+    }
+    val mirrorsContent = type == NodeType.TEXT || type == NodeType.IMAGE
+    fun Pt.m() = if (horizontal) copy(x = 1f - x) else copy(y = 1f - y)
     return copy(
         x = nc.x - w / 2f,
         y = nc.y - h / 2f,
         points = pts,
         segs = segs.mirrored(horizontal, w, h),
-        rotation = if (rotation == 0f) 0f else normalizeAngle(-rotation),
+        rotation = rot,
+        cornerRadii = radii,
+        flipX = if (mirrorsContent && horizontal) !flipX else flipX,
+        flipY = if (mirrorsContent && !horizontal) !flipY else flipY,
+        fills = fills.map { f ->
+            if (f.type == FillType.SOLID) f
+            else f.copy(
+                angle = if (horizontal) normalizeAngle(180f - f.angle) else normalizeAngle(-f.angle),
+                from = f.from?.m(), to = f.to?.m(),
+            )
+        },
     )
 }
 

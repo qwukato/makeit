@@ -139,9 +139,10 @@ private fun paintAttrs(n: Node, open: Boolean): String {
 }
 
 private fun transformAttr(n: Node): String {
-    if (n.rotation == 0f) return ""
+    if (n.rotation == 0f && !n.flipX && !n.flipY) return ""
     val c = n.center()
-    return " transform=\"rotate(${n.rotation.s()} ${c.x.s()} ${c.y.s()})\""
+    val mirror = if (n.flipX || n.flipY) " translate(${c.x.s()} ${c.y.s()}) scale(${if (n.flipX) "-1" else "1"} ${if (n.flipY) "-1" else "1"}) translate(${(-c.x).s()} ${(-c.y).s()})" else ""
+    return " transform=\"rotate(${n.rotation.s()} ${c.x.s()} ${c.y.s()})$mirror\""
 }
 
 private fun StringBuilder.svgNode(n: Node, tree: Map<String?, List<Node>>, doc: Document, defs: StringBuilder) {

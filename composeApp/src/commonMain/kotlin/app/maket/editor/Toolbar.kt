@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -270,13 +271,15 @@ fun BottomBar(
     onInsert: () -> Unit,
     moreMenu: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    edgeSwipe: androidx.compose.ui.input.nestedscroll.NestedScrollConnection? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BoxWithConstraints {
             val maxBar = maxWidth - 56.dp - 12.dp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = maxBar).height(64.dp)) {
+                Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = maxBar).height(64.dp)
+                    .then(if (edgeSwipe != null && !showSelection) Modifier.nestedScroll(edgeSwipe) else Modifier)) {
                     AnimatedContent(
                         targetState = showSelection,
                         transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },

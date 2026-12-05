@@ -90,15 +90,14 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material.icons.outlined.FormatPaint
+import androidx.compose.material.icons.outlined.AutoAwesomeMotion
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -109,7 +108,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,7 +176,7 @@ fun EditorScreen(
     val snackbar = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
     val rootFocus = remember { FocusRequester() }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val drawer = rememberSideDrawerState()
     var renamingDoc by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(true) }
@@ -423,6 +421,8 @@ fun EditorScreen(
                             onInsertImage = ::insertImage,
                             onInsert = { inserting = true },
                             moreMenu = { dismiss -> ActionMenu(state, compact = true, onDismiss = dismiss, onInsertImage = ::insertImage) },
+                            // Swipe right on the tools (already at the start) pulls the layers drawer out under the finger
+                            edgeSwipe = if (expanded) null else drawer.toolbarConnection,
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
                     }
@@ -466,19 +466,11 @@ fun EditorScreen(
         if (expanded) {
             content()
         } else {
-            ModalNavigationDrawer(
-                drawerState = drawer,
-                gesturesEnabled = drawer.isOpen,
-                drawerContent = {
-                    ModalDrawerSheet(
-                        modifier = Modifier.width(320.dp).padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-                        // Concentric with the phone's screen corners: same curve, 8 dp inside
-                        drawerShape = RoundedCornerShape((app.maket.platform.deviceCornerRadius() - 8.dp).coerceAtLeast(20.dp)),
-                        windowInsets = WindowInsets.systemBars,
-                    ) {
-                        LayersPanel(state, Modifier.fillMaxSize(), onItemChosen = { scope.launch { drawer.close() } })
-                    }
-                },
+            SideDrawer(
+                drawer,
+                // Concentric with the phone's screen corners: same curve, 8 dp inside
+                cornerRadius = (app.maket.platform.deviceCornerRadius() - 8.dp).coerceAtLeast(20.dp),
+                drawerContent = { LayersPanel(state, Modifier.fillMaxSize(), onItemChosen = { scope.launch { drawer.close() } }) },
                 content = content,
             )
         }
@@ -523,7 +515,7 @@ private fun FloatingTopBar(
                 Spacer(Modifier.width(6.dp))
                 val backInteraction = remember { MutableInteractionSource() }
                 Box(
-                    Modifier.size(40.dp).pressScale(backInteraction, 0.9f).clip(CircleShape).background(colors.surfaceContainerHighest)
+                    Modifier.size(44.dp).pressScale(backInteraction, 0.9f).clip(CircleShape).background(colors.surfaceContainerHighest)
                         .clickable(interactionSource = backInteraction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onBack() })
                         .semantics { contentDescription = tr("Back to files", "К файлам") },
                     contentAlignment = Alignment.Center,
@@ -544,8 +536,8 @@ private fun FloatingTopBar(
             }
         }
         FloatingPill {
-            Spacer(Modifier.width(4.dp))
-            Spacer(Modifier.width(4.dp))
+            // Same 6 dp inset on every side, so the group's round ends sit concentric with the pill
+            Spacer(Modifier.width(6.dp))
             // Undo / redo as one connected pair
             app.maket.ui.components.ConnectedIcons(
                 listOfNotNull(
@@ -553,11 +545,18 @@ private fun FloatingTopBar(
                     app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить"), enabled = state.canRedo, onClick = { state.redo() }),
                     if (expanded) app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = { state.finishTextEditing(); state.presenting = true }) else null,
                 ),
-                height = 40.dp, fill = false, itemWidth = 46.dp,
+                height = 44.dp, fill = false, itemWidth = 48.dp,
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(2.dp))
             Box {
-                TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
+                val moreInteraction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.size(44.dp).pressScale(moreInteraction, 0.9f).clip(CircleShape)
+                        .background(if (more) colors.secondaryContainer else Color.Transparent)
+                        .clickable(interactionSource = moreInteraction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); more = true })
+                        .semantics { contentDescription = tr("More", "Ещё") },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.MoreVert, null, Modifier.size(22.dp)) }
                 DropdownMenu(
                     expanded = more, onDismissRequest = { more = false },
                     shape = RoundedCornerShape(24.dp), containerColor = colors.surfaceContainerHigh,
@@ -583,7 +582,7 @@ private fun FloatingTopBar(
                     }
                 }
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
         }
     }
 }
@@ -697,6 +696,14 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
                 app.maket.ui.components.ConnectedIcon(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) }),
             ), height = 34.dp, fill = false, itemWidth = 30.dp)
         }
+        // Figma's copy / paste properties
+        MenuRow(Icons.Outlined.FormatPaint, tr("Style", "Стиль")) {
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy style", "Копировать стиль"), onClick = act { state.copyStyle() }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste style", "Вставить стиль"), enabled = state.styleSource != null, onClick = act { state.pasteStyle() }),
+            ), height = 34.dp, fill = false, itemWidth = 40.dp)
+        }
+        if (single != null) MenuRow(Icons.Outlined.AutoAwesomeMotion, tr("Select matching", "Выделить похожие"), onClick = act { state.selectMatching() })
         MenuRow(MaketIcons.Components, tr("Create component", "Создать компонент"), onClick = act { state.saveSelectionAsComponent() })
     }
 }
@@ -973,9 +980,9 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         when (e.key) {
             Key.Z -> if (shift) state.redo() else state.undo()
             Key.Y -> state.redo()
-            Key.C -> state.copy()
+            Key.C -> if (alt) state.copyStyle() else state.copy()
             Key.X -> state.cut()
-            Key.V -> state.paste()
+            Key.V -> if (alt) state.pasteStyle() else state.paste()
             Key.D -> state.duplicate()
             Key.K -> if (alt) state.saveSelectionAsComponent() else return false
             Key.M -> if (alt) state.useAsMask() else return false
@@ -1105,20 +1112,21 @@ private fun CompactSnackbar(data: androidx.compose.material3.SnackbarData) {
 private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: Boolean) {
     val colors = MaterialTheme.colorScheme
     var zoomMenu by remember { mutableStateOf(false) }
-    Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 3.dp, modifier = Modifier.height(52.dp)) {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 3.dp, modifier = Modifier.height(56.dp)) {
+        // 6 dp inset on every side: the connected group's round ends are concentric with the pill
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             app.maket.ui.components.ConnectedIcons(listOf(
                 app.maket.ui.components.ConnectedIcon(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), selected = layersOn, onClick = { onLayers() }),
                 app.maket.ui.components.ConnectedIcon(MaketIcons.Components, tr("Components", "Компоненты"), selected = state.libraryOpen, onClick = {
                     state.libraryOpen = !state.libraryOpen
                     if (state.libraryOpen) state.dockOpen = false
                 }),
-            ), height = 40.dp, fill = false, itemWidth = 48.dp)
-            Spacer(Modifier.width(2.dp))
-            VerticalDivider(Modifier.height(22.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
+            ), height = 44.dp, fill = false, itemWidth = 50.dp)
             Box {
                 Box(
-                    Modifier.height(44.dp).clip(CircleShape).clickable { zoomMenu = true }.padding(horizontal = 12.dp),
+                    Modifier.padding(start = 2.dp).height(44.dp).widthIn(min = 64.dp).clip(CircleShape)
+                        .background(if (zoomMenu) colors.secondaryContainer else Color.Transparent)
+                        .clickable { Haptics.play(Haptic.TICK); zoomMenu = true }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)

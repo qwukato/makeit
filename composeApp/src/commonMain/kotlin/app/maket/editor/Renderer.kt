@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -463,6 +464,7 @@ fun DrawScope.drawImageNode(node: Node, env: RenderEnv, alpha: Float) {
     val path = node.outline()
     val filter = node.imageColorFilter()
     clipPath(path) {
+      scale(if (node.flipX) -1f else 1f, if (node.flipY) -1f else 1f, node.center()) {
         if (bmp == null) {
             drawRect(Color(0xFFE6E0E9), Offset(node.x, node.y), Size(node.w, node.h), alpha = alpha)
         } else {
@@ -496,6 +498,7 @@ fun DrawScope.drawImageNode(node: Node, env: RenderEnv, alpha: Float) {
                 }
             }
         }
+      }
     }
 }
 
@@ -606,11 +609,12 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
         }
         NodeType.TEXT -> {
             if (node.id == env.hiddenTextId) return
-            rotate(node.rotation, c) {
+            rotate(node.rotation, c) { scale(if (node.flipX) -1f else 1f, if (node.flipY) -1f else 1f, c) {
                 val layout = env.measurer.layoutNode(node)
                 val tl = Offset(node.x, node.y)
                 val sh = fx.firstOrNull { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }?.let {
-                    androidx.compose.ui.graphics.Shadow(it.color.toColor(), Offset(it.x, it.y), it.blur)
+                    // The mirror would flip the shadow too; keep it falling the same way as everywhere else
+                    androidx.compose.ui.graphics.Shadow(it.color.toColor(), Offset(if (node.flipX) -it.x else it.x, if (node.flipY) -it.y else it.y), it.blur)
                 }
                 val fills = node.fills.filter { it.visible }
                 fills.forEachIndexed { i, f ->
@@ -640,7 +644,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     drawContext.canvas.restore()
                     drawContext.canvas.restore()
                 }
-            }
+            } }
         }
         NodeType.IMAGE -> {
             val path = node.outline()

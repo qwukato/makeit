@@ -144,6 +144,9 @@ data class Node(
     val w: Float = 100f,
     val h: Float = 100f,
     val rotation: Float = 0f,
+    /** Mirrored content for layers whose geometry can't be mirrored in data (text, images). */
+    val flipX: Boolean = false,
+    val flipY: Boolean = false,
     val opacity: Float = 1f,
     val visible: Boolean = true,
     val locked: Boolean = false,

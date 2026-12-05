@@ -122,7 +122,8 @@ enum class SelectMode {
 val ShapeTools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
 val DrawTools = listOf(Tool.PEN, Tool.PENCIL)
 
-data class Guide(val a: Offset, val b: Offset)
+/** A smart guide in world space. kind 0 = alignment line (a == b: point magnet), 1 = equal-spacing gap with [label]. */
+data class Guide(val a: Offset, val b: Offset, val kind: Int = 0, val label: String? = null)
 
 /** A selection handle: hx/hy in -1..1 tell which edges move. */
 data class Handle(val rotate: Boolean, val hx: Int, val hy: Int)
@@ -195,6 +196,8 @@ class EditorState(initial: Document) {
     var editingPoint by mutableStateOf<Int?>(null)
     /** Corner highlighted in the Corners section (per-corner radius). */
     var cornerFocus by mutableStateOf<Int?>(null)
+    /** W/H fields keep proportions (the chain between them). */
+    var lockAspect by mutableStateOf(false)
     /** Shape builder session (regions made by overlapping shapes and lines). */
     var shapeBuilder by mutableStateOf<ShapeBuilderSession?>(null)
     /** Space covered by floating chrome, in px — used when fitting content to the screen. */
@@ -677,15 +680,101 @@ class EditorState(initial: Document) {
 
     private data class SnapResult(val dx: Float, val dy: Float, val guides: List<Guide>)
 
+    /** The frame a layer lives in, looking through groups (null = the page). */
+    private fun Map<String, Node>.frameContext(parentId: String?): String? {
+        var p = parentId
+        var guard = 0
+        while (p != null && guard++ < 64) {
+            val n = this[p] ?: return null
+            if (n.type == NodeType.FRAME) return p
+            p = n.parentId
+        }
+        return null
+    }
+
+    /**
+     * Everything a moving layer can snap to, like Figma: every visible layer in the same frame (groups are looked
+     * through, so their children count too) plus the frame itself.
+     */
     private fun snapCandidates(exclude: Set<String>, parentId: String?): List<Rect> {
         val map = nodeMap
-        val parent = parentId?.let { map[it] }
-        val list = nodes.filter { it.parentId == parentId && it.id !in exclude && it.visible }.map { it.bounds() }.toMutableList()
-        if (parent != null && parent.type == NodeType.FRAME) list += parent.bounds()
+        val ctx = map.frameContext(parentId)
+        val list = nodes.filter {
+            it.id !in exclude && it.visible && map.isEffectivelyVisible(it) && map.frameContext(it.parentId) == ctx
+        }.map { it.bounds() }.toMutableList()
+        ctx?.let { map[it] }?.let { list += it.bounds() }
         return list
     }
 
-    private fun computeSnap(moving: Rect, xs: List<Float>, ys: List<Float>, cands: List<Rect>): SnapResult {
+    private class Span(val a0: Float, val a1: Float, val b0: Float, val b1: Float)
+    private fun Rect.span(h: Boolean) = if (h) Span(left, right, top, bottom) else Span(top, bottom, left, right)
+
+    private fun gapGuide(h: Boolean, a0: Float, a1: Float, cross: Float): Guide {
+        val label = (a1 - a0).let { v -> if (abs(v - v.roundToInt()) < 0.05f) "${v.roundToInt()}" else ((v * 10f).roundToInt() / 10f).toString() }
+        return if (h) Guide(Offset(a0, cross), Offset(a1, cross), 1, label) else Guide(Offset(cross, a0), Offset(cross, a1), 1, label)
+    }
+
+    /**
+     * Figma's equal spacing: centres the layer between its neighbours, or repeats a gap that already exists
+     * between two other layers. Returns the shift along the axis, its distance and the gap markers.
+     */
+    private fun spacingSnap(m: Rect, cands: List<Rect>, h: Boolean, th: Float): Triple<Float, Float, List<Guide>>? {
+        val ms = m.span(h)
+        val spans = cands
+            .filterNot { it.left <= m.left + 0.01f && it.right >= m.right - 0.01f && it.top <= m.top + 0.01f && it.bottom >= m.bottom - 0.01f }
+            .map { it.span(h) }
+        if (spans.isEmpty()) return null
+        fun over(s: Span, t: Span) = s.b0 < t.b1 && s.b1 > t.b0
+        fun mid(s: Span, t: Span) = (max(s.b0, t.b0) + min(s.b1, t.b1)) / 2f
+        val row = spans.filter { over(it, ms) }
+        val len = ms.a1 - ms.a0
+        val left = row.filter { it.a0 < ms.a0 && it.a1 <= ms.a0 + len / 2f }.maxByOrNull { it.a1 }
+        val right = row.filter { it.a1 > ms.a1 && it.a0 >= ms.a1 - len / 2f }.minByOrNull { it.a0 }
+        var bestT = 0f
+        var bestDist = th
+        var bestGuides: (() -> List<Guide>)? = null
+        fun consider(t: Float, g: () -> List<Guide>) {
+            val dist = abs(t - ms.a0)
+            if (dist < bestDist) { bestDist = dist; bestT = t; bestGuides = g }
+        }
+        fun moved(t: Float) = Span(t, t + len, ms.b0, ms.b1)
+        if (left != null && right != null) {
+            val g = (right.a0 - left.a1 - len) / 2f
+            if (g >= 0f) {
+                val t = left.a1 + g
+                consider(t) {
+                    val mm = moved(t)
+                    listOf(gapGuide(h, left.a1, mm.a0, mid(left, mm)), gapGuide(h, mm.a1, right.a0, mid(mm, right)))
+                }
+            }
+        }
+        // Gaps that already exist between neighbouring layers
+        for (p in spans) {
+            val q = spans.filter { it !== p && over(it, p) && it.a0 >= p.a1 - 0.01f }.minByOrNull { it.a0 } ?: continue
+            val g = q.a0 - p.a1
+            if (g < 0.5f) continue
+            if (left != null && p !== left) {
+                val t = left.a1 + g
+                consider(t) { val mm = moved(t); listOf(gapGuide(h, left.a1, mm.a0, mid(left, mm)), gapGuide(h, p.a1, q.a0, mid(p, q))) }
+            }
+            if (right != null && q !== right) {
+                val t = right.a0 - g - len
+                consider(t) { val mm = moved(t); listOf(gapGuide(h, mm.a1, right.a0, mid(mm, right)), gapGuide(h, p.a1, q.a0, mid(p, q))) }
+            }
+        }
+        val g = bestGuides ?: return null
+        // Also mark every other pair that already has this same gap, like Figma does
+        val gap = g().first().let { (if (h) it.b.x - it.a.x else it.b.y - it.a.y) }
+        val extra = mutableListOf<Guide>()
+        for (p in spans) {
+            val q = spans.filter { it !== p && over(it, p) && it.a0 >= p.a1 - 0.01f }.minByOrNull { it.a0 } ?: continue
+            if (abs((q.a0 - p.a1) - gap) < 0.05f) extra += gapGuide(h, p.a1, q.a0, mid(p, q))
+        }
+        val all = (g() + extra).distinctBy { listOf(it.a.x.roundToInt(), it.a.y.roundToInt(), it.b.x.roundToInt(), it.b.y.roundToInt()) }
+        return Triple(bestT - ms.a0, bestDist, all)
+    }
+
+    private fun computeSnap(moving: Rect, xs: List<Float>, ys: List<Float>, cands: List<Rect>, spacing: Boolean = false): SnapResult {
         if (!settings.smartGuides || cands.isEmpty()) return SnapResult(0f, 0f, emptyList())
         val th = 6f * density / scale
         var bestDx = 0f
@@ -702,14 +791,26 @@ class EditorState(initial: Document) {
                 if (abs(d) < bestY) { bestY = abs(d); bestDy = d }
             }
         }
-        val snappedX = bestX < th
-        val snappedY = bestY < th
-        val dx = if (snappedX) bestDx else 0f
-        val dy = if (snappedY) bestDy else 0f
+        var snappedX = bestX < th
+        var snappedY = bestY < th
+        var dx = if (snappedX) bestDx else 0f
+        var dy = if (snappedY) bestDy else 0f
+        var gapX: List<Guide> = emptyList()
+        var gapY: List<Guide> = emptyList()
+        if (spacing) {
+            // Equal spacing wins over an edge snap only when it is closer
+            spacingSnap(moving.translate(0f, dy), cands, true, th)?.let { (d, dist, gs) ->
+                if (!snappedX || dist < bestX - 0.01f) { dx = d; snappedX = false; gapX = gs }
+            }
+            spacingSnap(moving.translate(dx, 0f), cands, false, th)?.let { (d, dist, gs) ->
+                if (!snappedY || dist < bestY - 0.01f) { dy = d; snappedY = false; gapY = gs }
+            }
+        }
         val m = moving.translate(dx, dy)
         val guides = mutableListOf<Guide>()
         val eps = 0.01f
-        if (snappedX) {
+        // Alignment lines: every candidate the moved edges now line up with (not only the one that pulled)
+        run {
             val mxs = xs.map { it + dx }
             for (c in cands) for (cx in floatArrayOf(c.left, c.center.x, c.right)) {
                 if (mxs.any { abs(it - cx) < eps }) {
@@ -717,7 +818,7 @@ class EditorState(initial: Document) {
                 }
             }
         }
-        if (snappedY) {
+        run {
             val mys = ys.map { it + dy }
             for (c in cands) for (cy in floatArrayOf(c.top, c.center.y, c.bottom)) {
                 if (mys.any { abs(it - cy) < eps }) {
@@ -725,7 +826,7 @@ class EditorState(initial: Document) {
                 }
             }
         }
-        return SnapResult(dx, dy, guides)
+        return SnapResult(dx, dy, guides + gapX + gapY)
     }
 
     private fun pixel(v: Float) = if (settings.snapToPixels) v.roundToInt().toFloat() else v
@@ -790,16 +891,26 @@ class EditorState(initial: Document) {
         val exclude = mutableSetOf<String>()
         dragIds.forEach { exclude += it; exclude += dragStartNodes.descendantIds(it) }
         val moved = b.translate(d)
+        // Snap against the frame the layer will land in (it is re-parented on drop), like Figma
+        val first = startSel.first()
+        val startParent = first.parentId?.let { startMap[it] }
+        val ctxParent = when {
+            first.parentId == null && first.type == NodeType.FRAME -> null
+            startParent != null && (startParent.type == NodeType.GROUP || startParent.layout != null) -> first.parentId
+            else -> frameAt(world, exclude)?.id
+        }
         val snap = computeSnap(
             moved,
             listOf(moved.left, moved.center.x, moved.right),
             listOf(moved.top, moved.center.y, moved.bottom),
-            snapCandidates(exclude, startSel.first().parentId),
+            snapCandidates(exclude, ctxParent),
+            spacing = true,
         )
         setGuidesWithFeedback(snap.guides)
         d += Offset(snap.dx, snap.dy)
-        // Vector magnet: corners, edge midpoints and path points of rotated / vector shapes
-        if (settings.smartGuides) run {
+        // Vector magnet: corners, edge midpoints and path points of rotated / vector shapes.
+        // Only when nothing lined up already, so it never breaks a clean alignment.
+        if (settings.smartGuides && snap.guides.isEmpty()) run {
             val th = 8f * density / scale
             val movers = startSel.map { it.copy(x = it.x + d.x, y = it.y + d.y) }
             val cands = nodes.filter { it.parentId == startSel.first().parentId && it.id !in exclude && it.visible }
@@ -1376,6 +1487,51 @@ class EditorState(initial: Document) {
         val imgIds = Clipboard.nodes.mapNotNull { it.imageId }.toSet()
         Clipboard.images = document.images.filterKeys { it in imgIds }
         toast(tr("Copied", "Скопировано"))
+    }
+
+    /** Layer whose look "Paste style" applies (fills, strokes, effects, corners, type). */
+    var styleSource by mutableStateOf<Node?>(null)
+
+    fun copyStyle() {
+        val n = selectedNodes.firstOrNull() ?: return
+        styleSource = n
+        toast(tr("Style copied", "Стиль скопирован"))
+    }
+
+    fun pasteStyle() {
+        val s = styleSource ?: return
+        if (selection.isEmpty()) return
+        updateSelected { n ->
+            var r = n.copy(
+                fills = if (n.type == NodeType.GROUP) n.fills else s.fills,
+                strokes = s.strokes, effects = s.effects, shadow = s.shadow,
+                opacity = s.opacity, blend = s.blend,
+            )
+            val boxy = { t: NodeType -> t == NodeType.RECT || t == NodeType.FRAME || t == NodeType.IMAGE }
+            if (boxy(n.type) && boxy(s.type)) r = r.copy(cornerRadius = s.cornerRadius, cornerRadii = s.cornerRadii)
+            if (n.type == NodeType.TEXT && s.type == NodeType.TEXT) r = r.copy(
+                fontSize = s.fontSize, fontWeight = s.fontWeight, italic = s.italic, font = s.font, fontFamily = s.fontFamily,
+                letterSpacing = s.letterSpacing, lineHeight = s.lineHeight, textDecoration = s.textDecoration,
+                textCase = s.textCase, textAlign = s.textAlign,
+            )
+            r
+        }
+        toast(tr("Style pasted", "Стиль применён"))
+    }
+
+    /** Selects every layer of the same kind and colour on the page, like Figma's "Select matching layers". */
+    fun selectMatching() {
+        val ref = selectedNodes.firstOrNull() ?: return
+        val color = ref.fills.firstOrNull { it.visible }?.color
+        val map = nodeMap
+        val found = nodes.filter {
+            it.type == ref.type && map.isEffectivelyVisible(it) && !map.isEffectivelyLocked(it) &&
+                it.fills.firstOrNull { f -> f.visible }?.color == color &&
+                (ref.type != NodeType.TEXT || (it.fontSize == ref.fontSize && it.fontWeight == ref.fontWeight))
+        }.map { it.id }.toSet()
+        if (found.isEmpty()) return
+        selection = found
+        toast(tr("Selected ${found.size}", "Выделено: ${found.size}"))
     }
 
     fun cut() {

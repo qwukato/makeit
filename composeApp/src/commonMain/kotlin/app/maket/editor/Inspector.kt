@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.ui.semantics.contentDescription
@@ -134,6 +136,7 @@ import app.maket.model.LayoutAlign
 import app.maket.model.LayoutDirection
 import app.maket.model.Node
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
 import app.maket.model.normalized
 import app.maket.model.descendantIds
 import androidx.compose.ui.layout.onSizeChanged
@@ -1264,16 +1267,37 @@ private fun LayoutBody(state: EditorState, n: Node, count: Int) {
         NumberField("Y", if (single) n.y else b?.top ?: 0f, { state.setGeometry(y = it) }, Modifier.weight(1f))
     }
     FieldRow {
-        NumberField(tr("W", "Ш"), if (single) n.w else b?.width ?: 0f, { state.setGeometry(w = it) }, Modifier.weight(1f), min = 0f)
-        NumberField(tr("H", "В"), if (single) n.h else b?.height ?: 0f, { state.setGeometry(h = it) }, Modifier.weight(1f), min = 0f, enabled = !(single && n.type == NodeType.TEXT))
+        val cw = if (single) n.w else b?.width ?: 0f
+        val ch = if (single) n.h else b?.height ?: 0f
+        val textBox = single && n.type == NodeType.TEXT
+        NumberField(tr("W", "Ш"), cw, { v ->
+            if (state.lockAspect && cw > 0.01f && !textBox) state.setGeometry(w = v, h = ch * v / cw) else state.setGeometry(w = v)
+        }, Modifier.weight(1f), min = 0f)
+        // Proportions lock between the two sizes, like Figma's chain
+        val lockColors = MaterialTheme.colorScheme
+        val lockBg by animateColorAsState(if (state.lockAspect) lockColors.secondaryContainer else Color.Transparent, label = "lock")
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(lockBg)
+                .clickable(enabled = !textBox) { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.lockAspect = !state.lockAspect }
+                .semantics { contentDescription = tr("Keep proportions", "Сохранять пропорции") },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (state.lockAspect) Icons.Outlined.Link else Icons.Outlined.LinkOff, null, Modifier.size(18.dp),
+                tint = if (state.lockAspect) lockColors.onSecondaryContainer else lockColors.onSurfaceVariant,
+            )
+        }
+        NumberField(tr("H", "В"), ch, { v ->
+            if (state.lockAspect && ch > 0.01f) state.setGeometry(w = cw * v / ch, h = v) else state.setGeometry(h = v)
+        }, Modifier.weight(1f), min = 0f, enabled = !textBox)
     }
     FieldRow {
         NumberField("°", n.rotation, { state.setRotation(it) }, Modifier.weight(1f), min = -360f, max = 360f, enabled = single)
-        TipIconButton(Icons.Outlined.RotateRight, tr("Rotate 90°", "Повернуть на 90°"), { state.setRotation(n.rotation + 90f) }, enabled = single)
-        TipIconButton(Icons.Outlined.Flip, tr("Flip horizontal", "Отразить по горизонтали"), { state.flip(true) })
-        IconButton(onClick = { state.flip(false) }) {
-            Icon(Icons.Outlined.Flip, tr("Flip vertical", "Отразить по вертикали"), Modifier.graphicsLayer { rotationZ = 90f })
-        }
+        app.maket.ui.components.ConnectedIcons(listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.RotateRight, tr("Rotate 90°", "Повернуть на 90°"), enabled = single, onClick = { state.setRotation(n.rotation + 90f) }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Flip, tr("Flip horizontal", "Отразить по горизонтали"), onClick = { state.flip(true) }),
+            app.maket.ui.components.ConnectedIcon(FlipVerticalIcon, tr("Flip vertical", "Отразить по вертикали"), onClick = { state.flip(false) }),
+        ), height = 44.dp, fill = false, itemWidth = 46.dp)
     }
     if (n.type == NodeType.FRAME && count == 1) {
         Text(tr("Resize to device", "Размер устройства"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
@@ -1282,6 +1306,22 @@ private fun LayoutBody(state: EditorState, n: Node, count: Int) {
         }
         SwitchRow(tr("Clip content", "Обрезать содержимое"), n.clip) { v -> state.updateSelected { it.copy(clip = v) } }
     }
+}
+
+/** The flip icon turned on its side, for "flip vertical". */
+private val FlipVerticalIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    val src = Icons.Outlined.Flip
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("flipV", src.defaultWidth, src.defaultHeight, src.viewportWidth, src.viewportHeight).apply {
+        addGroup(rotate = 90f, pivotX = src.viewportWidth / 2f, pivotY = src.viewportHeight / 2f)
+        fun walk(g: androidx.compose.ui.graphics.vector.VectorGroup) {
+            for (c in g) when (c) {
+                is androidx.compose.ui.graphics.vector.VectorPath -> addPath(c.pathData, c.pathFillType, c.name, c.fill, c.fillAlpha, c.stroke, c.strokeAlpha, c.strokeLineWidth, c.strokeLineCap, c.strokeLineJoin, c.strokeLineMiter)
+                is androidx.compose.ui.graphics.vector.VectorGroup -> walk(c)
+            }
+        }
+        walk(src.root)
+        clearGroup()
+    }.build()
 }
 
 @Composable
@@ -1320,17 +1360,93 @@ private fun CornersBody(state: EditorState, n: Node) {
             }
         }
     }
-    val indices = if (boxy) listOf(0, 1, 2, 3) else n.sharpVertexIndices()
-    val labels = if (boxy) listOf("↖", "↗", "↘", "↙") else indices.mapIndexed { k, _ -> "${k + 1}" }
-    if (!boxy) Hint(tr("Numbers match the dots on the canvas.", "Номера совпадают с точками на холсте."))
+    if (boxy) {
+        // Laid out like the corners themselves: top-left, top-right / bottom-left, bottom-right (model order TL, TR, BR, BL)
+        listOf(listOf(0, 1), listOf(3, 2)).forEach { pair ->
+            FieldRow {
+                pair.forEach { i ->
+                    NumberField(
+                        "", radiusOf(i), { v -> setRadius(i, v) }, Modifier.weight(1f), min = 0f, max = 10000f,
+                        leading = { CornerGlyph(i, active = state.cornerFocus == i) },
+                        onFocus = { state.cornerFocus = i },
+                    )
+                }
+            }
+        }
+        // One tap to make all four equal again, or the classic "pill on one side" shapes
+        val r = radiusOf(0).coerceAtLeast(radiusOf(1)).coerceAtLeast(radiusOf(2)).coerceAtLeast(radiusOf(3)).takeIf { it > 0f } ?: 16f
+        fun setAll(list: List<Float>) = state.updateSelected { it.copy(cornerRadii = list) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Presets", "Пресеты"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(CornerPresetIcon(listOf(1f, 1f, 1f, 1f)), tr("All equal", "Все одинаковые"), onClick = { setAll(listOf(r, r, r, r)) }),
+                app.maket.ui.components.ConnectedIcon(CornerPresetIcon(listOf(1f, 1f, 0f, 0f)), tr("Top", "Сверху"), onClick = { setAll(listOf(r, r, 0f, 0f)) }),
+                app.maket.ui.components.ConnectedIcon(CornerPresetIcon(listOf(0f, 0f, 1f, 1f)), tr("Bottom", "Снизу"), onClick = { setAll(listOf(0f, 0f, r, r)) }),
+                app.maket.ui.components.ConnectedIcon(CornerPresetIcon(listOf(1f, 0f, 1f, 0f)), tr("Diagonal", "По диагонали"), onClick = { setAll(listOf(r, 0f, r, 0f)) }),
+            ), height = 40.dp, fill = false, itemWidth = 44.dp)
+        }
+        return
+    }
+    val indices = n.sharpVertexIndices()
+    Hint(tr("Numbers match the dots on the canvas.", "Номера совпадают с точками на холсте."))
     indices.chunked(2).forEachIndexed { row, pair ->
         FieldRow {
             pair.forEachIndexed { k, i ->
-                NumberField(labels[row * 2 + k], radiusOf(i), { v -> setRadius(i, v) }, Modifier.weight(1f), min = 0f, max = 10000f)
+                NumberField("${row * 2 + k + 1}", radiusOf(i), { v -> setRadius(i, v) }, Modifier.weight(1f), min = 0f, max = 10000f, onFocus = { state.cornerFocus = i })
             }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
+}
+
+/** A corner drawn as a rounded quarter, pointing where it sits: 0 TL, 1 TR, 2 BR, 3 BL. */
+@Composable
+private fun CornerGlyph(corner: Int, active: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val tint by animateColorAsState(if (active) colors.primary else colors.onSurfaceVariant, label = "cg")
+    androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+        val s = size.minDimension
+        val inset = s * 0.18f
+        val len = s - inset * 2f
+        val r = len * 0.6f
+        val p = androidx.compose.ui.graphics.Path().apply {
+            // Top-left corner, then rotated into place
+            moveTo(inset, inset + len)
+            lineTo(inset, inset + r)
+            quadraticTo(inset, inset, inset + r, inset)
+            lineTo(inset + len, inset)
+        }
+        rotate(90f * corner) {
+            drawPath(p, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+    }
+}
+
+/** Tiny square showing which corners a preset rounds (TL, TR, BR, BL weights). */
+private val cornerPresetCache = mutableMapOf<List<Float>, androidx.compose.ui.graphics.vector.ImageVector>()
+private fun CornerPresetIcon(k: List<Float>): androidx.compose.ui.graphics.vector.ImageVector = cornerPresetCache.getOrPut(k) {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("corners", 24.dp, 24.dp, 24f, 24f).apply {
+        val l = 5f; val t = 5f; val rr = 19f; val b = 19f
+        fun rad(i: Int) = 7f * k[i]
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathBuilder().apply {
+                moveTo(l + rad(0), t)
+                lineTo(rr - rad(1), t)
+                if (rad(1) > 0f) quadTo(rr, t, rr, t + rad(1))
+                lineTo(rr, b - rad(2))
+                if (rad(2) > 0f) quadTo(rr, b, rr - rad(2), b)
+                lineTo(l + rad(3), b)
+                if (rad(3) > 0f) quadTo(l, b, l, b - rad(3))
+                lineTo(l, t + rad(0))
+                if (rad(0) > 0f) quadTo(l, t, l + rad(0), t)
+                close()
+            }.nodes,
+            fill = null,
+            stroke = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+    }.build()
 }
 
 @Composable
