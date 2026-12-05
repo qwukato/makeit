@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import app.maket.ui.components.fadingEdges
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
@@ -171,7 +172,7 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
                     .padding(start = 10.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (on) androidx.compose.material.icons.Icons.Outlined.Check else MaketIcons.MultiSelect, null, Modifier.size(18.dp), tint = if (on) colors.onPrimary else colors.onSurfaceVariant)
+                Icon(if (on) Icons.Outlined.Check else MaketIcons.MultiSelect, null, Modifier.size(18.dp), tint = if (on) colors.onPrimary else colors.onSurfaceVariant)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     if (on) tr("Done", "Готово") else tr("Select", "Выбрать"),
@@ -549,7 +550,7 @@ private fun SelectCheck(on: Boolean) {
         .then(if (on) Modifier else Modifier.border(1.5.dp, colors.outline, androidx.compose.foundation.shape.CircleShape)),
         contentAlignment = Alignment.Center,
     ) {
-        if (on) Icon(androidx.compose.material.icons.Icons.Outlined.Check, null, Modifier.size(14.dp), tint = colors.onPrimary)
+        if (on) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = colors.onPrimary)
     }
 }
 
