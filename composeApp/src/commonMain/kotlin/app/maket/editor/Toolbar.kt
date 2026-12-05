@@ -138,15 +138,16 @@ fun ToolButton(icon: ImageVector, label: String, selected: Boolean, onClick: () 
                 }),
             contentAlignment = Alignment.Center,
         ) {
+            // M3 Expressive: the selected tool sits in a filled squircle that grows out of the icon
             Box(
                 Modifier
                     .size(size)
                     .graphicsLayer {
-                        scaleX = 0.4f + 0.6f * indicator
-                        scaleY = 0.4f + 0.6f * indicator
+                        scaleX = 0.5f + 0.5f * indicator
+                        scaleY = 0.5f + 0.5f * indicator
                         alpha = indicator.coerceIn(0f, 1f)
                     }
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(size * (0.5f - 0.17f * indicator.coerceIn(0f, 1f))))
                     .background(colors.primary)
             )
             Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(24.dp))
@@ -231,7 +232,7 @@ private fun FadingRow(listState: androidx.compose.foundation.lazy.LazyListState,
     val fadeEnd by animateFloatAsState(if (listState.canScrollForward) 1f else 0f, Motion.effects(), label = "fe")
     LazyRow(
         state = listState,
-        contentPadding = PaddingValues(6.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fadingEdges(fadeStart, fadeEnd),
@@ -275,7 +276,7 @@ fun BottomBar(
         BoxWithConstraints {
             val maxBar = maxWidth - 56.dp - 12.dp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = maxBar)) {
+                Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = maxBar).height(64.dp)) {
                     AnimatedContent(
                         targetState = showSelection,
                         transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },

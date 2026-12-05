@@ -1,5 +1,12 @@
 package app.maket.editor
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.ripple
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -384,33 +391,6 @@ fun EditorScreen(
                             exit = fadeOut(Motion.effects()),
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) { PointEditBar(state) }
-                        // Components button sits right above the layers button
-                        val variantsShown = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools || (state.tool == Tool.SELECT && state.cursorVariants))
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = !variantsShown && state.editingPathId == null && state.shapeBuilder == null,
-                            enter = fadeIn(Motion.effects()),
-                            exit = fadeOut(Motion.effects()),
-                        ) {
-                            val libInteraction = remember { MutableInteractionSource() }
-                            val on = state.libraryOpen
-                            val bg by androidx.compose.animation.animateColorAsState(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, Motion.effects(), label = "libbg")
-                            Surface(
-                                onClick = {
-                                    Haptics.play(Haptic.CLICK)
-                                    state.libraryOpen = !state.libraryOpen
-                                    if (state.libraryOpen) state.dockOpen = false
-                                },
-                                shape = CircleShape,
-                                color = bg,
-                                shadowElevation = 3.dp,
-                                interactionSource = libInteraction,
-                                modifier = Modifier.size(48.dp).pressScale(libInteraction, 0.9f),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(MaketIcons.Components, tr("Components", "Компоненты"), Modifier.size(22.dp), tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-                        }
                         // Fixed-height slot: layers + zoom, or shape variants — swapping never moves the bar below
                         Box(Modifier.fillMaxWidth().height(52.dp)) {
                             val variants = !(hasSelection && !expanded) && (state.tool in ShapeTools || state.tool in DrawTools || (state.tool == Tool.SELECT && state.cursorVariants))
@@ -420,25 +400,11 @@ fun EditorScreen(
                                 exit = fadeOut(Motion.effects()),
                                 modifier = Modifier.align(Alignment.CenterStart),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val layersInteraction = remember { MutableInteractionSource() }
-                                    Surface(
-                                        onClick = {
-                                            Haptics.play(Haptic.CLICK)
-                                            if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() }
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        shadowElevation = 3.dp,
-                                        interactionSource = layersInteraction,
-                                        modifier = Modifier.size(48.dp).pressScale(layersInteraction, 0.9f),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), Modifier.size(22.dp))
-                                        }
-                                    }
-                                    ZoomChip(state, Modifier)
-                                }
+                                CanvasControls(
+                                    state,
+                                    onLayers = { if (expanded) showLayersPanel = !showLayersPanel else scope.launch { drawer.open() } },
+                                    layersOn = expanded && showLayersPanel,
+                                )
                             }
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = variants,
@@ -547,63 +513,78 @@ private fun FloatingTopBar(
 ) {
     var more by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    // M3 Expressive: two floating groups — where you are (back + file/page) and what you can do (undo, redo, more)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FloatingPill { TipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to files", "К файлам"), onBack) }
         Box(Modifier.weight(1f)) {
-        FloatingPill(Modifier.align(Alignment.CenterStart)) {
-            Column(
-                Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onPages)
-                    .padding(start = 18.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-            ) {
-                Text(state.document.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.page.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+            FloatingPill(Modifier.align(Alignment.CenterStart)) {
+                Spacer(Modifier.width(6.dp))
+                val backInteraction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.size(40.dp).pressScale(backInteraction, 0.9f).clip(CircleShape).background(colors.surfaceContainerHighest)
+                        .clickable(interactionSource = backInteraction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onBack() })
+                        .semantics { contentDescription = tr("Back to files", "К файлам") },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(22.dp)) }
+                Column(
+                    Modifier
+                        .padding(start = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(onClick = onPages)
+                        .padding(start = 10.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+                ) {
+                    Text(state.document.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(state.page.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                    }
                 }
             }
         }
-        }
         FloatingPill {
+            Spacer(Modifier.width(4.dp))
             TipIconButton(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить") + if (isDesktopPlatform) "  Ctrl+Z" else "", { state.undo() }, enabled = state.canUndo)
             TipIconButton(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить") + if (isDesktopPlatform) "  Ctrl+Shift+Z" else "", { state.redo() }, enabled = state.canRedo)
-        }
-        FloatingPill {
             if (expanded) TipIconButton(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), { state.finishTextEditing(); state.presenting = true })
+            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
             Box {
                 TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
-                AdaptiveMenu(expanded = more, compact = false, onDismiss = { more = false }) {
-                    MenuHeader(tr("File", "Файл"))
-                    if (!expanded) {
-                        DropdownMenuItem(text = { Text(tr("Present", "Презентация")) }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) }, onClick = { more = false; state.finishTextEditing(); state.presenting = true })
-                    }
-                    DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { more = false; onRename() })
-                    DropdownMenuItem(text = { Text(tr("Place image", "Вставить изображение")) }, leadingIcon = { Icon(MaketIcons.Image, null) }, onClick = { more = false; onInsertImage() })
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    MenuHeader(tr("View", "Вид"))
-                    DropdownMenuItem(text = { Text(tr("Zoom to fit", "Показать всё")) }, leadingIcon = { Icon(MaketIcons.Size, null) }, trailingIcon = { Shortcut("Shift+1") }, onClick = { more = false; state.zoomToFit() })
-                    CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
-                    CheckItem(tr("Magnet (snapping)", "Магнит (привязки)"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
-                    CheckItem(tr("Frame names", "Названия фреймов"), settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
-                    CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
-                    if (isDesktopPlatform) {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        DropdownMenuItem(text = { Text(tr("Keyboard shortcuts", "Горячие клавиши")) }, onClick = { more = false; onShortcuts() })
+                DropdownMenu(
+                    expanded = more, onDismissRequest = { more = false },
+                    shape = RoundedCornerShape(24.dp), containerColor = colors.surfaceContainerHigh,
+                ) {
+                    fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); more = false; a() }
+                    Column(Modifier.width(272.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            QuickAction(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = act { state.finishTextEditing(); state.presenting = true })
+                            QuickAction(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { onRename() })
+                            QuickAction(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() })
+                            QuickAction(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = act { state.zoomToFit() })
+                            QuickAction(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() })
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
+                        CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
+                        CheckItem(tr("Magnet (snapping)", "Магнит"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
+                        CheckItem(tr("Frame names", "Названия фреймов"), settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
+                        CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
+                        if (isDesktopPlatform) {
+                            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
+                            MenuRow(Icons.Outlined.Keyboard, tr("Keyboard shortcuts", "Горячие клавиши"), onClick = act { onShortcuts() })
+                        }
                     }
                 }
             }
+            Spacer(Modifier.width(4.dp))
         }
     }
 }
 
 @Composable
 private fun FloatingPill(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier.height(52.dp)) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp, modifier = modifier.height(56.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
@@ -638,11 +619,16 @@ private fun FrameStrip(state: EditorState) {
 
 @Composable
 private fun CheckItem(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        leadingIcon = { if (checked) Icon(Icons.Outlined.Check, null) else Spacer(Modifier.size(24.dp)) },
-        onClick = { onChange(!checked) },
-    )
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).clickable { Haptics.play(Haptic.TICK); onChange(!checked) }.padding(start = 20.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        androidx.compose.material3.Switch(
+            checked = checked, onCheckedChange = { Haptics.play(Haptic.TICK); onChange(it) },
+            modifier = Modifier.graphicsLayer { scaleX = 0.8f; scaleY = 0.8f },
+        )
+    }
 }
 
 @Composable
@@ -1098,4 +1084,56 @@ private fun CompactSnackbar(data: androidx.compose.material3.SnackbarData) {
             }
         }
     }
+}
+
+
+/**
+ * One floating group for the canvas: layers, component library and zoom —
+ * instead of three separate buttons stacked in the corner.
+ */
+@Composable
+private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    var zoomMenu by remember { mutableStateOf(false) }
+    Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 3.dp, modifier = Modifier.height(52.dp)) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            ControlToggle(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), layersOn) { Haptics.play(Haptic.CLICK); onLayers() }
+            ControlToggle(MaketIcons.Components, tr("Components", "Компоненты"), state.libraryOpen) {
+                Haptics.play(Haptic.CLICK)
+                state.libraryOpen = !state.libraryOpen
+                if (state.libraryOpen) state.dockOpen = false
+            }
+            VerticalDivider(Modifier.height(22.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
+            Box {
+                Box(
+                    Modifier.height(44.dp).clip(CircleShape).clickable { zoomMenu = true }.padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
+                }
+                DropdownMenu(expanded = zoomMenu, onDismissRequest = { zoomMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QuickAction(Icons.Outlined.Remove, tr("Zoom out", "Уменьшить"), onClick = { state.zoomByAnimated(1 / 1.5f) })
+                        QuickAction(Icons.Outlined.Add, tr("Zoom in", "Увеличить"), onClick = { state.zoomByAnimated(1.5f) })
+                    }
+                    MenuRow(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = { zoomMenu = false; state.zoomToFit() })
+                    MenuRow(Icons.Outlined.CenterFocusStrong, tr("Zoom to selection", "К выделенному"), onClick = { zoomMenu = false; state.zoomToSelection() })
+                    MenuRow(Icons.Outlined.FitScreen, "100%", onClick = { zoomMenu = false; state.zoomTo100() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primaryContainer else Color.Transparent, Motion.effects(), label = "ctl")
+    Box(
+        Modifier.size(44.dp).pressScale(interaction, 0.88f).clip(CircleShape).background(bg)
+            .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurface) }
 }

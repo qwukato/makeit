@@ -155,7 +155,7 @@ fun IconsTab(state: EditorState, query: String, compact: Boolean, onClose: () ->
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Offline icons only when they match the chosen style exactly (or nothing else is available)
-            if (bundled.isNotEmpty() && (bundledExact || MaterialSymbols.state == 3)) {
+            if (bundled.isNotEmpty() && MaterialSymbols.state != 2 && (bundledExact || MaterialSymbols.state == 3)) {
                 item(span = { GridItemSpan(maxLineSpan) }) { Header(tr("On this device · ${bundled.size}", "На устройстве · ${bundled.size}")) }
                 items(bundled.size, key = { "b-" + bundled[it].name }) { i ->
                     val ic = bundled[i]
@@ -211,11 +211,19 @@ private fun Header(text: String) {
 @Composable
 private fun IconTile(v: ImageVector, name: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer).clickable { Haptics.play(Haptic.CLICK); onClick() },
-        contentAlignment = Alignment.Center,
+    // Same tile as the online symbols: icon and its name underneath
+    Column(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer).clickable { Haptics.play(Haptic.CLICK); onClick() }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(v, name, Modifier.size(24.dp), tint = colors.onSurface)
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(v, name, Modifier.size(28.dp), tint = colors.onSurface) }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            name.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").lowercase(),
+            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp),
+        )
     }
 }
 

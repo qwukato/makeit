@@ -1,5 +1,10 @@
 package app.maket.editor
 
+import androidx.compose.foundation.clickable
+import app.maket.ui.components.fadingEdges
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -112,7 +117,7 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
     var pageMenu by remember { mutableStateOf<String?>(null) }
     var renamingPage by remember { mutableStateOf<String?>(null) }
     var deletingPage by remember { mutableStateOf<String?>(null) }
-    var pagesOpen by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
 
     // Reveal the selection inside collapsed containers
     LaunchedEffect(state.selection) {
@@ -131,68 +136,89 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
                 if (kids && open) walk(n.id, depth + 1)
             }
         }
-        walk(null, 0)
+        val q = query.trim()
+        if (q.isEmpty()) walk(null, 0)
+        else {
+            // Search: every matching layer, flat, in z-order
+            fun find(parent: String?) {
+                tree[parent].orEmpty().asReversed().forEach { n ->
+                    if (n.name.contains(q, ignoreCase = true)) out += LayerRow(n, 0, false)
+                    find(n.id)
+                }
+            }
+            find(null)
+        }
         out
     }
 
+    val colors = MaterialTheme.colorScheme
     Column(modifier) {
-        // Pages
-        SectionHeader(tr("Pages", "Страницы")) {
-            TipIconButton(Icons.Outlined.Add, tr("New page", "Новая страница"), { state.addPage() })
-            TipIconButton(if (pagesOpen) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (pagesOpen) tr("Collapse", "Свернуть") else tr("Expand", "Развернуть"), { pagesOpen = !pagesOpen })
-        }
-        if (pagesOpen) {
-            Column(Modifier.heightIn(max = 200.dp)) {
-                state.document.pages.forEach { p ->
-                    val selected = p.id == state.pageId
+        Text(tr("Layers", "Слои"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp))
+        // Pages: one row of chips, long-press a chip for its actions
+        androidx.compose.foundation.lazy.LazyRow(
+            modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 24.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(state.document.pages.size, key = { state.document.pages[it].id }) { i ->
+                val p = state.document.pages[i]
+                val selected = p.id == state.pageId
+                val bg by androidx.compose.animation.animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHighest, label = "pg")
+                Box {
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .height(40.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0f))
+                        Modifier.height(36.dp).clip(RoundedCornerShape(12.dp)).background(bg)
                             .combinedClickable(
-                                onClick = { state.selectPage(p.id); onItemChosen() },
+                                onClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.selectPage(p.id) },
                                 onDoubleClick = { renamingPage = p.id },
-                                onLongClick = { pageMenu = p.id },
+                                onLongClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS); pageMenu = p.id },
                             )
-                            .padding(start = 12.dp),
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Outlined.Description, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
                         Text(
-                            p.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            p.name, style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant, maxLines = 1,
                         )
-                        Box {
-                            IconButton(onClick = { pageMenu = p.id }) {
-                                Icon(Icons.Outlined.MoreVert, tr("Page actions", "Действия со страницей"), Modifier.size(18.dp))
-                            }
-                            DropdownMenu(expanded = pageMenu == p.id, onDismissRequest = { pageMenu = null }) {
-                                DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, onClick = { pageMenu = null; renamingPage = p.id })
-                                DropdownMenuItem(text = { Text(tr("Duplicate", "Дублировать")) }, onClick = { pageMenu = null; state.duplicatePage(p.id) })
-                                DropdownMenuItem(
-                                    text = { Text(tr("Delete", "Удалить")) },
-                                    enabled = state.document.pages.size > 1,
-                                    onClick = { pageMenu = null; deletingPage = p.id },
-                                )
-                            }
-                        }
+                    }
+                    DropdownMenu(expanded = pageMenu == p.id, onDismissRequest = { pageMenu = null }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                        MenuRow(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = { pageMenu = null; renamingPage = p.id })
+                        MenuRow(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), onClick = { pageMenu = null; state.duplicatePage(p.id) })
+                        if (state.document.pages.size > 1) MenuRow(Icons.Outlined.Delete, tr("Delete", "Удалить"), onClick = { pageMenu = null; deletingPage = p.id })
                     }
                 }
             }
+            item {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerHighest)
+                        .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.CLICK); state.addPage() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.Add, tr("New page", "Новая страница"), Modifier.size(20.dp)) }
+            }
         }
-        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        SectionHeader(tr("Layers", "Слои"))
+        // Search
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp))
+                .background(colors.surfaceContainerHigh).padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(tr("Find a layer", "Найти слой"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                androidx.compose.foundation.text.BasicTextField(
+                    query, { query = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить"), Modifier.size(18.dp)) }
+        }
         if (rows.isEmpty()) {
-            HintText(tr("This page is empty. Pick a tool and draw something.", "На странице пока пусто. Выберите инструмент внизу и нарисуйте что-нибудь."))
+            HintText(
+                if (query.isNotBlank()) tr("No layers match “$query”.", "Нет слоёв с «$query».")
+                else tr("This page is empty. Pick a tool and draw something.", "На странице пока пусто. Выберите инструмент внизу и нарисуйте что-нибудь."),
+            )
         }
         LayersList(state, rows, expanded, onRename = { renaming = it }, onItemChosen = onItemChosen)
     }
@@ -226,7 +252,7 @@ private fun LayersList(
     onRename: (Node) -> Unit,
     onItemChosen: () -> Unit,
 ) {
-    val rowHeight = if (isDesktopPlatform) 36.dp else 44.dp
+    val rowHeight = if (isDesktopPlatform) 34.dp else 42.dp
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
@@ -265,6 +291,7 @@ private fun LayersList(
             val zone = dropTarget?.takeIf { it.first == n.id }?.second
             val indent = with(LocalDensity.current) { (16 + row.depth * 16).dp.toPx() }
             val lineColor = colors.primary
+            val guide = colors.outlineVariant.copy(alpha = 0.6f)
             Row(
                 Modifier
                     .zIndex(if (dragging) 1f else 0f)
@@ -295,7 +322,14 @@ private fun LayersList(
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
                     .height(rowHeight)
-                    .clip(MaterialTheme.shapes.medium)
+                    // Indent guides: a hairline per nesting level, like a tree
+                    .drawBehind {
+                        for (d in 0 until row.depth) {
+                            val x = (22 + d * 16).dp.toPx()
+                            drawLine(guide, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), 1.dp.toPx())
+                        }
+                    }
+                    .clip(RoundedCornerShape(12.dp))
                     .background(
                         when {
                             dragging -> colors.surfaceContainerHighest
@@ -358,13 +392,18 @@ private fun LayersList(
                         Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (open) tr("Collapse", "Свернуть") else tr("Expand", "Развернуть"), Modifier.size(18.dp))
                     }
                 } else Spacer(Modifier.width(28.dp))
-                Icon(n.icon(), null, Modifier.size(18.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
-                Spacer(Modifier.width(8.dp))
+                val top = n.type == NodeType.FRAME && row.depth == 0
+                if (top) {
+                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) colors.onSecondaryContainer.copy(alpha = 0.12f) else colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                        Icon(n.icon(), null, Modifier.size(16.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                    }
+                } else Icon(n.icon(), null, Modifier.size(18.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
                 Text(
                     n.name,
                     style = MaterialTheme.typography.bodyMedium,
                     color = when {
-                        !n.visible -> colors.onSurfaceVariant
+                        !n.visible -> colors.onSurfaceVariant.copy(alpha = 0.6f)
                         selected -> colors.onSecondaryContainer
                         else -> colors.onSurface
                     },
@@ -378,7 +417,8 @@ private fun LayersList(
                         Icon(Icons.Outlined.Lock, tr("Unlock", "Разблокировать"), Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                     }
                 }
-                IconButton(onClick = { state.toggleVisible(listOf(n.id)) }, modifier = Modifier.size(32.dp)) {
+                // The eye only where it matters: hidden layers, the selection, and on desktop always
+                if (!n.visible || selected || isDesktopPlatform || state.hoverId == n.id) IconButton(onClick = { state.toggleVisible(listOf(n.id)) }, modifier = Modifier.size(32.dp)) {
                     Icon(
                         if (n.visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                         if (n.visible) tr("Hide", "Скрыть") else tr("Show", "Показать"),
