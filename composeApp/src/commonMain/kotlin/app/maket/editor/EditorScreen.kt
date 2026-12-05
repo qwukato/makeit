@@ -305,7 +305,7 @@ fun EditorScreen(
                                 Icon(Icons.Outlined.Colorize, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text(tr("Tap a colour on the canvas", "Нажмите на цвет на холсте"), style = MaterialTheme.typography.bodyMedium)
-                                IconButton(onClick = { state.eyedropper = null }) { Icon(Icons.Outlined.Close, tr("Cancel", "Отмена"), Modifier.size(18.dp)) }
+                                androidx.compose.material3.IconButton(onClick = { state.eyedropper = null }) { Icon(Icons.Outlined.Close, tr("Cancel", "Отмена"), Modifier.size(18.dp)) }
                             }
                         }
                     }
