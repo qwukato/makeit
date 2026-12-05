@@ -1,5 +1,7 @@
 package app.maket.ui.components
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Cancel
@@ -499,4 +501,66 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier.padding(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
     )
+}
+
+/** One button of a [ConnectedIcons] group. */
+data class ConnectedIcon(
+    val icon: ImageVector,
+    val label: String,
+    val danger: Boolean = false,
+    val selected: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/**
+ * M3 Expressive connected button group, icon only: outer ends fully rounded, inner joins nearly square,
+ * 2 dp apart; the pressed button's corners swell round, the selected one is filled with primary.
+ * [fill] = true stretches the group across the row, false keeps each button [itemWidth] wide.
+ */
+@Composable
+fun ConnectedIcons(
+    items: List<ConnectedIcon>,
+    modifier: Modifier = Modifier,
+    height: Dp = 44.dp,
+    fill: Boolean = true,
+    itemWidth: Dp = 44.dp,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEachIndexed { i, it ->
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val outer = height / 2
+            val inner by androidx.compose.animation.core.animateDpAsState(
+                if (pressed || it.selected) outer else 6.dp,
+                androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 800f), label = "ci",
+            )
+            val first = i == 0
+            val last = i == items.lastIndex
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                topStart = if (first) outer else inner, bottomStart = if (first) outer else inner,
+                topEnd = if (last) outer else inner, bottomEnd = if (last) outer else inner,
+            )
+            val bg by androidx.compose.animation.animateColorAsState(
+                when { it.selected -> colors.primary; it.danger -> colors.errorContainer; else -> container }, label = "cibg",
+            )
+            val fg = when { it.selected -> colors.onPrimary; it.danger -> colors.onErrorContainer; else -> colors.onSurface }
+            Box(
+                (if (fill) Modifier.weight(1f) else Modifier.width(itemWidth))
+                    .height(height)
+                    .clip(shape)
+                    .background(bg)
+                    .clickable(enabled = it.enabled, interactionSource = interaction, indication = androidx.compose.material3.ripple()) {
+                        app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+                        it.onClick()
+                    }
+                    .semantics { contentDescription = it.label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(it.icon, null, Modifier.size(if (height < 40.dp) 18.dp else 20.dp), tint = fg.copy(alpha = if (it.enabled) 1f else 0.38f))
+            }
+        }
+    }
 }

@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.FormatStrikethrough
+import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.Colorize
@@ -1228,8 +1230,22 @@ private fun TextBody(state: EditorState, n: Node) {
                 { k -> state.updateSelected { it.copy(textAlign = opts[k].first) } }, icons = opts.map { it.second }, height = 44.dp,
             )
         }
-        TipToggleButton(Icons.Outlined.FormatItalic, tr("Italic", "Курсив"), n.italic, { v -> state.updateSelected { it.copy(italic = v) } }, size = 44.dp)
     }
+    // Style: italic, underline, strikethrough — one connected group of toggles
+    app.maket.ui.components.ConnectedIcons(
+        listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.FormatItalic, tr("Italic", "Курсив"), selected = n.italic, onClick = { state.updateSelected { it.copy(italic = !n.italic) }; state.refitTexts() }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.FormatUnderlined, tr("Underline", "Подчёркнутый"), selected = n.textDecoration and 1 != 0, onClick = { state.updateSelected { it.copy(textDecoration = it.textDecoration xor 1) } }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.FormatStrikethrough, tr("Strikethrough", "Зачёркнутый"), selected = n.textDecoration and 2 != 0, onClick = { state.updateSelected { it.copy(textDecoration = it.textDecoration xor 2) } }),
+        ),
+        Modifier.fillMaxWidth().padding(horizontal = H),
+    )
+    // Letter case, like Figma's type details
+    app.maket.ui.components.ConnectedToggle(
+        listOf("Aa", "AA", "aa", "Aa Bb"), n.textCase.coerceIn(0, 3),
+        { k -> state.updateSelected { it.copy(textCase = k) }; state.refitTexts() },
+        Modifier.padding(horizontal = H), height = 40.dp,
+    )
     FieldRow {
         NumberField(tr("Line", "Строка"), n.lineHeight, { v -> state.updateSelected("line-height") { it.copy(lineHeight = v) } }, Modifier.weight(1f), min = 0f)
         NumberField(tr("Letter", "Буквы"), n.letterSpacing, { v -> state.updateSelected("letter") { it.copy(letterSpacing = v) } }, Modifier.weight(1f), min = -50f, max = 100f, step = 0.1f)

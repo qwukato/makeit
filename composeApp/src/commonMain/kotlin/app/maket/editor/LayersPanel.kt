@@ -449,26 +449,28 @@ private fun LayerMenu(state: EditorState, n: Node, onDismiss: () -> Unit) {
         offset = androidx.compose.ui.unit.DpOffset(16.dp, 0.dp),
     ) {
         Column(Modifier.width(248.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                QuickAction(androidx.compose.material.icons.Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = n.id })
-                QuickAction(androidx.compose.material.icons.Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), onClick = only { state.duplicate() })
-                QuickAction(
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = n.id }),
+                app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), onClick = only { state.duplicate() }),
+                app.maket.ui.components.ConnectedIcon(
                     if (n.visible) androidx.compose.material.icons.Icons.Outlined.VisibilityOff else androidx.compose.material.icons.Icons.Outlined.Visibility,
                     if (n.visible) tr("Hide", "Скрыть") else tr("Show", "Показать"), onClick = act { state.toggleVisible(listOf(n.id)) },
-                )
-                QuickAction(
+                ),
+                app.maket.ui.components.ConnectedIcon(
                     if (n.locked) androidx.compose.material.icons.Icons.Outlined.LockOpen else androidx.compose.material.icons.Icons.Outlined.Lock,
                     if (n.locked) tr("Unlock", "Открепить") else tr("Lock", "Закрепить"), onClick = act { state.toggleLocked(listOf(n.id)) },
-                )
-                QuickAction(androidx.compose.material.icons.Icons.Outlined.Delete, tr("Delete", "Удалить"), container = colors.errorContainer, content = colors.onErrorContainer, onClick = only { state.deleteSelection() })
-            }
+                ),
+                app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.Delete, tr("Delete", "Удалить"), danger = true, onClick = only { state.deleteSelection() }),
+            ), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), height = 48.dp)
             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
             if (n.type == NodeType.GROUP) MenuRow(androidx.compose.material.icons.Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = only { state.ungroup() })
             else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { if (n.id !in state.selection) state.selection = setOf(n.id); state.group() })
             MenuRow(MaketIcons.Mask, if (n.isMask) tr("Remove mask", "Снять маску") else tr("Use as mask", "Маска"), onClick = only { state.useAsMask() })
             MenuRow(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Order", "Порядок")) {
-                InlineIcon(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), only { state.reorder(app.maket.model.ZOrder.FRONT) })
-                InlineIcon(androidx.compose.material.icons.Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), only { state.reorder(app.maket.model.ZOrder.BACK) })
+                app.maket.ui.components.ConnectedIcons(listOf(
+                    app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), onClick = only { state.reorder(app.maket.model.ZOrder.FRONT) }),
+                    app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), onClick = only { state.reorder(app.maket.model.ZOrder.BACK) }),
+                ), height = 34.dp, fill = false, itemWidth = 40.dp)
             }
             MenuRow(MaketIcons.Size, tr("Show on canvas", "Показать на холсте"), onClick = only { state.zoomToSelection() })
         }

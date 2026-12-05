@@ -545,10 +545,17 @@ private fun FloatingTopBar(
         }
         FloatingPill {
             Spacer(Modifier.width(4.dp))
-            TipIconButton(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить") + if (isDesktopPlatform) "  Ctrl+Z" else "", { state.undo() }, enabled = state.canUndo)
-            TipIconButton(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить") + if (isDesktopPlatform) "  Ctrl+Shift+Z" else "", { state.redo() }, enabled = state.canRedo)
-            if (expanded) TipIconButton(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), { state.finishTextEditing(); state.presenting = true })
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
+            Spacer(Modifier.width(4.dp))
+            // Undo / redo as one connected pair
+            app.maket.ui.components.ConnectedIcons(
+                listOfNotNull(
+                    app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить"), enabled = state.canUndo, onClick = { state.undo() }),
+                    app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить"), enabled = state.canRedo, onClick = { state.redo() }),
+                    if (expanded) app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = { state.finishTextEditing(); state.presenting = true }) else null,
+                ),
+                height = 40.dp, fill = false, itemWidth = 46.dp,
+            )
+            Spacer(Modifier.width(4.dp))
             Box {
                 TipIconButton(Icons.Outlined.MoreVert, tr("More", "Ещё"), { more = true })
                 DropdownMenu(
@@ -557,13 +564,13 @@ private fun FloatingTopBar(
                 ) {
                     fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); more = false; a() }
                     Column(Modifier.width(272.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            QuickAction(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = act { state.finishTextEditing(); state.presenting = true })
-                            QuickAction(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { onRename() })
-                            QuickAction(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() })
-                            QuickAction(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = act { state.zoomToFit() })
-                            QuickAction(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() })
-                        }
+                        app.maket.ui.components.ConnectedIcons(listOf(
+                            app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = act { state.finishTextEditing(); state.presenting = true }),
+                            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { onRename() }),
+                            app.maket.ui.components.ConnectedIcon(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() }),
+                            app.maket.ui.components.ConnectedIcon(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = act { state.zoomToFit() }),
+                            app.maket.ui.components.ConnectedIcon(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() }),
+                        ), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), height = 48.dp)
                         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
                         CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
                         CheckItem(tr("Magnet (snapping)", "Магнит"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
@@ -656,13 +663,13 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         val single = sel.singleOrNull()
         val hidden = sel.all { !it.visible }
         // The everyday actions as one row of round buttons
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            QuickAction(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), onClick = act { state.copy() })
-            QuickAction(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() })
-            QuickAction(Icons.Outlined.LibraryAdd, tr("Duplicate", "Дублировать"), onClick = act { state.duplicate() })
-            QuickAction(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = act { state.toggleVisible() })
-            QuickAction(Icons.Outlined.Delete, tr("Delete", "Удалить"), container = colors.errorContainer, content = colors.onErrorContainer, onClick = act { state.deleteSelection() })
-        }
+        app.maket.ui.components.ConnectedIcons(listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), onClick = act { state.copy() }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.LibraryAdd, tr("Duplicate", "Дублировать"), onClick = act { state.duplicate() }),
+            app.maket.ui.components.ConnectedIcon(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = act { state.toggleVisible() }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Delete, tr("Delete", "Удалить"), danger = true, onClick = act { state.deleteSelection() }),
+        ), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), height = 48.dp)
         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
         if (compact) MenuRow(Icons.Outlined.Tune, tr("Properties", "Свойства"), onClick = act { state.openDock() })
         if (single != null) MenuRow(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = single.id })
@@ -675,16 +682,20 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         }
         // Order and booleans fit on one line each
         MenuRow(Icons.Outlined.FlipToFront, tr("Order", "Порядок")) {
-            InlineIcon(Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), act { state.reorder(ZOrder.FRONT) })
-            InlineIcon(Icons.Outlined.ArrowUpward, tr("Forward", "Выше"), act { state.reorder(ZOrder.FORWARD) })
-            InlineIcon(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже"), act { state.reorder(ZOrder.BACKWARD) })
-            InlineIcon(Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), act { state.reorder(ZOrder.BACK) })
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), onClick = act { state.reorder(ZOrder.FRONT) }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ArrowUpward, tr("Forward", "Выше"), onClick = act { state.reorder(ZOrder.FORWARD) }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже"), onClick = act { state.reorder(ZOrder.BACKWARD) }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), onClick = act { state.reorder(ZOrder.BACK) }),
+            ), height = 34.dp, fill = false, itemWidth = 30.dp)
         }
         if (sel.size >= 2) MenuRow(MaketIcons.BoolUnion, tr("Combine", "Объединить")) {
-            InlineIcon(MaketIcons.BoolUnion, tr("Union", "Объединение"), act { state.booleanOp(app.maket.model.BoolOp.UNION) })
-            InlineIcon(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) })
-            InlineIcon(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) })
-            InlineIcon(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) })
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolUnion, tr("Union", "Объединение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.UNION) }),
+                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), onClick = act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) }),
+                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) }),
+                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) }),
+            ), height = 34.dp, fill = false, itemWidth = 30.dp)
         }
         MenuRow(MaketIcons.Components, tr("Create component", "Создать компонент"), onClick = act { state.saveSelectionAsComponent() })
     }
@@ -1096,12 +1107,14 @@ private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: B
     var zoomMenu by remember { mutableStateOf(false) }
     Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 3.dp, modifier = Modifier.height(52.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ControlToggle(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), layersOn) { Haptics.play(Haptic.CLICK); onLayers() }
-            ControlToggle(MaketIcons.Components, tr("Components", "Компоненты"), state.libraryOpen) {
-                Haptics.play(Haptic.CLICK)
-                state.libraryOpen = !state.libraryOpen
-                if (state.libraryOpen) state.dockOpen = false
-            }
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(MaketIcons.Layers, tr("Layers & pages", "Слои и страницы"), selected = layersOn, onClick = { onLayers() }),
+                app.maket.ui.components.ConnectedIcon(MaketIcons.Components, tr("Components", "Компоненты"), selected = state.libraryOpen, onClick = {
+                    state.libraryOpen = !state.libraryOpen
+                    if (state.libraryOpen) state.dockOpen = false
+                }),
+            ), height = 40.dp, fill = false, itemWidth = 48.dp)
+            Spacer(Modifier.width(2.dp))
             VerticalDivider(Modifier.height(22.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
             Box {
                 Box(
@@ -1111,10 +1124,10 @@ private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: B
                     Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
                 }
                 DropdownMenu(expanded = zoomMenu, onDismissRequest = { zoomMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
-                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QuickAction(Icons.Outlined.Remove, tr("Zoom out", "Уменьшить"), onClick = { state.zoomByAnimated(1 / 1.5f) })
-                        QuickAction(Icons.Outlined.Add, tr("Zoom in", "Увеличить"), onClick = { state.zoomByAnimated(1.5f) })
-                    }
+                    app.maket.ui.components.ConnectedIcons(listOf(
+                        app.maket.ui.components.ConnectedIcon(Icons.Outlined.Remove, tr("Zoom out", "Уменьшить"), onClick = { state.zoomByAnimated(1 / 1.5f) }),
+                        app.maket.ui.components.ConnectedIcon(Icons.Outlined.Add, tr("Zoom in", "Увеличить"), onClick = { state.zoomByAnimated(1.5f) }),
+                    ), Modifier.width(220.dp).padding(horizontal = 10.dp, vertical = 6.dp), height = 44.dp)
                     MenuRow(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = { zoomMenu = false; state.zoomToFit() })
                     MenuRow(Icons.Outlined.CenterFocusStrong, tr("Zoom to selection", "К выделенному"), onClick = { zoomMenu = false; state.zoomToSelection() })
                     MenuRow(Icons.Outlined.FitScreen, "100%", onClick = { zoomMenu = false; state.zoomTo100() })

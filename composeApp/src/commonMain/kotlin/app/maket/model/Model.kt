@@ -171,6 +171,10 @@ data class Node(
     val fontFamily: String? = null,
     val textAlign: TextAlignment = TextAlignment.LEFT,
     val letterSpacing: Float = 0f,
+    /** Bit flags: 1 = underline, 2 = strikethrough. */
+    val textDecoration: Int = 0,
+    /** 0 = as typed, 1 = UPPERCASE, 2 = lowercase, 3 = Title Case. */
+    val textCase: Int = 0,
     val lineHeight: Float = 0f, // 0 = auto
     val autoWidth: Boolean = true,
     // Vector

@@ -89,6 +89,10 @@ fun Node.textStyle(scale: Float = 1f): TextStyle = TextStyle(
     fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
     fontFamily = FontRegistry.family(fontFamily) ?: font.family(),
     letterSpacing = (letterSpacing * scale).sp,
+    textDecoration = androidx.compose.ui.text.style.TextDecoration.combine(listOfNotNull(
+        if (textDecoration and 1 != 0) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+        if (textDecoration and 2 != 0) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+    )),
     // "Auto" line height is a tight 1.2 em, trimmed at the top and bottom, so the box hugs the text
     lineHeight = if (lineHeight > 0f) (lineHeight * scale).sp else 1.2.em,
     lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
@@ -102,12 +106,20 @@ fun Node.textStyle(scale: Float = 1f): TextStyle = TextStyle(
     },
 )
 
+/** Text as shown on the canvas, with the layer's letter case applied (the typed text is kept as is). */
+fun Node.displayText(): String = when (textCase) {
+    1 -> text.uppercase()
+    2 -> text.lowercase()
+    3 -> text.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercaseChar() } }
+    else -> text
+}
+
 fun TextMeasurer.layoutNode(node: Node, maxWidthOverride: Float? = null): TextLayoutResult {
     // Fixed width boxes must lay out at exactly that width, otherwise centre/right alignment is lost
     val constraints = if (node.autoWidth && maxWidthOverride == null) Constraints()
     else Constraints.fixedWidth(max(1, ceil(maxWidthOverride ?: node.w).toInt()))
     return measure(
-        text = node.text.ifEmpty { " " },
+        text = node.displayText().ifEmpty { " " },
         style = node.textStyle(),
         constraints = constraints,
         density = UnitDensity,

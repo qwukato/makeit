@@ -226,9 +226,15 @@ fun HomeScreen(
                     Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Your files", "Ваши файлы"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
                         if (docs.size > 1) {
-                            app.maket.ui.components.TonalChip(selected = sort == SortMode.RECENT, onClick = { sort = SortMode.RECENT }, label = { Text(tr("Recent", "Недавние")) })
-                            Spacer(Modifier.width(8.dp))
-                            app.maket.ui.components.TonalChip(selected = sort == SortMode.NAME, onClick = { sort = SortMode.NAME }, label = { Text(tr("A–Z", "А–Я")) })
+                            // Sorting as a small connected toggle
+                            Box(Modifier.width(184.dp)) {
+                                app.maket.ui.components.ConnectedToggle(
+                                    listOf(tr("Recent", "Недавние"), tr("A–Z", "А–Я")),
+                                    if (sort == SortMode.RECENT) 0 else 1,
+                                    { sort = if (it == 0) SortMode.RECENT else SortMode.NAME },
+                                    height = 36.dp,
+                                )
+                            }
                         }
                     }
                 }
