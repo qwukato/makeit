@@ -324,3 +324,14 @@ actual fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boo
         if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
     )
 }.getOrNull()
+
+@androidx.compose.runtime.Composable
+actual fun DialogNoDim() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+            w.setDimAmount(0f)
+            w.setWindowAnimations(0)
+        }
+    }
+}

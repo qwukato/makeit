@@ -68,7 +68,6 @@ fun app.maket.model.Node.fontTitle(): String = fontFamily?.takeIf { FontRegistry
  */
 @Composable
 fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val n = state.selectedNodes.singleOrNull()
@@ -86,7 +85,7 @@ fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
         state.updateSelected { it.copy(fontFamily = name).let { n -> n.copy(fontWeight = n.availableWeights().nearest(n.fontWeight)) } }
         state.refitTexts()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = colors.surfaceContainerLow) {
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(tr("Fonts", "Шрифты"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp))
             ConnectedToggle(listOf(tr("On device", "На устройстве"), "Google Fonts"), tab, { tab = it })
@@ -105,7 +104,7 @@ fun FontPickerSheet(state: EditorState, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             val q = query.trim().lowercase()
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (tab == 0) {
                     item {
                         FilledTonalButton(

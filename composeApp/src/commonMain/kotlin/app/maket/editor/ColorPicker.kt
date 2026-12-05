@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
@@ -454,8 +456,7 @@ fun ColorPickerHost(
     onDismiss: () -> Unit,
 ) {
     if (compact) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
+        app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
             ColorPickerContent(initial, onChange, documentColors, Modifier.padding(bottom = 16.dp).androidx_verticalScroll())
         }
@@ -547,7 +548,7 @@ class ColorLibrary(val title: () -> String, val ramps: List<Pair<String, List<Lo
 private fun ramp(vararg hex: Long) = hex.toList()
 
 /** Material 3 baseline tonal palettes (the lavender scheme), tones 10 … 99. */
-private val M3Baseline = ColorLibrary({ app.maket.ui.tr("M3 lavender", "M3 лаванда") }, listOf(
+private val M3Baseline = ColorLibrary({ app.maket.ui.tr("Material You", "Material You") }, listOf(
     "Primary" to ramp(0xFF21005D, 0xFF381E72, 0xFF4F378B, 0xFF6750A4, 0xFF7F67BE, 0xFF9A82DB, 0xFFB69DF8, 0xFFD0BCFF, 0xFFEADDFF, 0xFFF6EDFF, 0xFFFFFBFE),
     "Secondary" to ramp(0xFF1D192B, 0xFF332D41, 0xFF4A4458, 0xFF625B71, 0xFF7A7289, 0xFF958DA5, 0xFFB0A7C0, 0xFFCCC2DC, 0xFFE8DEF8, 0xFFF6EDFF, 0xFFFFFBFE),
     "Tertiary" to ramp(0xFF31111D, 0xFF492532, 0xFF633B48, 0xFF7D5260, 0xFF986977, 0xFFB58392, 0xFFD29DAC, 0xFFEFB8C8, 0xFFFFD8E4, 0xFFFFECF1, 0xFFFFFBFA),
@@ -602,15 +603,40 @@ val ColorLibraries: List<ColorLibrary> = listOf(M3Baseline, M3Accents, Material2
 @Composable
 fun ColorLibraries(current: Long, onPick: (Long) -> Unit) {
     var lib by remember { mutableStateOf(0) }
+    var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "lib-chevron")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(app.maket.ui.tr("Libraries", "Библиотеки"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ColorLibraries.forEachIndexed { i, l ->
-                app.maket.ui.components.TonalChip(selected = i == lib, onClick = { lib = i }, label = { Text(l.title()) })
+        // Collapsed by default: a single row with a preview strip; tap to unfold the libraries
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest)
+                .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); open = !open }.padding(start = 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(app.maket.ui.tr("Colour libraries", "Библиотеки цветов"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            if (!open) Row(Modifier.clip(RoundedCornerShape(6.dp))) {
+                M3Baseline.ramps.first().second.drop(2).take(7).forEach { c -> Box(Modifier.size(12.dp, 20.dp).background(c.toColor())) }
+            }
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown, null,
+                Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = colors.onSurfaceVariant,
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = open,
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ColorLibraries.forEachIndexed { i, l ->
+                        app.maket.ui.components.TonalChip(selected = i == lib, onClick = { lib = i }, label = { Text(l.title()) })
+                    }
+                }
+                ColorLibraries[lib].ramps.forEach { (_, tones) -> TonalStrip(tones, current, onPick) }
             }
         }
-        ColorLibraries[lib].ramps.forEach { (_, tones) -> TonalStrip(tones, current, onPick) }
     }
 }
 

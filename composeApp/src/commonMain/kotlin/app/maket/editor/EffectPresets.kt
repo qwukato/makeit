@@ -196,10 +196,9 @@ fun EffectPresetTile(pr: EffectPreset, selected: Boolean, modifier: Modifier = M
 /** Full effect library, grouped by kind. */
 @Composable
 fun EffectLibrarySheet(state: EditorState, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var cat by remember { mutableStateOf<PresetCategory?>(null) }
     val current = state.selectedNodes.singleOrNull()?.allEffects()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Text(tr("Effect library", "Библиотека эффектов"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 4.dp))
         Text(
             tr("${EffectPresets.size} ready-made looks. Tap one — then fine-tune it in Effects.", "${EffectPresets.size} готовых эффектов. Нажмите — и донастройте во вкладке «Эффекты»."),
@@ -218,7 +217,7 @@ fun EffectLibrarySheet(state: EditorState, onDismiss: () -> Unit) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.heightIn(max = 560.dp),
+            modifier = Modifier.weight(1f),
         ) {
             items(list.size, key = { list[it].key }) { i ->
                 val pr = list[i]

@@ -127,16 +127,20 @@ fun IconsTab(state: EditorState, query: String, compact: Boolean, onClose: () ->
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 ConnectedToggle(
-                    listOf(tr("Outlined", "Контурные"), tr("Rounded", "Скруглённые"), tr("Sharp", "Острые")),
+                    listOf(tr("Outlined", "Контур"), tr("Rounded", "Скруглённые"), tr("Sharp", "Острые")),
                     family, { family = it }, height = 40.dp,
                 )
             }
             Spacer(Modifier.width(8.dp))
-            app.maket.ui.components.TonalChip(
-                selected = fill, onClick = { Haptics.play(Haptic.TICK); fill = !fill },
-                label = { Text(tr("Fill", "Заливка")) },
-                leadingIcon = { Icon(if (fill) Icons.Filled.Circle else Icons.Outlined.Circle, null, Modifier.size(16.dp)) },
-            )
+            // Fill on/off — a round toggle, like the Fill switch on fonts.google.com/icons
+            val fillBg by androidx.compose.animation.animateColorAsState(if (fill) colors.primary else colors.surfaceContainerHighest, label = "fill")
+            Box(
+                Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(fillBg)
+                    .clickable { Haptics.play(Haptic.TICK); fill = !fill },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (fill) Icons.Filled.Circle else Icons.Outlined.Circle, tr("Fill", "Заливка"), Modifier.size(20.dp), tint = if (fill) colors.onPrimary else colors.onSurfaceVariant)
+            }
         }
         if (swapping) {
             Text(
@@ -249,10 +253,9 @@ private fun SymbolTile(name: String, style: Int, fill: Boolean, onPick: (Path) -
 /** Picks one of the bundled icons (used by component settings). */
 @Composable
 fun IconPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var query by remember { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding(), containerColor = colors.surfaceContainerLow) {
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceContainerLow) {
         Text(tr("Choose an icon", "Выберите иконку"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 12.dp))
         Row(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surfaceContainerHighest).padding(horizontal = 16.dp),
@@ -269,7 +272,7 @@ fun IconPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
             contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.height(480.dp),
+            modifier = Modifier.weight(1f),
         ) {
             items(list.size, key = { list[it].name }) { i ->
                 val ic = list[i]

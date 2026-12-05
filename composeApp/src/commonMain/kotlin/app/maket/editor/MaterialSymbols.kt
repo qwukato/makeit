@@ -31,17 +31,31 @@ object MaterialSymbols {
     suspend fun loadNames() {
         if (state == 1 || state == 2) return
         state = 1
-        val cached = readTextFile("$dir/names.txt")
-        val text = cached ?: listOf(
-            "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.codepoints",
-            "https://raw.githubusercontent.com/google/material-design-icons/master/font/MaterialIconsOutlined-Regular.codepoints",
-        ).firstNotNullOfOrNull { httpGet(it)?.decodeToString() }
-        if (text == null) {
-            state = 3
-            return
+        // Names ordered by popularity, like fonts.google.com/icons (home, search, settings… first, not "10k", "10mp")
+        val cached = readTextFile("$dir/names-popular.txt")
+        val list: List<String> = cached?.lines()?.filter { it.isNotBlank() } ?: run {
+            val meta = httpGet("https://fonts.google.com/metadata/icons?key=material_symbols&incomplete=true")?.decodeToString()
+            val fromMeta = meta?.let { m ->
+                Regex("\\{\\s*\"name\"\\s*:\\s*\"([a-z0-9_]+)\"[^{}]*?\"popularity\"\\s*:\\s*(\\d+)").findAll(m)
+                    .map { it.groupValues[1] to it.groupValues[2].toLong() }.toList()
+                    .sortedByDescending { it.second }.map { it.first }.distinct()
+            }?.takeIf { it.size > 500 }
+            val names = fromMeta ?: listOf(
+                "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.codepoints",
+                "https://raw.githubusercontent.com/google/material-design-icons/master/font/MaterialIconsOutlined-Regular.codepoints",
+            ).firstNotNullOfOrNull { httpGet(it)?.decodeToString() }?.let { text ->
+                val all = text.lineSequence().mapNotNull { it.trim().split(' ').firstOrNull()?.takeIf { n -> n.isNotBlank() } }.distinct().toList()
+                // No popularity data: everyday icons first, then the rest alphabetically
+                val common = BundledIcons.map { it.name.toSnake() }.filter { it in all }
+                common + all.filter { it !in common.toSet() && !it.first().isDigit() } + all.filter { it.first().isDigit() }
+            }
+            if (names == null) {
+                state = 3
+                return
+            }
+            runCatching { writeTextFile("$dir/names-popular.txt", names.joinToString("\n")) }
+            names
         }
-        if (cached == null) runCatching { writeTextFile("$dir/names.txt", text) }
-        val list = text.lineSequence().mapNotNull { it.trim().split(' ').firstOrNull()?.takeIf { n -> n.isNotBlank() } }.distinct().toList()
         names.clear()
         names.addAll(list)
         state = 2
@@ -84,5 +98,12 @@ object MaterialSymbols {
         }
         out.transform(m)
         return out
+    }
+}
+
+private fun String.toSnake(): String = buildString {
+    this@toSnake.forEachIndexed { i, c ->
+        if (c.isUpperCase() && i > 0) append('_')
+        append(c.lowercaseChar())
     }
 }

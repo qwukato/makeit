@@ -1,0 +1,246 @@
+package app.maket.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * Height of a sheet that starts as a floating card and turns into a full sheet as it is pulled up
+ * (and back). One animatable drives everything, so the motion follows the finger without jumps.
+ */
+@Stable
+class MorphSheetState(private val scope: CoroutineScope, private val onClosed: () -> Unit) {
+    val height = Animatable(0f)
+    var halfPx by mutableStateOf(0f)
+    var fullPx by mutableStateOf(0f)
+    var closing by mutableStateOf(false)
+        private set
+
+    /** 0 = floating card, 1 = full sheet. */
+    val morph: Float get() = if (fullPx <= halfPx) 0f else ((height.value - halfPx) / (fullPx - halfPx)).coerceIn(0f, 1f)
+    val isFull: Boolean get() = height.value >= fullPx - 1f
+
+    private val motion = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
+
+    fun dragBy(delta: Float) {
+        if (closing) return
+        scope.launch { height.snapTo((height.value - delta).coerceIn(0f, fullPx)) }
+    }
+
+    /** Picks the anchor from position and speed: full, half, or closed. */
+    fun settle(velocity: Float) {
+        if (closing) return
+        val h = height.value
+        val target = when {
+            velocity < -700f -> fullPx
+            velocity > 700f -> if (h > halfPx + 8f) halfPx else -1f
+            h > (halfPx + fullPx) / 2f -> fullPx
+            h < halfPx * 0.62f -> -1f
+            else -> halfPx
+        }
+        if (target < 0f) close(velocity) else {
+            if ((target == fullPx) != (h >= fullPx - 1f)) Haptics.play(Haptic.TICK)
+            scope.launch { height.animateTo(target, motion, initialVelocity = -velocity) }
+        }
+    }
+
+    fun open() { scope.launch { height.animateTo(halfPx, motion) } }
+
+    fun expand() { scope.launch { height.animateTo(fullPx, motion) } }
+
+    fun close(velocity: Float = 0f) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            height.animateTo(0f, motion, initialVelocity = -velocity.coerceAtLeast(0f))
+            onClosed()
+        }
+    }
+
+    val nested = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            // Finger up: grow the sheet first, then let the content scroll
+            if (available.y < 0f && height.value < fullPx - 0.5f && source == NestedScrollSource.UserInput) {
+                val room = fullPx - height.value
+                val use = maxOf(available.y, -room)
+                dragBy(use)
+                return Offset(0f, use)
+            }
+            return Offset.Zero
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            // Content is at its top and the finger keeps going down: shrink the sheet
+            if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                dragBy(available.y)
+                return Offset(0f, available.y)
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            val h = height.value
+            val atAnchor = kotlin.math.abs(h - fullPx) < 1f || kotlin.math.abs(h - halfPx) < 1f
+            if (atAnchor && !(available.y > 0f && h < fullPx - 1f)) return Velocity.Zero
+            settle(available.y)
+            return available
+        }
+    }
+}
+
+@Composable
+fun rememberMorphSheetState(onClosed: () -> Unit): MorphSheetState {
+    val scope = rememberCoroutineScope()
+    return remember { MorphSheetState(scope, onClosed) }
+}
+
+/** Lets sheet content close its sheet with the exit animation. */
+val LocalSheetClose = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * The sheet itself, for a parent of size [maxHeight]. Content is laid out once at full height and only
+ * revealed by the card, so pulling it never re-measures lists — the motion stays smooth.
+ */
+@Composable
+fun MorphSheetSurface(
+    state: MorphSheetState,
+    maxHeight: Dp,
+    modifier: Modifier = Modifier,
+    halfFraction: Float = 0.55f,
+    topGap: Dp = 8.dp,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    content: @Composable ColumnScope.(dragHandle: Modifier) -> Unit,
+) {
+    val density = LocalDensity.current
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val fullDp = maxHeight - topGap
+    LaunchedEffect(maxHeight, halfFraction) {
+        state.fullPx = with(density) { fullDp.toPx() }
+        state.halfPx = with(density) { (maxHeight * halfFraction).toPx() }.coerceAtMost(state.fullPx)
+        if (state.height.value == 0f && !state.closing) state.open()
+        else if (!state.closing) state.height.snapTo(state.height.value.coerceAtMost(state.fullPx))
+    }
+    val m = state.morph
+    val side = 8.dp * (1f - m)
+    val bottomGap = (nav + 8.dp) * (1f - m)
+    val h = with(density) { state.height.value.toDp() }
+    val bottomCorner = 32.dp * (1f - m)
+    val drag = Modifier.draggable(
+        rememberDraggableState { d -> state.dragBy(d) },
+        Orientation.Vertical,
+        onDragStopped = { v -> state.settle(v) },
+    )
+    Surface(
+        modifier = modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .padding(start = side, end = side, bottom = bottomGap)
+            .height((h - bottomGap).coerceAtLeast(0.dp))
+            .nestedScroll(state.nested),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = bottomCorner, bottomEnd = bottomCorner),
+        color = container,
+        shadowElevation = 6.dp * (1f - m * 0.5f),
+    ) {
+        Column(
+            Modifier
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .requiredHeight(fullDp)
+                .padding(bottom = nav),
+        ) {
+            Box(Modifier.fillMaxWidth().height(28.dp).then(drag), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)))
+            }
+            val scope = this
+            CompositionLocalProvider(LocalSheetClose provides { state.close() }) {
+                content(scope, drag)
+            }
+        }
+    }
+}
+
+/**
+ * Modal floating sheet: opens as a card at about half height, pull it up (or scroll its content) to make it
+ * a full sheet, pull down to go back and close. Drop-in replacement for ModalBottomSheet.
+ */
+@Composable
+fun FloatingSheet(
+    onDismissRequest: () -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    halfFraction: Float = 0.55f,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val state = rememberMorphSheetState(onDismissRequest)
+    Dialog(
+        onDismissRequest = { state.close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        app.maket.platform.DialogNoDim()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Scrim fades with the sheet; tapping it closes
+            val fullPx = with(LocalDensity.current) { maxHeight.toPx() }
+            val alpha = if (fullPx > 0f) (state.height.value / (fullPx * halfFraction)).coerceIn(0f, 1f) else 0f
+            Box(
+                Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }.background(Color.Black.copy(alpha = 0.32f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { state.close() }
+            )
+            MorphSheetSurface(
+                state, maxHeight, Modifier.align(Alignment.BottomCenter),
+                halfFraction = halfFraction, container = containerColor,
+            ) { _ -> content(this) }
+        }
+    }
+}

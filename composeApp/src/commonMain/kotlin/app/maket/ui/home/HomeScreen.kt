@@ -623,8 +623,7 @@ private fun TemplateCardWide(t: DocTemplate, onClick: () -> Unit) {
 private fun NewDesignChooser(onDismiss: () -> Unit, onExample: () -> Unit, onPick: (DocTemplate) -> Unit) {
     BoxWithConstraints {
         if (maxWidth < 600.dp) {
-            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-            ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
+            app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
                 Text(tr("New design", "Новый дизайн"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
                 ChooserContent(onPick, onExample)
                 Spacer(Modifier.height(16.dp))

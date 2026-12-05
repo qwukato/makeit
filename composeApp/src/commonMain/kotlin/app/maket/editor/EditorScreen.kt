@@ -1043,8 +1043,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
 private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     if (!expanded) return
     if (compact) {
-        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
+        app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp), content = content)
         }
     } else {
@@ -1055,8 +1054,7 @@ private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> U
 /** Phone action menu: a swipe-to-dismiss sheet with the grouped actions. */
 @Composable
 fun ActionSheet(state: EditorState, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
-    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
         val sel = state.selectedNodes
         Text(
             if (sel.size == 1) sel[0].name else if (sel.isEmpty()) tr("Canvas", "Холст") else tr("${sel.size} layers", "Слоёв: ${sel.size}"),

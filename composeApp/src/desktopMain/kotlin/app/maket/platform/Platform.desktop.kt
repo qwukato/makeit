@@ -234,3 +234,6 @@ actual fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boo
         style = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
     )
 }.getOrNull()
+
+@androidx.compose.runtime.Composable
+actual fun DialogNoDim() {}

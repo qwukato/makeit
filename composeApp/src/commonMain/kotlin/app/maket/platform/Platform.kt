@@ -89,3 +89,7 @@ expect fun writeBinaryFile(path: String, bytes: ByteArray)
 
 /** Builds a font from file bytes; [key] must be unique per file. */
 expect fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boolean): androidx.compose.ui.text.font.Font?
+
+/** Inside a Dialog: turns off the platform's own dim, the sheet draws its own scrim. */
+@androidx.compose.runtime.Composable
+expect fun DialogNoDim()

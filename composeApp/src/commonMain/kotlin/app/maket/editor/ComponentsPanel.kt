@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -101,91 +103,14 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
     var category by remember { mutableStateOf<LibCategory?>(null) }
     val measurer = rememberTextMeasurer()
 
-    // Pull-down to dismiss (phone), like the property dock
-    var dragY by remember { mutableStateOf(0f) }
-    val settle = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val dismissPx = with(LocalDensity.current) { 72.dp.toPx() }
-    // Opens at half height; pull up to expand to almost full screen, pull down to shrink / close
-    var full by remember { mutableStateOf(false) }
-    val halfFrac = 0.52f
-    val fullFrac = 0.94f
-    val frac by androidx.compose.animation.core.animateFloatAsState(if (full) fullFrac else halfFrac, Motion.smooth(), label = "lib-h")
-    val screenH = state.canvasSize.height
-    val dragState = rememberDraggableState { d -> dragY += d }
-    fun settleDrag(v: Float) {
-        val up = dragY < -dismissPx || v < -900f
-        val down = dragY > dismissPx || v > 900f
-        val wasFull = full
-        if (up && !wasFull) { Haptics.play(Haptic.TICK); full = true }
-        if (down && wasFull) { Haptics.play(Haptic.TICK); full = false }
-        if (down && !wasFull) {
-            Haptics.play(Haptic.CLICK)
-            onClose()
-        } else {
-            val from = dragY
-            scope.launch {
-                settle.snapTo(from)
-                settle.animateTo(0f, Motion.smooth()) { dragY = value }
-            }
-        }
-    }
-    val dragMod = if (!compact) Modifier else Modifier.draggable(
-        dragState, Orientation.Vertical,
-        onDragStarted = { settle.snapTo(0f) },
-        onDragStopped = { v -> settleDrag(v) },
-    )
-    // Scrolling the content also expands the floating panel, and pulling down at the top collapses it (like Telegram)
-    val nested = remember(compact) {
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (!compact) return Offset.Zero
-                if (!full && available.y < 0f) { dragY += available.y; return Offset(0f, available.y) }
-                if (dragY > 0f && available.y < 0f) { val d = maxOf(available.y, -dragY); dragY += d; return Offset(0f, d) }
-                return Offset.Zero
-            }
-            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (!compact || available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
-                dragY += available.y
-                return Offset(0f, available.y)
-            }
-            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (!compact || dragY == 0f) return androidx.compose.ui.unit.Velocity.Zero
-                settleDrag(available.y)
-                return available
-            }
-        }
-    }
-
+    // Phone: a floating card that becomes a full sheet as you pull it (or scroll it) up; one animation drives it
+    val sheet = app.maket.ui.components.rememberMorphSheetState(onClose)
+    val close: () -> Unit = if (compact) ({ sheet.close() }) else onClose
     val density = LocalDensity.current
-    val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 0 = floating card, 1 = full sheet; everything in between follows the finger
-    var morph = 0f
-    val sized = if (!compact || screenH <= 0f) modifier else {
-        val h = (screenH * frac - dragY).coerceIn(screenH * 0.3f, screenH * 0.97f)
-        morph = ((h - screenH * halfFrac) / (screenH * (fullFrac - halfFrac))).coerceIn(0f, 1f)
-        val side = 8.dp * (1f - morph)
-        modifier
-            .padding(start = side, end = side, bottom = (navBottom + 8.dp) * (1f - morph))
-            .height(with(density) { h.toDp() } - navBottom * (1f - morph))
-    }
-    val bottomCorner = if (compact) 32.dp * (1f - morph) else 28.dp
-    Surface(
-        modifier = sized.nestedScroll(nested),
-        shape = RoundedCornerShape(topStart = if (compact) 32.dp else 28.dp, topEnd = if (compact) 32.dp else 28.dp, bottomStart = bottomCorner, bottomEnd = bottomCorner),
-        color = colors.surfaceContainerLow,
-        shadowElevation = 8.dp * (1f - morph * 0.6f),
-    ) {
-        Column(Modifier.padding(bottom = if (compact) navBottom * morph else 0.dp)) {
-            if (compact) {
-                Box(
-                    Modifier.fillMaxWidth().height(24.dp).then(dragMod)
-                        .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(32.dp, 4.dp).clip(CircleShape).background(colors.onSurfaceVariant.copy(alpha = 0.4f)))
-                }
-            } else Spacer(Modifier.height(12.dp))
+    val top = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val maxH = with(density) { state.canvasSize.height.toDp() }
+    @Composable
+    fun ColumnScope.body(dragMod: Modifier) {
             // Header
             Row(Modifier.fillMaxWidth().then(dragMod).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
@@ -199,7 +124,7 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) }
+                IconButton(onClick = close) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) }
             }
             Spacer(Modifier.height(12.dp))
             // Search
@@ -216,7 +141,7 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
                 targetState = state.libraryTab,
                 transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())) },
                 label = "lib-tab",
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             ) { t ->
                 when (t) {
                     0 -> LibraryGrid(state, query, category, { category = it }, compact, onClose, measurer)
@@ -224,6 +149,15 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
                     2 -> IconsTab(state, query, compact, onClose)
                     else -> SavedGrid(state, query, compact, onClose, measurer)
                 }
+            }
+    }
+    if (compact && maxH > 0.dp) {
+        app.maket.ui.components.MorphSheetSurface(sheet, maxH, modifier, topGap = top + 8.dp) { drag -> body(drag) }
+    } else {
+        Surface(modifier = modifier, shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerLow, shadowElevation = 8.dp) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                body(Modifier)
             }
         }
     }
@@ -415,7 +349,7 @@ private fun prepare(raw: List<Node>, measurer: androidx.compose.ui.text.TextMeas
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ComponentTile(
+internal fun ComponentTile(
     title: String,
     note: String,
     nodes: List<Node>,
