@@ -341,4 +341,36 @@ class EditorLogicTest {
         assertTrue(after.h > before.h * 2f, "XL is much taller: ${before.h} → ${after.h}")
         ParamComponents.forEach { comp -> assertTrue(comp.build(Offset.Zero, comp.defaults).isNotEmpty(), comp.id) }
     }
+
+    @Test
+    fun equalSpacingSnapsBetweenNeighbours() {
+        val s = state()
+        s.settings = app.maket.data.AppSettings(smartGuides = true, snapToPixels = true)
+        val a = app.maket.model.Node("a", NodeType.RECT, "A", null, 9000f, 9000f, 100f, 100f)
+        val b = app.maket.model.Node("b", NodeType.RECT, "B", null, 9300f, 9000f, 100f, 100f)
+        val c = app.maket.model.Node("c", NodeType.RECT, "C", null, 9140f, 9030f, 100f, 40f)
+        s.commit(s.nodes + a + b + c)
+        s.selection = setOf("c")
+        s.beginMove(Offset(9150f, 9050f))
+        s.updateMove(Offset(9163f, 9050f), shift = false)
+        assertTrue(s.guides.any { it.kind == 1 && it.label == "50" }, "gap markers: ${s.guides}")
+        s.endMove(Offset(9163f, 9050f))
+        assertEquals(9150f, s.nodeMap.getValue("c").x)
+    }
+
+    @Test
+    fun flipMirrorsCornersAndText() {
+        val s = state()
+        val r = app.maket.model.Node("r", NodeType.RECT, "R", null, 9000f, 9000f, 100f, 100f, cornerRadii = listOf(1f, 2f, 3f, 4f))
+        val t = app.maket.model.Node("t", NodeType.TEXT, "T", null, 9200f, 9000f, 50f, 20f, text = "Hi")
+        s.commit(s.nodes + r + t)
+        s.selection = setOf("r")
+        s.flip(true)
+        assertEquals(listOf(2f, 1f, 4f, 3f), s.nodeMap.getValue("r").cornerRadii)
+        s.flip(false)
+        assertEquals(listOf(3f, 4f, 1f, 2f), s.nodeMap.getValue("r").cornerRadii)
+        s.selection = setOf("t")
+        s.flip(true)
+        assertTrue(s.nodeMap.getValue("t").flipX)
+    }
 }
