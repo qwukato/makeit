@@ -1,6 +1,13 @@
 package app.maket.editor
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import app.maket.ui.components.fadingEdges
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
@@ -153,7 +160,25 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
 
     val colors = MaterialTheme.colorScheme
     Column(modifier) {
-        Text(tr("Layers", "Слои"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Layers", "Слои"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            // Figma-like multi-select: a mode where every tap adds or removes a layer
+            val on = state.multiSelect
+            val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "msel")
+            Row(
+                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(bg)
+                    .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.multiSelect = !on }
+                    .padding(start = 10.dp, end = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (on) androidx.compose.material.icons.Icons.Outlined.Check else MaketIcons.MultiSelect, null, Modifier.size(18.dp), tint = if (on) colors.onPrimary else colors.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (on) tr("Done", "Готово") else tr("Select", "Выбрать"),
+                    style = MaterialTheme.typography.labelLarge, color = if (on) colors.onPrimary else colors.onSurface,
+                )
+            }
+        }
         // Pages: one row of chips, long-press a chip for its actions
         androidx.compose.foundation.lazy.LazyRow(
             modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 24.dp),
@@ -220,7 +245,16 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
                 else tr("This page is empty. Pick a tool and draw something.", "На странице пока пусто. Выберите инструмент внизу и нарисуйте что-нибудь."),
             )
         }
-        LayersList(state, rows, expanded, onRename = { renaming = it }, onItemChosen = onItemChosen)
+        Box(Modifier.weight(1f)) {
+            LayersList(state, rows, expanded, onRename = { renaming = it }, onItemChosen = onItemChosen)
+            // Actions for everything picked in "select several" mode, floating over the list
+            androidx.compose.animation.AnimatedVisibility(
+                visible = state.multiSelect && state.selection.isNotEmpty(),
+                enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) { MultiSelectBar(state) }
+        }
     }
 
     renaming?.let { n ->
@@ -259,6 +293,28 @@ private fun LayersList(
     var dragStart by remember { mutableFloatStateOf(0f) }
     var dropTarget by remember { mutableStateOf<Pair<String, DropZone>?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var pressedId by remember { mutableStateOf<String?>(null) }
+    var anchorId by remember { mutableStateOf<String?>(null) }
+    // Figma's list selection: tap = this layer; Ctrl/⌘ or "select several" mode = add or remove; Shift = range
+    val onTapLatest by androidx.compose.runtime.rememberUpdatedState { n: Node, toggle: Boolean, range: Boolean ->
+        val anchor = anchorId
+        when {
+            range && anchor != null -> {
+                val i0 = rows.indexOfFirst { it.node.id == anchor }
+                val i1 = rows.indexOfFirst { it.node.id == n.id }
+                if (i0 >= 0 && i1 >= 0) {
+                    app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+                    state.selection = state.selection + rows.subList(minOf(i0, i1), maxOf(i0, i1) + 1).map { it.node.id }
+                }
+            }
+            toggle || state.multiSelect -> { state.select(n.id, true); anchorId = n.id }
+            else -> {
+                state.select(n.id, false)
+                anchorId = n.id
+                onItemChosen()
+            }
+        }
+    }
     val slopPx = with(LocalDensity.current) { 12.dp.toPx() }
     val listState = rememberLazyListState()
     fun updateTarget() {
@@ -282,7 +338,7 @@ private fun LayersList(
             dropTarget = target
         }
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (state.multiSelect) 84.dp else 8.dp)) {
         itemsIndexed(rows, key = { _, r -> r.node.id }) { index, row ->
             val n = row.node
             val selected = n.id in state.selection
@@ -334,58 +390,82 @@ private fun LayersList(
                         when {
                             dragging -> colors.surfaceContainerHighest
                             selected -> colors.secondaryContainer
-                            state.hoverId == n.id -> colors.surfaceContainerHigh
+                            pressedId == n.id || state.hoverId == n.id -> colors.surfaceContainerHigh
                             else -> colors.surfaceContainerLow.copy(alpha = 0f)
                         }
                     )
-                    .pointerInput(n.id, rows.size) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
-                                // The menu is opened by onLongClick; moving on turns the press into a drag
-                                dragId = n.id
-                                dragDy = 0f
-                                dragStart = (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset ?: 0).toFloat()
-                            },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dragDy += amount.y
-                                if (menuFor != null && kotlin.math.abs(dragDy) > slopPx) menuFor = null
-                                updateTarget()
-                            },
-                            onDragEnd = {
+                    // One gesture for the row (a stock long-click swallowed the drag, so reordering never started):
+                    // tap selects · hold shows the menu · hold and move drags the layer to a new place
+                    .pointerInput(n.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val mods = currentEvent.keyboardModifiers
+                            pressedId = n.id
+                            val slop = viewConfiguration.touchSlop
+                            var moved = false
+                            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                                    if (!ch.pressed) return@withTimeoutOrNull true
+                                    if (ch.isConsumed || (ch.position - down.position).getDistance() > slop) { moved = true; return@withTimeoutOrNull true }
+                                }
+                                @Suppress("UNREACHABLE_CODE") true
+                            }
+                            pressedId = null
+                            if (released != null) {
+                                // Ended before the hold: a tap (or the list scrolled)
+                                if (!moved) onTapLatest(n, mods.isCtrlPressed || mods.isMetaPressed, mods.isShiftPressed)
+                                return@awaitEachGesture
+                            }
+                            // Held: pick the layer up
+                            app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
+                            if (n.id !in state.selection) {
+                                if (state.multiSelect) state.selection = state.selection + n.id else state.selection = setOf(n.id)
+                            }
+                            dragId = n.id
+                            dragDy = 0f
+                            dragStart = (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset ?: 0).toFloat()
+                            var dragged = false
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) break
+                                val dy = ch.position.y - ch.previousPosition.y
+                                ch.consume()
+                                dragDy += dy
+                                if (!dragged && kotlin.math.abs(dragDy) > slopPx) dragged = true
+                                if (dragged) updateTarget()
+                            }
+                            if (dragged) {
                                 // Rows are listed top-most first: "above" in the list means above in z-order
-                                when (val t = dropTarget) {
-                                    null -> {}
-                                    else -> when (t.second) {
+                                dropTarget?.let { t ->
+                                    when (t.second) {
                                         DropZone.INSIDE -> state.moveIntoContainer(n.id, t.first)
                                         DropZone.ABOVE -> state.moveLayer(n.id, t.first, above = true)
                                         DropZone.BELOW -> state.moveLayer(n.id, t.first, above = false)
                                     }
+                                    app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
                                 }
-                                dragId = null
-                                dragDy = 0f
-                                dropTarget = null
-                            },
-                            onDragCancel = { dragId = null; dragDy = 0f; dropTarget = null },
-                        )
+                            } else menuFor = n.id
+                            dragId = null
+                            dragDy = 0f
+                            dropTarget = null
+                        }
                     }
-                    .combinedClickable(
-                        onClick = {
-                            state.select(n.id, state.multiSelect)
-                            onItemChosen()
-                        },
-                        onDoubleClick = { onRename(n) },
-                        // With a long-click handler, letting go after a hold is not a tap — the drawer stays open
-                        onLongClick = {
-                            app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
-                            if (n.id !in state.selection) state.selection = setOf(n.id)
-                            menuFor = n.id
-                        },
-                    )
+                    .then(if (isDesktopPlatform) Modifier.pointerInput(n.id) {
+                        // Double-click renames on desktop
+                        detectTapGestures(onDoubleTap = { onRename(n) })
+                    } else Modifier)
                     .padding(start = (8 + row.depth * 16).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // "Select several": a round check in front of every layer
+                androidx.compose.animation.AnimatedVisibility(
+                    state.multiSelect,
+                    enter = androidx.compose.animation.expandHorizontally() + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.shrinkHorizontally() + androidx.compose.animation.fadeOut(),
+                ) { SelectCheck(selected) }
                 if (row.hasChildren) {
                     val open = expanded[n.id] ?: (row.depth == 0 && n.type == NodeType.FRAME)
                     IconButton(onClick = { expanded[n.id] = !open }, modifier = Modifier.size(28.dp)) {
@@ -435,6 +515,44 @@ private fun LayersList(
 }
 
 
+@Composable
+private fun MultiSelectBar(state: EditorState) {
+    val colors = MaterialTheme.colorScheme
+    val count = state.selection.size
+    val hidden = state.selectedNodes.all { !it.visible }
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHighest, shadowElevation = 4.dp,
+        modifier = Modifier.padding(12.dp).fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tr("$count selected", "Выбрано: $count"), style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f), maxLines = 1,
+            )
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(MaketIcons.Group, tr("Group", "Сгруппировать"), enabled = count >= 1, onClick = { state.group() }),
+                app.maket.ui.components.ConnectedIcon(
+                    if (hidden) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff,
+                    if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = { state.toggleVisible() },
+                ),
+                app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.Delete, tr("Delete", "Удалить"), danger = true, onClick = { state.deleteSelection() }),
+            ), height = 44.dp, fill = false, itemWidth = 46.dp, container = colors.surfaceContainerLow)
+        }
+    }
+}
+
+@Composable
+private fun SelectCheck(on: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primary else androidx.compose.ui.graphics.Color.Transparent, label = "chk")
+    Box(Modifier.padding(end = 6.dp).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(bg)
+        .then(if (on) Modifier else Modifier.border(1.5.dp, colors.outline, androidx.compose.foundation.shape.CircleShape)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) Icon(androidx.compose.material.icons.Icons.Outlined.Check, null, Modifier.size(14.dp), tint = colors.onPrimary)
+    }
+}
+
 /** Long-press menu of a layer: one row of quick buttons and the few actions a layer needs. */
 @Composable
 private fun LayerMenu(state: EditorState, n: Node, onDismiss: () -> Unit) {
@@ -465,13 +583,6 @@ private fun LayerMenu(state: EditorState, n: Node, onDismiss: () -> Unit) {
             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
             if (n.type == NodeType.GROUP) MenuRow(androidx.compose.material.icons.Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = only { state.ungroup() })
             else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { if (n.id !in state.selection) state.selection = setOf(n.id); state.group() })
-            MenuRow(MaketIcons.Mask, if (n.isMask) tr("Remove mask", "Снять маску") else tr("Use as mask", "Маска"), onClick = only { state.useAsMask() })
-            MenuRow(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Order", "Порядок")) {
-                app.maket.ui.components.ConnectedIcons(listOf(
-                    app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), onClick = only { state.reorder(app.maket.model.ZOrder.FRONT) }),
-                    app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), onClick = only { state.reorder(app.maket.model.ZOrder.BACK) }),
-                ), height = 34.dp, fill = false, itemWidth = 40.dp)
-            }
             MenuRow(MaketIcons.Size, tr("Show on canvas", "Показать на холсте"), onClick = only { state.zoomToSelection() })
         }
     }

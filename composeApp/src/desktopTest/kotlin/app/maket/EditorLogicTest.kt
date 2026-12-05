@@ -373,4 +373,33 @@ class EditorLogicTest {
         s.flip(true)
         assertTrue(s.nodeMap.getValue("t").flipX)
     }
+
+    @Test
+    fun movingSeveralKeepsThemSideBySide() {
+        val s = state()
+        val f = app.maket.model.Node("f", NodeType.FRAME, "F", null, 9000f, 9000f, 600f, 400f)
+        val a = app.maket.model.Node("a", NodeType.FRAME, "A", "f", 9020f, 9020f, 100f, 50f)
+        val b = app.maket.model.Node("b", NodeType.FRAME, "B", "f", 9200f, 9020f, 100f, 50f)
+        s.commit(s.nodes + f + a + b)
+        s.selection = setOf("a", "b")
+        s.beginMove(Offset(9050f, 9040f))
+        s.updateMove(Offset(9070f, 9100f), shift = false)
+        s.endMove(Offset(9070f, 9100f))
+        assertEquals("f", s.nodeMap.getValue("a").parentId)
+        assertEquals("f", s.nodeMap.getValue("b").parentId)
+    }
+
+    @Test
+    fun tidyUpMakesEvenRow() {
+        val s = state()
+        val a = app.maket.model.Node("a", NodeType.RECT, "A", null, 9000f, 9000f, 100f, 50f)
+        val b = app.maket.model.Node("b", NodeType.RECT, "B", null, 9130f, 9010f, 100f, 50f)
+        val c = app.maket.model.Node("c", NodeType.RECT, "C", null, 9250f, 9005f, 100f, 50f)
+        s.commit(s.nodes + a + b + c)
+        s.selection = setOf("a", "b", "c")
+        s.tidyUp()
+        val m = s.nodeMap
+        assertEquals(m.getValue("b").x - (m.getValue("a").x + 100f), m.getValue("c").x - (m.getValue("b").x + 100f))
+        assertEquals(m.getValue("a").y, m.getValue("c").y)
+    }
 }

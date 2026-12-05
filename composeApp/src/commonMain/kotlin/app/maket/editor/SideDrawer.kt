@@ -99,7 +99,10 @@ class SideDrawerState(private val scope: CoroutineScope) {
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.UserInput && available.x > 0.5f && !isOpenForGesture()) {
+            if (source != NestedScrollSource.UserInput) return Offset.Zero
+            // The tools moved in this swipe: it's a scroll, not a pull
+            if (kotlin.math.abs(consumed.x) > 0.01f) armed = false
+            if (armed && available.x > 0.5f && !isOpenForGesture()) {
                 drag(available.x)
                 return Offset(available.x, 0f)
             }
@@ -107,6 +110,7 @@ class SideDrawerState(private val scope: CoroutineScope) {
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
+            armed = false
             if (!dragging) return Velocity.Zero
             settle(available.x)
             return available
@@ -114,6 +118,13 @@ class SideDrawerState(private val scope: CoroutineScope) {
     }
 
     private fun isOpenForGesture() = progress.value >= 1f && !dragging
+
+    /**
+     * Set at every touch-down on the toolbar: the pull only starts when the tools were already at the very start
+     * when the finger landed. Scrolling the tools back to the start in the same swipe never opens the drawer.
+     */
+    private var armed = false
+    fun armToolbarGesture(toolsAtStart: Boolean) { armed = toolsAtStart }
 }
 
 @Composable

@@ -422,7 +422,7 @@ fun EditorScreen(
                             onInsert = { inserting = true },
                             moreMenu = { dismiss -> ActionMenu(state, compact = true, onDismiss = dismiss, onInsertImage = ::insertImage) },
                             // Swipe right on the tools (already at the start) pulls the layers drawer out under the finger
-                            edgeSwipe = if (expanded) null else drawer.toolbarConnection,
+                            edgeSwipe = if (expanded) null else drawer,
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
                     }
@@ -675,19 +675,10 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
         if (canUngroup && sel.size == 1) MenuRow(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.ungroup() })
         else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { state.group() })
-        MenuRow(MaketIcons.Mask, if (single?.isMask == true) tr("Remove mask", "Снять маску") else tr("Use as mask", "Маска"), onClick = act { state.useAsMask() })
         if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
             MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
         }
-        // Order and booleans fit on one line each
-        MenuRow(Icons.Outlined.FlipToFront, tr("Order", "Порядок")) {
-            app.maket.ui.components.ConnectedIcons(listOf(
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.FlipToFront, tr("Bring to front", "На передний план"), onClick = act { state.reorder(ZOrder.FRONT) }),
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ArrowUpward, tr("Forward", "Выше"), onClick = act { state.reorder(ZOrder.FORWARD) }),
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ArrowDownward, tr("Backward", "Ниже"), onClick = act { state.reorder(ZOrder.BACKWARD) }),
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.FlipToBack, tr("Send to back", "На задний план"), onClick = act { state.reorder(ZOrder.BACK) }),
-            ), height = 34.dp, fill = false, itemWidth = 30.dp)
-        }
+        // Booleans fit on one line; order and masks live in the properties (Arrange / Layer)
         if (sel.size >= 2) MenuRow(MaketIcons.BoolUnion, tr("Combine", "Объединить")) {
             app.maket.ui.components.ConnectedIcons(listOf(
                 app.maket.ui.components.ConnectedIcon(MaketIcons.BoolUnion, tr("Union", "Объединение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.UNION) }),
@@ -984,6 +975,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.X -> state.cut()
             Key.V -> if (alt) state.pasteStyle() else state.paste()
             Key.D -> state.duplicate()
+            Key.T -> if (alt) state.tidyUp() else return false
             Key.K -> if (alt) state.saveSelectionAsComponent() else return false
             Key.M -> if (alt) state.useAsMask() else return false
             Key.A -> state.selectAll()
@@ -1031,13 +1023,28 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         Key.L -> { val t = if (shift) Tool.ARROW else Tool.LINE; state.tool = t; state.lastShapeTool = t }
         Key.T -> state.tool = Tool.TEXT
         Key.P -> { val t = if (shift) Tool.PENCIL else Tool.PEN; state.tool = t; state.lastDrawTool = t }
-        Key.One -> if (shift) state.zoomToFit() else return false
-        Key.Two -> if (shift) state.zoomToSelection() else return false
-        Key.Zero -> if (shift) state.zoomTo100() else return false
+        Key.One -> if (shift) state.zoomToFit() else return setOpacityKey(state, 1)
+        Key.Two -> if (shift) state.zoomToSelection() else return setOpacityKey(state, 2)
+        Key.Zero -> if (shift) state.zoomTo100() else return setOpacityKey(state, 10)
+        // Figma: digits set the selection's opacity (1 = 10 %, 5 = 50 %, 0 = 100 %)
+        Key.Three -> return setOpacityKey(state, 3)
+        Key.Four -> return setOpacityKey(state, 4)
+        Key.Five -> return setOpacityKey(state, 5)
+        Key.Six -> return setOpacityKey(state, 6)
+        Key.Seven -> return setOpacityKey(state, 7)
+        Key.Eight -> return setOpacityKey(state, 8)
+        Key.Nine -> return setOpacityKey(state, 9)
         Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomByAnimated(1.5f)
         Key.Minus, Key.NumPadSubtract -> state.zoomByAnimated(1 / 1.5f)
         else -> return false
     }
+    return true
+}
+
+private fun setOpacityKey(state: EditorState, tenths: Int): Boolean {
+    if (state.selection.isEmpty() || state.editingTextId != null) return false
+    state.updateSelected("opacity") { it.copy(opacity = tenths / 10f) }
+    state.toast(tr("Opacity ${tenths * 10}%", "Непрозрачность ${tenths * 10}%"))
     return true
 }
 

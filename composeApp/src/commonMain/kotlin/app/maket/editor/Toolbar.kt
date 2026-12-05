@@ -1,6 +1,10 @@
 package app.maket.editor
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -271,21 +275,35 @@ fun BottomBar(
     onInsert: () -> Unit,
     moreMenu: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
-    edgeSwipe: androidx.compose.ui.input.nestedscroll.NestedScrollConnection? = null,
+    edgeSwipe: SideDrawerState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    // Both rows' scroll positions live here, so the drawer pull knows whether the visible row is at its start
+    val toolsList = rememberLazyListState()
+    val selectionList = rememberLazyListState()
+    val atStart by rememberUpdatedState(!(if (showSelection) selectionList else toolsList).canScrollBackward)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BoxWithConstraints {
             val maxBar = maxWidth - 56.dp - 12.dp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = maxBar).height(64.dp)
-                    .then(if (edgeSwipe != null && !showSelection) Modifier.nestedScroll(edgeSwipe) else Modifier)) {
+                    .then(
+                        if (edgeSwipe == null) Modifier
+                        else Modifier
+                            .pointerInput(edgeSwipe) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    edgeSwipe.armToolbarGesture(atStart)
+                                }
+                            }
+                            .nestedScroll(edgeSwipe.toolbarConnection)
+                    )) {
                     AnimatedContent(
                         targetState = showSelection,
                         transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },
                         label = "bar",
                     ) { sel ->
-                        if (sel) SelectionActions(state, moreMenu) else ToolsRow(state, expanded, onInsertImage)
+                        if (sel) SelectionActions(state, moreMenu, selectionList) else ToolsRow(state, expanded, onInsertImage, toolsList)
                     }
                 }
                 val fabInteraction = remember { MutableInteractionSource() }
@@ -317,9 +335,8 @@ fun BottomBar(
 }
 
 @Composable
-private fun ToolsRow(state: EditorState, expanded: Boolean, onInsertImage: () -> Unit) {
+private fun ToolsRow(state: EditorState, expanded: Boolean, onInsertImage: () -> Unit, listState: androidx.compose.foundation.lazy.LazyListState) {
     val items = toolItems(expanded)
-    val listState = rememberLazyListState()
     FadingRow(listState) {
         items(items.size) { i ->
             when (val item = items[i]) {
@@ -356,9 +373,12 @@ private fun ToolsRow(state: EditorState, expanded: Boolean, onInsertImage: () ->
 
 /** Quick actions for the current selection; full properties open only when asked. */
 @Composable
-private fun SelectionActions(state: EditorState, moreMenu: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit) {
+private fun SelectionActions(
+    state: EditorState,
+    moreMenu: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+) {
     val n = state.selectedNodes.firstOrNull()
-    val listState = rememberLazyListState()
     FadingRow(listState) {
         item {
             val fill = n?.fills?.firstOrNull { it.visible }?.color ?: n?.strokes?.firstOrNull { it.visible }?.color

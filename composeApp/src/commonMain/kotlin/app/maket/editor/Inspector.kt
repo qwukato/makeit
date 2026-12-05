@@ -1,6 +1,7 @@
 package app.maket.editor
 
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
@@ -615,6 +616,9 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
                 state.updateSelected { it.copy(opacity = v / 100f) }
             }
             BlendPicker(state, n)
+            // Masks live here now: the layer clips everything above it in its group or frame
+            SwitchRow(tr("Use as mask", "Использовать как маску"), n.isMask) { state.useAsMask() }
+            if (n.isMask) Hint(tr("Layers above it in the same group are shown only inside its shape.", "Слои выше в той же группе видны только внутри её формы."))
         }
         Section.EFFECTS -> EffectsBody(state, n, onPickColor)
         Section.AUTO_LAYOUT -> AutoLayoutBody(state, n, sel.size)
@@ -1823,6 +1827,11 @@ private fun ArrangeBody(state: EditorState, count: Int) {
         ConnectedActions(listOf(
             Triple(Icons.Outlined.SwapHoriz, tr("Spread horizontally", "Распределить ↔")) { state.distribute(true) },
             Triple(Icons.Outlined.SwapVert, tr("Spread vertically", "Распределить ↕")) { state.distribute(false) },
+        ))
+    }
+    if (count >= 2) {
+        ConnectedActions(listOf(
+            Triple(Icons.Outlined.GridView, tr("Tidy up — even row or grid", "Упорядочить — ровный ряд или сетка")) { state.tidyUp() },
         ))
     }
     if (count >= 2) {

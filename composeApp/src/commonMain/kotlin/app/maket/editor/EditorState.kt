@@ -941,14 +941,17 @@ class EditorState(initial: Document) {
         guides = emptyList()
         var list = nodes
         val map = list.byId()
+        // Nothing that moves can become a drop target for the rest — otherwise, with several layers selected,
+        // the others were dropped *into* the one under the finger and got clipped away
+        val moving = mutableSetOf<String>()
+        dragIds.forEach { moving += it; moving += list.descendantIds(it) }
+        val target = frameAt(world, moving)
         for (id in dragIds) {
             val n = map[id] ?: continue
             val parent = n.parentId?.let { map[it] }
             if (parent != null && parent.type == NodeType.GROUP) continue
             // Top-level frames (screens) are never nested by dragging them around
             if (n.parentId == null && n.type == NodeType.FRAME) continue
-            val exclude = list.descendantIds(id) + id
-            val target = frameAt(world, exclude)
             if (target?.id != n.parentId) {
                 list = list.filterNot { it.id == id } + n.copy(parentId = target?.id)
             }
@@ -1687,6 +1690,52 @@ class EditorState(initial: Document) {
             list = list.translateSubtrees(listOf(n.id), pixel(dx), pixel(dy))
         }
         commit(list)
+    }
+
+    /**
+     * Figma's "Tidy up": puts the selection into a neat row, column or grid with one even gap,
+     * keeping the reading order (top to bottom, left to right).
+     */
+    fun tidyUp() {
+        val map = nodeMap
+        val roots = map.topLevelOf(selection).mapNotNull { map[it] }
+        if (roots.size < 2) return
+        val boxes = roots.associate { it.id to it.bounds() }
+        val all = unionBounds(roots) ?: return
+        val maxW = boxes.values.maxOf { it.width }
+        val maxH = boxes.values.maxOf { it.height }
+        val oneRow = all.height < maxH * 1.5f
+        val oneCol = !oneRow && all.width < maxW * 1.5f
+        val cols = when {
+            oneRow -> roots.size
+            oneCol -> 1
+            else -> kotlin.math.ceil(kotlin.math.sqrt(roots.size.toDouble())).toInt()
+        }
+        // Reading order: rows by centre Y (rows = clusters within half the tallest item), then X
+        val ordered = roots.sortedWith(compareBy<Node>({ ((boxes.getValue(it.id).center.y - all.top) / (maxH * 0.5f + 0.01f)).toInt() }, { boxes.getValue(it.id).left }))
+            .let { if (oneRow) roots.sortedBy { boxes.getValue(it.id).left } else if (oneCol) roots.sortedBy { boxes.getValue(it.id).top } else it }
+        // The gap people already use, rounded; 16 when things overlap
+        val gaps = ordered.zipWithNext().map { (a, b) ->
+            val ba = boxes.getValue(a.id); val bb = boxes.getValue(b.id)
+            if (oneCol) bb.top - ba.bottom else bb.left - ba.right
+        }.filter { it > 0f }
+        val gap = (if (gaps.isEmpty()) 16f else gaps.average().toFloat()).roundToInt().toFloat().coerceAtLeast(0f)
+        val rows = ordered.chunked(cols)
+        val colW = List(cols) { c -> rows.mapNotNull { it.getOrNull(c) }.maxOf { boxes.getValue(it.id).width } }
+        var list = nodes
+        var y = all.top
+        rows.forEach { row ->
+            var x = all.left
+            val rowH = row.maxOf { boxes.getValue(it.id).height }
+            row.forEachIndexed { c, n ->
+                val b = boxes.getValue(n.id)
+                list = list.translateSubtrees(listOf(n.id), x - b.left, y - b.top)
+                x += (if (oneRow) b.width else colW[c]) + gap
+            }
+            y += rowH + gap
+        }
+        commit(list)
+        toast(tr("Tidied up · gap ${gap.roundToInt()}", "Упорядочено · отступ ${gap.roundToInt()}"))
     }
 
     fun distribute(horizontal: Boolean) {
