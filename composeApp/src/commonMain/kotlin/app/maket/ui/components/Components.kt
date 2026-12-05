@@ -1,5 +1,9 @@
 package app.maket.ui.components
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -340,22 +344,36 @@ fun RenameDialog(title: String, initial: String, onConfirm: (String) -> Unit, on
         } catch (_: Exception) {
         }
     }
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Edit, null, tint = colors.secondary) },
+        title = { Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+        containerColor = colors.surfaceContainerHigh,
         text = {
-            OutlinedTextField(
+            // Filled, borderless field: the M3 look Pixel uses in its own rename dialogs
+            androidx.compose.material3.TextField(
                 value = value,
                 onValueChange = { value = it },
                 singleLine = true,
                 label = { Text(app.maket.ui.tr("Name", "Название")) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (value.text.isNotBlank()) onConfirm(value.text) }),
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainerHighest,
+                    unfocusedContainerColor = colors.surfaceContainerHighest,
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
+                trailingIcon = if (value.text.isNotEmpty()) ({
+                    IconButton(onClick = { value = TextFieldValue("") }) { Icon(androidx.compose.material.icons.Icons.Outlined.Cancel, app.maket.ui.tr("Clear", "Очистить"), tint = colors.onSurfaceVariant) }
+                }) else null,
                 modifier = Modifier.fillMaxWidth().focusRequester(fr),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text(app.maket.ui.tr("Save", "Сохранить")) }
+            androidx.compose.material3.Button(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text(app.maket.ui.tr("Save", "Сохранить")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) } },
     )
@@ -363,11 +381,19 @@ fun RenameDialog(title: String, initial: String, onConfirm: (String) -> Unit, on
 
 @Composable
 fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(text) },
-        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirm) } },
+        icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Delete, null, tint = colors.error) },
+        title = { Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+        text = { Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = colors.onSurfaceVariant) },
+        containerColor = colors.surfaceContainerHigh,
+        confirmButton = {
+            androidx.compose.material3.Button(
+                onClick = { onConfirm(); onDismiss() },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+            ) { Text(confirm) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) } },
     )
 }

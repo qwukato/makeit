@@ -1,5 +1,6 @@
 package app.maket.platform
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -363,4 +364,18 @@ actual fun DialogNoDim() {
             }
         }
     }
+}
+
+@androidx.compose.runtime.Composable
+actual fun deviceCornerRadius(): androidx.compose.ui.unit.Dp {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val px = if (android.os.Build.VERSION.SDK_INT >= 31) {
+        view.rootWindowInsets?.let { ins ->
+            listOf(android.view.RoundedCorner.POSITION_BOTTOM_LEFT, android.view.RoundedCorner.POSITION_TOP_LEFT)
+                .mapNotNull { ins.getRoundedCorner(it)?.radius }.maxOrNull()
+        }
+    } else null
+    // Our UI may be scaled; convert through the scaled density so the curve matches the glass exactly
+    return if (px != null && px > 0) with(density) { px.toDp() } else 28.dp
 }

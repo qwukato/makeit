@@ -179,7 +179,8 @@ fun MorphSheetSurface(
     val side = 8.dp * (1f - m)
     val bottomGap = (nav + 8.dp) * (1f - m)
     val h = with(density) { state.height.value.toDp() }
-    val bottomCorner = 32.dp * (1f - m)
+    // Floating: the bottom corners follow the phone's screen corners; full: square to the edge
+    val bottomCorner = (app.maket.platform.deviceCornerRadius() - 8.dp).coerceAtLeast(20.dp) * (1f - m)
     val drag = Modifier.draggable(
         rememberDraggableState { d -> state.dragBy(d) },
         Orientation.Vertical,
@@ -213,6 +214,32 @@ fun MorphSheetSurface(
     }
 }
 
+/** Holds the open floating sheets; they are drawn above the app in the same window (no system dialog). */
+class SheetHostState {
+    val entries = androidx.compose.runtime.mutableStateListOf<SheetEntry>()
+}
+
+class SheetEntry {
+    var content by mutableStateOf<@Composable () -> Unit>({})
+}
+
+val LocalSheetHost = staticCompositionLocalOf<SheetHostState?> { null }
+
+/**
+ * Put once around the whole app: sheets render here, over everything, edge to edge — the scrim covers the
+ * status and navigation bars like any modal surface, with no separate platform window.
+ */
+@Composable
+fun SheetHost(content: @Composable () -> Unit) {
+    val host = remember { SheetHostState() }
+    CompositionLocalProvider(LocalSheetHost provides host) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            host.entries.forEach { e -> androidx.compose.runtime.key(e) { e.content() } }
+        }
+    }
+}
+
 /**
  * Modal floating sheet: opens as a card at about half height, pull it up (or scroll its content) to make it
  * a full sheet, pull down to go back and close. Drop-in replacement for ModalBottomSheet.
@@ -225,11 +252,9 @@ fun FloatingSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = rememberMorphSheetState(onDismissRequest)
-    Dialog(
-        onDismissRequest = { state.close() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        app.maket.platform.DialogNoDim()
+    val host = LocalSheetHost.current
+    val body: @Composable () -> Unit = {
+        app.maket.platform.PlatformBackHandler(true) { state.close() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Scrim fades with the sheet; tapping it closes
             val fullPx = with(LocalDensity.current) { maxHeight.toPx() }
@@ -243,6 +268,19 @@ fun FloatingSheet(
                 state, maxHeight, Modifier.align(Alignment.BottomCenter),
                 halfFraction = halfFraction, container = containerColor, topGap = top + 8.dp,
             ) { _ -> content(this) }
+        }
+    }
+    if (host != null) {
+        val entry = remember { SheetEntry().also { it.content = body } }
+        androidx.compose.runtime.SideEffect { entry.content = body }
+        androidx.compose.runtime.DisposableEffect(host) {
+            host.entries += entry
+            onDispose { host.entries -= entry }
+        }
+    } else {
+        Dialog(onDismissRequest = { state.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            app.maket.platform.DialogNoDim()
+            body()
         }
     }
 }

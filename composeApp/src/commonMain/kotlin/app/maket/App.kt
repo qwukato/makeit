@@ -63,7 +63,9 @@ fun App() {
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
     MaketTheme(mode = settings.theme, dynamic = settings.dynamicColor) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-            var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        app.maket.ui.components.SheetHost {
+            var screen by remember { mutableStateOf<Screen>(Screen.Home)         }
+}
             var docs by remember { mutableStateOf<List<DocumentMeta>>(emptyList()) }
             var loaded by remember { mutableStateOf(false) }
 

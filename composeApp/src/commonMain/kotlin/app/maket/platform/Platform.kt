@@ -93,3 +93,7 @@ expect fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boo
 /** Inside a Dialog: turns off the platform's own dim, the sheet draws its own scrim. */
 @androidx.compose.runtime.Composable
 expect fun DialogNoDim()
+
+/** Radius of the screen's own rounded corners (Android 12+ reports it), so floating panels can match the device. */
+@androidx.compose.runtime.Composable
+expect fun deviceCornerRadius(): androidx.compose.ui.unit.Dp

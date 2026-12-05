@@ -237,3 +237,6 @@ actual fun fontFromBytes(key: String, bytes: ByteArray, weight: Int, italic: Boo
 
 @androidx.compose.runtime.Composable
 actual fun DialogNoDim() {}
+
+@androidx.compose.runtime.Composable
+actual fun deviceCornerRadius(): androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(28f)

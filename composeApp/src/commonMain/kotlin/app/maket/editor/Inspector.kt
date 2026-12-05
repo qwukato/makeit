@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.derivedStateOf
@@ -297,7 +299,8 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
             .padding(horizontal = 8.dp, vertical = 8.dp)
             .onSizeChanged { state.dockHeight = it.height.toFloat() }
             .graphicsLayer { translationY = dragY },
-        shape = RoundedCornerShape(32.dp),
+        // Bottom corners follow the phone's own screen corners (8 dp in), top ones stay softer
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = (app.maket.platform.deviceCornerRadius() - 8.dp).coerceAtLeast(20.dp), bottomEnd = (app.maket.platform.deviceCornerRadius() - 8.dp).coerceAtLeast(20.dp)),
         color = colors.surfaceContainerLow,
         shadowElevation = 8.dp,
     ) {
@@ -342,9 +345,13 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                         maxLines = 1,
                     )
                 }
-                TipIconButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), { state.duplicate() })
-                TipIconButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), { state.deleteSelection() })
-                TipIconButton(Icons.Outlined.KeyboardArrowDown, tr("Hide properties", "Скрыть свойства"), { state.dockOpen = false })
+                // Actions as one connected group of tonal squircles, the close button set apart
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    DockAction(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp)) { state.duplicate() }
+                    DockAction(Icons.Outlined.Delete, tr("Delete", "Удалить"), RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp)) { state.deleteSelection() }
+                }
+                Spacer(Modifier.width(8.dp))
+                DockAction(Icons.Outlined.KeyboardArrowDown, tr("Hide properties", "Скрыть свойства"), CircleShape) { state.dockOpen = false }
             }
             Spacer(Modifier.height(8.dp))
             // Property tabs
@@ -1928,4 +1935,17 @@ private fun WeightPicker(n: Node, onPick: (Int) -> Unit) {
             }
         }
     }
+}
+
+
+@Composable
+private fun DockAction(icon: ImageVector, label: String, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(width = 44.dp, height = 40.dp).pressScale(interaction, 0.9f).clip(shape).background(colors.surfaceContainerHighest)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) { Haptics.play(Haptic.CLICK); onClick() }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurface) }
 }

@@ -472,12 +472,10 @@ fun EditorScreen(
                 drawerContent = {
                     ModalDrawerSheet(
                         modifier = Modifier.width(320.dp).padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-                        drawerShape = RoundedCornerShape(32.dp),
+                        // Concentric with the phone's screen corners: same curve, 8 dp inside
+                        drawerShape = RoundedCornerShape((app.maket.platform.deviceCornerRadius() - 8.dp).coerceAtLeast(20.dp)),
                         windowInsets = WindowInsets.systemBars,
                     ) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(state.document.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
                         LayersPanel(state, Modifier.fillMaxSize(), onItemChosen = { scope.launch { drawer.close() } })
                     }
                 },
