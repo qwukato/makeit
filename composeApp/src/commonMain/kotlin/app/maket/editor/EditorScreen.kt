@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.CenterFocusStrong
