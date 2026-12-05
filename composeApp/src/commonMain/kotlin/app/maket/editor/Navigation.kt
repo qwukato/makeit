@@ -199,51 +199,46 @@ fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> 
         state.dockOpen = false
     }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceContainerLow, halfFraction = 0.62f) {
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, containerColor = colors.surfaceContainerLow, halfFraction = 0.6f) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Add", "Добавить"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { openLibrary(0) }) {
-                    Text(tr("All components", "Все компоненты"))
-                    Spacer(Modifier.width(4.dp))
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
-                }
+            Text(tr("Add", "Добавить"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 12.dp))
+            // Libraries: three tonal cards, the main way in
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LibraryCard(MaketIcons.Components, tr("Components", "Компоненты"), colors.primaryContainer, colors.onPrimaryContainer, Modifier.weight(1.25f)) { openLibrary(0) }
+                LibraryCard(MaketIcons.Star, tr("Shapes", "Фигуры"), colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.weight(1f)) { openLibrary(1) }
+                LibraryCard(MaketIcons.Icons, tr("Icons", "Иконки"), colors.secondaryContainer, colors.onSecondaryContainer, Modifier.weight(1f)) { openLibrary(2) }
             }
-            // Popular components first: live previews, one tap inserts
+            // Popular components: small live previews, one tap inserts
+            Section(tr("Popular", "Популярное"))
             val popular = remember {
                 listOf("btn-filled", "fab-extended", "switch", "m3e-floating-toolbar", "slider", "card-elevated", "navbar", "tf-outlined", "p-chip-filter", "m3e-loading", "progress-circular", "topbar")
                     .mapNotNull { k -> M3Library.firstOrNull { it.key == k } }
             }
             LazyRow(
                 modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 28.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(popular, key = { it.key }) { item ->
                     val nodes = remember(item.key) { fitTextNodes(item.build(Offset.Zero), measurer).normalized() }
-                    Box(Modifier.width(150.dp)) {
-                        ComponentTile(item.title(), item.note(), nodes, measurer, onClick = { done { state.insertLibraryItem(item) } })
-                    }
+                    MiniComponent(item.title(), nodes, measurer) { done { state.insertLibraryItem(item) } }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            // Shapes and icons: two tonal shortcuts side by side
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShortcutPill(MaketIcons.Star, tr("Shapes", "Фигуры"), colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.weight(1f)) { openLibrary(1) }
-                ShortcutPill(MaketIcons.Icons, tr("Icons", "Иконки"), colors.secondaryContainer, colors.onSecondaryContainer, Modifier.weight(1f)) { openLibrary(2) }
-            }
-            // Basic elements in one compact row
+            // Basic elements: 4 × 2 grid, nothing hidden behind a scroll
             Section(tr("Elements", "Элементы"))
             val tools = listOf(Tool.RECT, Tool.ELLIPSE, Tool.LINE, Tool.ARROW, Tool.POLYGON, Tool.STAR)
             val entries: List<Triple<ImageVector, String, () -> Unit>> =
                 listOf<Triple<ImageVector, String, () -> Unit>>(Triple(MaketIcons.Text, tr("Text", "Текст")) { done { state.createText(center()) } }) +
-                    tools.map { t -> Triple(t.icon(), t.shortLabel) { done { state.createAt(center(), t) } } } +
-                    listOf(Triple(MaketIcons.Image, tr("Image", "Картинка")) { done { onInsertImage() } })
-            LazyRow(
-                modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 28.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-            ) {
-                items(entries.size) { i -> val (icon, label, action) = entries[i]; InsertTile(icon, label, Modifier.width(76.dp), action) }
+                    tools.take(2).map { t -> Triple(t.icon(), t.shortLabel) { done { state.createAt(center(), t) } } } +
+                    listOf<Triple<ImageVector, String, () -> Unit>>(Triple(MaketIcons.Image, tr("Image", "Картинка")) { done { onInsertImage() } }) +
+                    tools.drop(2).map { t -> Triple(t.icon(), t.shortLabel) { done { state.createAt(center(), t) } } }
+            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                entries.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { (icon, label, action) -> InsertTile(icon, label, Modifier.weight(1f), action) }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
             // Frames
             Section(tr("Frames", "Фреймы"))
@@ -270,6 +265,42 @@ fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> 
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** Library entry card: icon badge on top, label below, filled with the library's tonal colour. */
+@Composable
+private fun LibraryCard(icon: ImageVector, label: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier.pressScale(interaction, 0.96f).height(96.dp).clip(RoundedCornerShape(24.dp)).background(container)
+            .combinedClickable(interactionSource = interaction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onClick() })
+            .padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(content.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = content)
+        }
+        Text(label, style = MaterialTheme.typography.titleSmall, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Compact component tile: preview on a light card and the name underneath. */
+@Composable
+private fun MiniComponent(title: String, nodes: List<app.maket.model.Node>, measurer: androidx.compose.ui.text.TextMeasurer, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        Modifier.width(112.dp).pressScale(interaction, 0.95f)
+            .combinedClickable(interactionSource = interaction, indication = null, onClick = { Haptics.play(Haptic.CLICK); onClick() }),
+    ) {
+        ComponentPreview(
+            nodes, measurer,
+            Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(18.dp)).background(androidx.compose.ui.graphics.Color(0xFFF7F2FA)).indication(interaction, ripple()),
+        )
+        Text(
+            title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+        )
     }
 }
 

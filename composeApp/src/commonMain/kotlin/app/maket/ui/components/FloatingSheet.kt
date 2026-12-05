@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
@@ -237,9 +238,10 @@ fun FloatingSheet(
                 Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }.background(Color.Black.copy(alpha = 0.32f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { state.close() }
             )
+            val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             MorphSheetSurface(
                 state, maxHeight, Modifier.align(Alignment.BottomCenter),
-                halfFraction = halfFraction, container = containerColor,
+                halfFraction = halfFraction, container = containerColor, topGap = top + 8.dp,
             ) { _ -> content(this) }
         }
     }

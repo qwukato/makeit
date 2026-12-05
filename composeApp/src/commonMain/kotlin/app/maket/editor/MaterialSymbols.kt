@@ -32,28 +32,23 @@ object MaterialSymbols {
         if (state == 1 || state == 2) return
         state = 1
         // Names ordered by popularity, like fonts.google.com/icons (home, search, settings… first, not "10k", "10mp")
-        val cached = readTextFile("$dir/names-popular.txt")
+        val cached = readTextFile("$dir/names-v3.txt")
         val list: List<String> = cached?.lines()?.filter { it.isNotBlank() } ?: run {
-            val meta = httpGet("https://fonts.google.com/metadata/icons?key=material_symbols&incomplete=true")?.decodeToString()
-            val fromMeta = meta?.let { m ->
-                Regex("\\{\\s*\"name\"\\s*:\\s*\"([a-z0-9_]+)\"[^{}]*?\"popularity\"\\s*:\\s*(\\d+)").findAll(m)
-                    .map { it.groupValues[1] to it.groupValues[2].toLong() }.toList()
-                    .sortedByDescending { it.second }.map { it.first }.distinct()
-            }?.takeIf { it.size > 500 }
-            val names = fromMeta ?: listOf(
+            val names = listOf(
                 "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.codepoints",
                 "https://raw.githubusercontent.com/google/material-design-icons/master/font/MaterialIconsOutlined-Regular.codepoints",
             ).firstNotNullOfOrNull { httpGet(it)?.decodeToString() }?.let { text ->
                 val all = text.lineSequence().mapNotNull { it.trim().split(' ').firstOrNull()?.takeIf { n -> n.isNotBlank() } }.distinct().toList()
                 // No popularity data: everyday icons first, then the rest alphabetically
                 val common = BundledIcons.map { it.name.toSnake() }.filter { it in all }
-                common + all.filter { it !in common.toSet() && !it.first().isDigit() } + all.filter { it.first().isDigit() }
+                val cs = common.toSet()
+                common + all.filter { it !in cs && !it.first().isDigit() } + all.filter { it.first().isDigit() }
             }
             if (names == null) {
                 state = 3
                 return
             }
-            runCatching { writeTextFile("$dir/names-popular.txt", names.joinToString("\n")) }
+            runCatching { writeTextFile("$dir/names-v3.txt", names.joinToString("\n")) }
             names
         }
         names.clear()

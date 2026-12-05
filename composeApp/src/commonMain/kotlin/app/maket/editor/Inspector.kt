@@ -413,7 +413,8 @@ private fun PropertyTab(section: Section, node: Node, selected: Boolean, onClick
             .clip(CircleShape)
             .background(bg)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
-            .padding(start = 12.dp, end = 16.dp),
+            .animateContentSize(Motion.smooth())
+            .padding(horizontal = if (selected) 14.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val swatch = when (section) {
@@ -424,10 +425,13 @@ private fun PropertyTab(section: Section, node: Node, selected: Boolean, onClick
         if (swatch != null) {
             ColorDot(swatch.toColor(), 18.dp)
         } else {
-            Icon(section.icon(), null, Modifier.size(18.dp), tint = fg)
+            Icon(section.icon(), section.title(node), Modifier.size(20.dp), tint = fg)
         }
-        Spacer(Modifier.width(8.dp))
-        Text(section.title(node), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        // M3 Expressive: only the selected tab spells out its name, the rest are icons — everything fits
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Text(section.title(node), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        }
     }
 }
 

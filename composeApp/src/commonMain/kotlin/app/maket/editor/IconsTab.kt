@@ -155,7 +155,7 @@ fun IconsTab(state: EditorState, query: String, compact: Boolean, onClose: () ->
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Offline icons only when they match the chosen style exactly (or nothing else is available)
-            if (bundled.isNotEmpty() && (bundledExact || MaterialSymbols.state != 2)) {
+            if (bundled.isNotEmpty() && (bundledExact || MaterialSymbols.state == 3)) {
                 item(span = { GridItemSpan(maxLineSpan) }) { Header(tr("On this device · ${bundled.size}", "На устройстве · ${bundled.size}")) }
                 items(bundled.size, key = { "b-" + bundled[it].name }) { i ->
                     val ic = bundled[i]
@@ -234,7 +234,7 @@ private fun SymbolTile(name: String, style: Int, fill: Boolean, onPick: (Path) -
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
             val p = path
             if (p != null) {
                 val tint = colors.onSurface

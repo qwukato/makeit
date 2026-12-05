@@ -1,5 +1,7 @@
 package app.maket.ui.home
 
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.rememberScrollState
@@ -180,7 +182,7 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
     ) { t ->
     when (t) {
-    1 -> TemplatesTab(bottom = outer.calculateBottomPadding(), onPick = { tpl -> Haptics.play(Haptic.CLICK); onCreate(tpl) }, onExample = onOpenExample)
+    1 -> ResourcesTab(bottom = outer.calculateBottomPadding())
     2 -> app.maket.ui.settings.SettingsScreen(settings, onSettingsChange, onBack = null, bottomPadding = outer.calculateBottomPadding())
     else ->
     Box(Modifier.fillMaxSize()) {
@@ -648,7 +650,7 @@ private data class HomeDest(val icon: androidx.compose.ui.graphics.vector.ImageV
 
 private val HomeDests = listOf(
     HomeDest(Icons.Outlined.Home, Icons.Filled.Home) { tr("Home", "Главная") },
-    HomeDest(Icons.Outlined.Dashboard, Icons.Filled.Dashboard) { tr("Templates", "Шаблоны") },
+    HomeDest(Icons.Outlined.Palette, Icons.Filled.Palette) { tr("Resources", "Ресурсы") },
     HomeDest(Icons.Outlined.Settings, Icons.Filled.Settings) { tr("Settings", "Настройки") },
 )
 

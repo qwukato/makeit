@@ -39,6 +39,18 @@ object FontRegistry {
     private val weightMap = HashMap<String, List<Int>>()
 
     /** Upright weights a downloaded/imported family really has (Figma shows only these). */
+    /** Removes a family and its files. */
+    fun remove(name: String) {
+        ensure()
+        val path = "$dir/$name"
+        listFileNames(path).forEach { app.maket.platform.deleteFile("$path/$it") }
+        app.maket.platform.deleteFile(path)
+        families.remove(name)
+        weightMap.remove(name)
+        names.remove(name)
+        version.value++
+    }
+
     fun weights(name: String?): List<Int>? {
         if (name == null) return null
         ensure()

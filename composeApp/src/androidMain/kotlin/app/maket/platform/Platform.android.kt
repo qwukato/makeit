@@ -332,6 +332,30 @@ actual fun DialogNoDim() {
         (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
             w.setDimAmount(0f)
             w.setWindowAnimations(0)
+            // Edge to edge like the activity: transparent system bars, never the default white ones
+            w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+            @Suppress("DEPRECATION")
+            run {
+                w.statusBarColor = android.graphics.Color.TRANSPARENT
+                w.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                w.isNavigationBarContrastEnforced = false
+                w.isStatusBarContrastEnforced = false
+            }
+            // Same icon colours as the app window behind
+            val activity = (view.context as? android.content.ContextWrapper)?.let { c ->
+                var ctx: android.content.Context = c
+                while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+                ctx as? android.app.Activity
+            }
+            activity?.window?.let { aw ->
+                val src = androidx.core.view.WindowCompat.getInsetsController(aw, aw.decorView)
+                val dst = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                dst.isAppearanceLightStatusBars = src.isAppearanceLightStatusBars
+                dst.isAppearanceLightNavigationBars = src.isAppearanceLightNavigationBars
+            }
         }
     }
 }
