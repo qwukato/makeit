@@ -617,7 +617,7 @@ fun ColorLibraries(current: Long, onPick: (Long) -> Unit) {
             if (!open) Row(Modifier.clip(RoundedCornerShape(6.dp))) {
                 M3Baseline.ramps.first().second.drop(2).take(7).forEach { c -> Box(Modifier.size(12.dp, 20.dp).background(c.toColor())) }
             }
-            Spacer(Modifier.width(8.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
             androidx.compose.material3.Icon(
                 androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown, null,
                 Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = colors.onSurfaceVariant,
