@@ -64,8 +64,7 @@ fun App() {
     MaketTheme(mode = settings.theme, dynamic = settings.dynamicColor) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         app.maket.ui.components.SheetHost {
-            var screen by remember { mutableStateOf<Screen>(Screen.Home)         }
-}
+            var screen by remember { mutableStateOf<Screen>(Screen.Home) }
             var docs by remember { mutableStateOf<List<DocumentMeta>>(emptyList()) }
             var loaded by remember { mutableStateOf(false) }
 
@@ -164,6 +163,7 @@ fun App() {
                     )
                 }
             }
+        }
         }
     }
 }
