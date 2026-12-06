@@ -34,6 +34,8 @@ import app.maket.model.descendantIds
 import app.maket.model.rotateSubtree
 import app.maket.model.applyConstraints
 import app.maket.model.scaledContent
+import app.maket.model.resizeComponent
+import app.maket.model.normalized
 import app.maket.model.displayName
 import app.maket.model.flipped
 import app.maket.model.hitSelf
@@ -42,7 +44,6 @@ import app.maket.model.isEffectivelyVisible
 import app.maket.model.newId
 import app.maket.model.normalizeAngle
 import app.maket.model.normalizeGroups
-import app.maket.model.normalized
 import app.maket.model.normalizedPath
 import app.maket.model.removeWithDescendants
 import app.maket.model.reorder
@@ -841,7 +842,89 @@ class EditorState(initial: Document) {
         return Offset(p.x + r.dx, p.y + r.dy)
     }
 
-/** Points used by the vector magnet: real corners, edge midpoints, centre and vector points. */
+/**
+     * Magnets while editing vector points (Figma-like, a bit stronger for fingers):
+     * 1. onto other points of this path and corners / midpoints / centres of nearby layers;
+     * 2. in line (x or y) with other points of the path and with layer edges and centres;
+     * 3. at 0°, 45°, 90°… from the neighbouring points.
+     */
+    fun snapEditPoint(world: Offset, index: Int): Offset {
+        val n = editingPathId?.let { nodeMap[it] } ?: return world
+        var p = Offset(pixel(world.x), pixel(world.y))
+        if (!settings.smartGuides) return p
+        val th = 7f * density / scale
+        val pts = n.worldPoints()
+        val map = nodeMap
+        val view = Rect(toWorld(Offset.Zero), toWorld(Offset(canvasSize.width, canvasSize.height)))
+        val layers = nodes.filter { it.id != n.id && it.visible && map.isEffectivelyVisible(it) && it.type != NodeType.GROUP && it.bounds().overlaps(view) }
+        // 1. Point onto point
+        val magnets = pts.filterIndexed { i, _ -> i != index } + layers.flatMap { magnetPoints(it) }
+        magnets.minByOrNull { (it - p).getDistance() }?.let { m ->
+            if ((m - p).getDistance() < th * 1.3f) {
+                setGuidesWithFeedback(listOf(Guide(m, m)))
+                return m
+            }
+        }
+        // 2. Lining up with other points and layers
+        val cands = pts.filterIndexed { i, _ -> i != index }.map { Rect(it, it) } + layers.map { it.bounds() }
+        val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), cands)
+        p = Offset(p.x + r.dx, p.y + r.dy)
+        var guides = r.guides
+        // 3. Angle to a neighbour, when nothing lined up on both axes
+        if (r.dx == 0f || r.dy == 0f) {
+            val nbs = listOfNotNull(
+                (index - 1).let { if (it >= 0) it else if (n.closed) pts.lastIndex else null },
+                (index + 1).let { if (it <= pts.lastIndex) it else if (n.closed) 0 else null },
+            ).filter { it != index }.map { pts[it] }
+            for (nb in nbs) {
+                val v = p - nb
+                val len = v.getDistance()
+                if (len < th * 2f) continue
+                val ang = atan2(v.y, v.x) * 180f / PI.toFloat()
+                val near = (ang / 45f).roundToInt() * 45f
+                if (abs(ang - near) < 3.5f) {
+                    val rad = near * PI.toFloat() / 180f
+                    p = Offset(nb.x + cos(rad) * len, nb.y + sin(rad) * len)
+                    guides = guides + Guide(nb, p)
+                    break
+                }
+            }
+        }
+        setGuidesWithFeedback(guides)
+        return p
+    }
+
+    /** Handle magnets: straight / 45° directions from its point, and lining up with other points. */
+    fun snapHandle(index: Int, out: Boolean, world: Offset): Offset {
+        val n = editingPathId?.let { nodeMap[it] } ?: return world
+        if (!settings.smartGuides) return world
+        val pts = n.worldPoints()
+        val anchor = pts.getOrNull(index) ?: return world
+        val th = 7f * density / scale
+        var p = world
+        val v = p - anchor
+        val len = v.getDistance()
+        var guides = emptyList<Guide>()
+        if (len > th) {
+            val ang = atan2(v.y, v.x) * 180f / PI.toFloat()
+            val near = (ang / 45f).roundToInt() * 45f
+            if (abs(ang - near) < 4f) {
+                val rad = near * PI.toFloat() / 180f
+                p = Offset(anchor.x + cos(rad) * len, anchor.y + sin(rad) * len)
+                guides = listOf(Guide(anchor, p))
+            }
+        }
+        if (guides.isEmpty()) {
+            val cands = pts.map { Rect(it, it) }
+            val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), cands)
+            p = Offset(p.x + r.dx, p.y + r.dy)
+            guides = r.guides
+        }
+        setGuidesWithFeedback(guides)
+        return p
+    }
+
+    /** Points used by the vector magnet: real corners, edge midpoints, centre and vector points. */
     private fun magnetPoints(n: Node): List<Offset> {
         val c = n.center()
         val out = mutableListOf(c)
@@ -1107,20 +1190,13 @@ class EditorState(initial: Document) {
             }
             if (single.type == NodeType.TEXT && hx != 0) nn = nn.copy(autoWidth = false)
             if (component) {
-                // A component scales as a whole: its parts, type, strokes and spacing grow with it
-                val ids = setOf(single.id) + dragStartNodes.descendantIds(single.id)
-                val oldBox = Rect(single.x, single.y, single.x + single.w, single.y + single.h)
-                val newBox = Rect(nn.x, nn.y, nn.x + nw, nn.y + nh)
-                var list = dragStartNodes.rotateSubtree(ids, single.center(), -rot)
-                list = list.map { if (it.id in ids) it.scaledContent(oldBox, newBox) else it }
-                list = list.rotateSubtree(ids, newBox.center, rot)
-                // Remember the scale, so changing the component's settings later keeps its size
-                val sx0 = single.libProps["_sx"]?.toFloatOrNull() ?: 1f
-                val sy0 = single.libProps["_sy"]?.toFloatOrNull() ?: 1f
-                val fx = if (single.w > 0.0001f) nw / single.w else 1f
-                val fy = if (single.h > 0.0001f) nh / single.h else 1f
-                list = list.map { if (it.id == single.id) it.copy(libProps = it.libProps + ("_sx" to "${sx0 * fx}") + ("_sy" to "${sy0 * fy}")) else it }
-                setNodes(fitTexts(list).normalizeGroups())
+                // Exactly like an instance in Figma: the size changes, the content follows layout / constraints
+                val c = single.center() + localCenter
+                val box = Rect(c.x - nw / 2f, c.y - nh / 2f, c.x + nw / 2f, c.y + nh / 2f)
+                var list = dragStartNodes.resizeComponent(single.id, box)
+                // Remember the size, so changing the component's settings later keeps it
+                list = list.map { if (it.id == single.id) it.copy(libProps = it.libProps - "_sx" - "_sy" + ("_w" to "$nw") + ("_h" to "$nh")) else it }
+                setNodes(fitTexts(list).normalized())
                 return
             }
             var list = dragStartNodes.map { if (it.id == single.id) nn else it }

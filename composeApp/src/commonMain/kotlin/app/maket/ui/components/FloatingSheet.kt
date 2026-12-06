@@ -221,6 +221,10 @@ class SheetHostState {
 
 class SheetEntry {
     var content by mutableStateOf<@Composable () -> Unit>({})
+    /** The sheet's motion, so the host can finish its slide-out if the caller drops it mid-way. */
+    var sheet: MorphSheetState? = null
+    /** Removed by its caller while still on screen: the host plays the exit, then forgets it. */
+    var ghost by mutableStateOf(false)
 }
 
 val LocalSheetHost = staticCompositionLocalOf<SheetHostState?> { null }
@@ -235,7 +239,16 @@ fun SheetHost(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSheetHost provides host) {
         Box(Modifier.fillMaxSize()) {
             content()
-            host.entries.forEach { e -> androidx.compose.runtime.key(e) { e.content() } }
+            host.entries.toList().forEach { e ->
+                androidx.compose.runtime.key(e) {
+                    e.content()
+                    if (e.ghost) androidx.compose.runtime.LaunchedEffect(e) {
+                        // A sheet closed from outside (a flag flipped) still slides away instead of blinking out
+                        runCatching { e.sheet?.height?.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 900f)) }
+                        host.entries -= e
+                    }
+                }
+            }
         }
     }
 }
@@ -271,11 +284,14 @@ fun FloatingSheet(
         }
     }
     if (host != null) {
-        val entry = remember { SheetEntry().also { it.content = body } }
+        val entry = remember { SheetEntry().also { it.content = body; it.sheet = state } }
         androidx.compose.runtime.SideEffect { entry.content = body }
         androidx.compose.runtime.DisposableEffect(host) {
             host.entries += entry
-            onDispose { host.entries -= entry }
+            onDispose {
+                if (!state.closing && state.height.value > 1f) entry.ghost = true
+                else host.entries -= entry
+            }
         }
     } else {
         Dialog(onDismissRequest = { state.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {

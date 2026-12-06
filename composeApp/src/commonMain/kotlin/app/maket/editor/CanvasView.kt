@@ -127,6 +127,18 @@ fun EditorCanvas(
     state.density = density.density
     val colors = MaterialTheme.colorScheme
     val bg = canvasBackground(state)
+    // A new selection fades its frame and handles in instead of snapping on
+    val selFade = remember { androidx.compose.animation.core.Animatable(1f) }
+    val prevSel = remember { arrayOf<Set<String>>(emptySet()) }
+    LaunchedEffect(state.selection) {
+        val prev = prevSel[0]
+        prevSel[0] = state.selection
+        // Only for a genuinely new pick — a growing marquee or a drag doesn't flicker
+        if (state.selection.isNotEmpty() && state.selection.none { it in prev }) {
+            selFade.snapTo(0.25f)
+            selFade.animateTo(1f, androidx.compose.animation.core.tween(180))
+        }
+    }
     val tapTracker = remember { TapTracker() }
     val labelStyle = MaterialTheme.typography.labelSmall
 
@@ -184,7 +196,8 @@ fun EditorCanvas(
             }) {
                 drawNodes(tree[null].orEmpty(), tree, env)
             }
-            drawOverlays(state, measurer, colors.primary, colors.onPrimary, colors.tertiary, colors.onSurfaceVariant, colors.surface, labelStyle)
+            val f = selFade.value
+            drawOverlays(state, measurer, colors.primary.copy(alpha = f), colors.onPrimary.copy(alpha = f), colors.tertiary, colors.onSurfaceVariant, colors.surface, labelStyle)
         }
 
         // Inline text editor
@@ -478,8 +491,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         val w = state.toWorld(ch.position)
                         when (val t = target) {
-                            is VHit.Point -> state.movePathPoint(t.i, if (t.i >= 0) state.snapPoint(w, null) else w, record = false)
-                            is VHit.Handle -> state.movePathHandle(t.i, t.out, w, record = false)
+                            is VHit.Point -> state.movePathPoint(t.i, if (t.i >= 0) state.snapEditPoint(w, t.i) else w, record = false)
+                            is VHit.Handle -> state.movePathHandle(t.i, t.out, state.snapHandle(t.i, t.out, w), record = false)
                             else -> {}
                         }
                         if (!ch.pressed) break

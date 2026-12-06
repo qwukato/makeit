@@ -269,7 +269,8 @@ sealed interface ColorTarget {
  */
 @Composable
 fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
-    val sel = state.selectedNodes
+    // While the dock slides away after the selection is cleared, it keeps showing what it showed
+    val sel = app.maket.ui.components.lingering(state.selectedNodes.takeIf { it.isNotEmpty() }) ?: return
     val n = sel.firstOrNull() ?: return
     val sections = sectionsFor(sel)
     var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
@@ -343,13 +344,15 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                         Modifier.clip(MaterialTheme.shapes.small).clickable(enabled = sel.size == 1) { state.renamingId = n.id },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        // The title cross-fades when the selection changes instead of snapping
+                        AnimatedContent(
+                            targetState = if (sel.size == 1) n.name else tr("${sel.size} layers", "Слоёв: ${sel.size}"),
+                            transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },
+                            label = "dockTitle",
                             modifier = Modifier.weight(1f, fill = false),
-                        )
+                        ) { title ->
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         if (sel.size == 1) Icon(Icons.Outlined.Edit, tr("Rename", "Переименовать"), Modifier.padding(start = 6.dp).size(16.dp), tint = colors.onSurfaceVariant)
                     }
                     val b = state.selectionBounds
@@ -405,6 +408,8 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
                     Column(
                         Modifier
                             .fillMaxWidth()
+                            // Rows that appear or vanish inside a section (dash fields, gradient stops…) glide the panel's height
+                            .animateContentSize(Motion.intSizeSmooth)
                             .heightIn(max = 320.dp)
                             .fadingEdges(horizontal = false, start = if (atTop) 0.dp else 16.dp, end = if (atEnd) 0.dp else 24.dp)
                             .verticalScroll(scroll)

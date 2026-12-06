@@ -509,27 +509,26 @@ class EditorLogicTest {
     }
 
     @Test
-    fun componentScalesAsAWhole() {
+    fun componentResizesLikeFigma() {
         val s = state()
         s.insertLibraryItem(app.maket.editor.M3Library.first { it.key == "m3e-fab-menu" })
         val rootId = s.selection.single()
         val before = s.nodeMap
         val root = before.getValue(rootId)
         val ids = s.nodes.descendantIds(rootId)
-        val r0 = ids.mapNotNull { before[it] }.filter { it.type == NodeType.RECT || it.type == NodeType.FRAME }.maxOf { it.cornerRadius }
         val texts0 = ids.mapNotNull { before[it] }.filter { it.type == NodeType.TEXT }
         s.beginResize(app.maket.editor.Handle(false, 1, 1), Offset(root.x + root.w, root.y + root.h))
         s.updateResize(Offset(root.x + root.w * 2f, root.y + root.h * 2f), shift = false, alt = false)
         s.endResize()
         val after = s.nodeMap
-        val r1 = ids.mapNotNull { after[it] }.filter { it.type == NodeType.RECT || it.type == NodeType.FRAME }.maxOf { it.cornerRadius }
-        assertEquals(r0 * 2f, r1, r0 * 0.05f)
-        texts0.forEach { t ->
-            val t1 = after.getValue(t.id)
-            assertEquals(t.fontSize * 2f, t1.fontSize, 0.1f)
-            assertTrue(t1.w > t.w * 1.5f, "text width ${t.w} -> ${t1.w}")
-        }
         assertEquals(root.w * 2f, after.getValue(rootId).w, root.w * 0.05f)
+        // Type never zooms with an instance resize
+        texts0.forEach { t -> assertEquals(t.fontSize, after.getValue(t.id).fontSize, 0.01f) }
+        // Changing a setting keeps the size
+        app.maket.editor.componentFor(after.getValue(rootId).libKey)?.let { comp ->
+            s.setComponentProps(rootId, comp, after.getValue(rootId).libProps, null)
+            assertEquals(root.w * 2f, s.nodeMap.getValue(rootId).w, root.w * 0.05f)
+        }
     }
 
     @Test

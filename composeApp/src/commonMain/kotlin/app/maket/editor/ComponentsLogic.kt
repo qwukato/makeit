@@ -12,6 +12,7 @@ import app.maket.model.newId
 import app.maket.model.normalized
 import app.maket.model.rotateSubtree
 import app.maket.model.scaledContent
+import app.maket.model.resizeComponent
 import app.maket.model.center
 import app.maket.model.topLevelOf
 import app.maket.model.unionBounds
@@ -141,14 +142,12 @@ fun EditorState.setComponentProps(rootId: String, comp: ParamComponent, props: M
             rotation = 0f, opacity = root.opacity, name = root.name, visible = root.visible, locked = root.locked,
         ) else if (it.parentId == rootNew.id) it.copy(parentId = rootId) else it
     }
-    // Keep the size the user scaled it to…
-    val sx = props["_sx"]?.toFloatOrNull() ?: 1f
-    val sy = props["_sy"]?.toFloatOrNull() ?: 1f
-    if (sx != 1f || sy != 1f) {
-        val r0 = adjusted.first { it.id == rootId }
-        val old = androidx.compose.ui.geometry.Rect(r0.x, r0.y, r0.x + r0.w, r0.y + r0.h)
-        val new = androidx.compose.ui.geometry.Rect(r0.x, r0.y, r0.x + r0.w * sx, r0.y + r0.h * sy)
-        adjusted = adjusted.map { it.scaledContent(old, new) }
+    // Keep the size the user gave it (like a resized instance in Figma)…
+    val fw = props["_w"]?.toFloatOrNull()
+    val fh = props["_h"]?.toFloatOrNull()
+    if (fw != null && fh != null) {
+        val r0 = fitTexts(adjusted).normalized().first { it.id == rootId }
+        adjusted = fitTexts(adjusted).normalized().resizeComponent(rootId, androidx.compose.ui.geometry.Rect(r0.x, r0.y, r0.x + fw, r0.y + fh))
     }
     // …and its turn: the parts are built upright, so the whole thing is rotated afterwards
     var prepared = fitTexts(adjusted).normalized()

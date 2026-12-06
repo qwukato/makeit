@@ -798,7 +798,7 @@ internal fun InlineIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 /** Floating bar for the shape builder session. */
 @Composable
 private fun ShapeBuilderBar(state: EditorState) {
-    val sb = state.shapeBuilder
+    val sb = app.maket.ui.components.lingering(state.shapeBuilder)
     val colors = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh, shadowElevation = 4.dp) {
         Column(Modifier.padding(vertical = 12.dp).widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -828,7 +828,7 @@ private fun ShapeBuilderBar(state: EditorState) {
 @Composable
 private fun PointEditBar(state: EditorState) {
     val colors = MaterialTheme.colorScheme
-    val n = state.editingPathId?.let { state.nodeMap[it] } ?: return
+    val n = app.maket.ui.components.lingering(state.editingPathId)?.let { state.nodeMap[it] } ?: return
     val i = state.editingPoint?.takeIf { it in n.points.indices }
     val pen = state.tool == Tool.PEN
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh, shadowElevation = 4.dp) {

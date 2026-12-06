@@ -541,6 +541,43 @@ fun Node.scaledContent(old: Rect, new: Rect): Node {
     }
 }
 
+/**
+ * Figma's resize of a component instance. Nothing is "zoomed": the instance gets the new size and
+ * - with auto layout, the root turns from hug to fixed and its layout places the children again
+ *   (alignment decides where they go, type and corners never change);
+ * - without auto layout, children follow "scale" constraints: their boxes move and stretch with the root,
+ *   texts keep their font and stay anchored by their centre, so they never wrap or slide out.
+ * [newBox] is in the root's own (unrotated) space, around its current centre.
+ */
+fun List<Node>.resizeComponent(rootId: String, newBox: Rect): List<Node> {
+    val root0 = firstOrNull { it.id == rootId } ?: return this
+    val inside = descendantIds(rootId)
+    val all = inside + rootId
+    val rot = root0.rotation
+    val pivot = root0.center()
+    var list = if (rot != 0f) rotateSubtree(all, pivot, -rot) else this
+    val root = list.first { it.id == rootId }
+    val old = Rect(root.x, root.y, root.x + root.w, root.y + root.h)
+    val lay = root.layout?.takeIf { it.direction != LayoutDirection.NONE }
+    val sx = if (old.width > 0.0001f) newBox.width / old.width else 1f
+    val sy = if (old.height > 0.0001f) newBox.height / old.height else 1f
+    list = list.map { n ->
+        when {
+            n.id == rootId -> n.copy(x = newBox.left, y = newBox.top, w = newBox.width, h = newBox.height, layout = lay?.copy(hug = false) ?: n.layout)
+            n.id !in inside -> n
+            // Auto layout re-places everything; just keep the parts with the root for now
+            lay != null -> n.copy(x = n.x + newBox.left - old.left, y = n.y + newBox.top - old.top)
+            n.type == NodeType.TEXT -> {
+                val c = Offset(newBox.left + (n.x + n.w / 2f - old.left) * sx, newBox.top + (n.y + n.h / 2f - old.top) * sy)
+                n.copy(x = c.x - n.w / 2f, y = c.y - n.h / 2f)
+            }
+            else -> n.scaledInto(old, newBox)
+        }
+    }
+    if (rot != 0f) list = list.rotateSubtree(all, pivot, rot)
+    return list
+}
+
 /** Shapes that would look broken if squashed: icons, circles, regular polygons, stars, pictures. */
 private fun Node.keepsShape(): Boolean = when (type) {
     NodeType.POLYGON, NodeType.STAR, NodeType.IMAGE -> true
