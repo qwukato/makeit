@@ -293,7 +293,10 @@ actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
     // Skiko moved this API between versions; find whichever one is there
     val out = runCatching {
         paint.javaClass.methods.firstOrNull { it.name == "getFillPath" && it.parameterCount >= 1 }
-            ?.let { m -> m.invoke(paint, *arrayOf<Any?>(src) + arrayOfNulls<Any?>(m.parameterCount - 1).mapIndexed { i, _ -> if (m.parameterTypes[i + 1] == java.lang.Float.TYPE) 1f else null }) }
+            ?.let { m ->
+                val args: Array<Any?> = Array(m.parameterCount) { i -> if (i == 0) src else if (m.parameterTypes[i] == java.lang.Float.TYPE) 1f else null }
+                m.invoke(paint, *args)
+            }
     }.getOrNull() ?: runCatching {
         val utils = Class.forName("org.jetbrains.skia.PathUtils")
         val inst = utils.getField("INSTANCE").get(null)
@@ -311,7 +314,8 @@ actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
             val pathIdx = m.parameterTypes.indices.filter { m.parameterTypes[it] == org.jetbrains.skia.Path::class.java }
             pathIdx.getOrNull(0)?.let { args[it] = src }
             pathIdx.getOrNull(1)?.let { args[it] = dst }
-            val r = m.invoke(inst, *args.toTypedArray())
+            val argArr: Array<Any?> = args.toTypedArray()
+            val r = m.invoke(inst, *argArr)
             (r as? org.jetbrains.skia.Path) ?: dst
         }
     }.getOrNull()
