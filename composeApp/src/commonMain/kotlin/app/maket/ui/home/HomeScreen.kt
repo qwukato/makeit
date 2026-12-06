@@ -542,7 +542,7 @@ private fun DocCard(meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRe
                 val slide = app.maket.ui.components.rememberDragMenuState()
                 IconButton(
                     onClick = { menu = true },
-                    modifier = Modifier.size(40.dp).slideToMenu(slide, { menu = true }, { menu = false }),
+                    modifier = Modifier.size(40.dp).slideToMenu(slide, { menu = true }, { menu = false }, holdOnly = true),
                 ) { Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом"), Modifier.size(20.dp)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
                     app.maket.ui.components.DragMenuScope(slide) {
@@ -610,7 +610,7 @@ private fun EmptyRecents(onExample: () -> Unit) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceBright).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        MaketMark(48.dp, MaterialTheme.colorScheme.primaryContainer)
+        MaketMark(56.dp)
         Spacer(Modifier.height(16.dp))
         Text(tr("No files yet", "Файлов пока нет"), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))

@@ -10,7 +10,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val appVersion = "1.2.0"
+val appVersion = "1.3.0"
 
 kotlin {
     androidTarget {
@@ -111,15 +111,17 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
             packageName = "Makeit"
             packageVersion = appVersion
-            description = "Makeit UI design editor"
+            description = "Makeit — a design editor for Android and desktop"
             vendor = "Makeit"
             windows {
+                iconFile.set(project.file("icons/makeit.ico"))
                 menu = true
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "6c1f6f4e-3a41-4c8b-9a77-1f3a9b2d5e10"
             }
+            linux { iconFile.set(project.file("icons/makeit.png")) }
         }
     }
 }

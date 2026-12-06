@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Link
@@ -364,7 +365,10 @@ private fun PointToolsRow(state: EditorState) {
         state.editingPoint = next
         state.editingPoints = setOf(next)
     }
-    Row(Modifier.fillMaxHeight().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Scrolls (with soft edges) on narrow screens instead of squeezing the last buttons
+    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+    FadingRow(ls, Modifier.fillMaxHeight()) { item {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         app.maket.ui.components.ConnectedIcons(listOf(
             app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, tr("Previous point", "Предыдущая точка"), enabled = count > 0, onClick = { step(-1) }),
             app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, tr("Next point", "Следующая точка"), enabled = count > 0, onClick = { step(1) }),
@@ -381,6 +385,7 @@ private fun PointToolsRow(state: EditorState) {
             app.maket.ui.components.ConnectedIcon(Icons.Outlined.AutoFixHigh, tr("Smooth all points", "Сгладить все"), enabled = count >= 3, onClick = { state.smoothAllPoints() }),
         ), height = 48.dp, fill = false, itemWidth = 46.dp)
     }
+    } }
 }
 
 @Composable
@@ -452,6 +457,7 @@ private fun SelectionActions(
         item { ToolButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), false, { state.duplicate() }) }
         item { ToolButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), false, { state.deleteSelection() }) }
         item { ToolButton(Icons.Outlined.SelectAll, tr("Select several", "Выбрать несколько"), state.multiSelect, { state.multiSelect = !state.multiSelect }) }
+        item { ToolButton(Icons.Outlined.IosShare, tr("Export", "Экспорт"), state.dockOpen && state.dockSection == Section.EXPORT, { state.openDock(Section.EXPORT) }) }
         item {
             var open by remember { mutableStateOf(false) }
             Box {

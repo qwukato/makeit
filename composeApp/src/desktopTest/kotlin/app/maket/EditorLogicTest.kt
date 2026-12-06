@@ -673,4 +673,21 @@ class EditorLogicTest {
         s.setPageSource("f", null)
         assertTrue(!s.pageEdited("f"))
     }
+
+    @Test
+    fun bulkRenameAndSwapFillStroke() {
+        val s = state()
+        val a = app.maket.model.Node("a", NodeType.RECT, "x", null, 100f, 0f, 10f, 10f, fills = listOf(app.maket.model.Fill(0xFFFF0000)))
+        val b = app.maket.model.Node("b", NodeType.RECT, "y", null, 0f, 0f, 10f, 10f, strokes = listOf(app.maket.model.StrokeStyle(color = 0xFF00FF00, width = 3f)))
+        s.commit(s.nodes + a + b)
+        s.selection = setOf("a", "b")
+        s.renameSelection("Card #")
+        assertEquals("Card 1", s.nodeMap.getValue("b").name)
+        assertEquals("Card 2", s.nodeMap.getValue("a").name)
+        s.swapFillAndStroke()
+        val na = s.nodeMap.getValue("a")
+        val nb = s.nodeMap.getValue("b")
+        assertTrue(na.fills.isEmpty()); assertEquals(0xFFFF0000, na.strokes.single().color)
+        assertEquals(0xFF00FF00, nb.fills.single().color); assertTrue(nb.strokes.isEmpty())
+    }
 }

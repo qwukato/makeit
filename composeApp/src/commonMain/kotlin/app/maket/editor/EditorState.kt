@@ -210,6 +210,8 @@ class EditorState(initial: Document) {
     var htmlPreviewId by mutableStateOf<String?>(null)
     /** Dev mode code editor: layer id, and whether it edits the frame's HTML page (else the layer's CSS). */
     var codeEditor by mutableStateOf<Pair<String, Boolean>?>(null)
+    /** Bulk rename of the selection is open. */
+    var renamingMany by mutableStateOf(false)
     /** Corner highlighted in the Corners section (per-corner radius). */
     var cornerFocus by mutableStateOf<Int?>(null)
     /** W/H fields keep proportions (the chain between them). */
@@ -2010,6 +2012,54 @@ class EditorState(initial: Document) {
     fun rename(id: String, name: String) {
         if (name.isBlank()) return
         updateNode(id) { it.copy(name = name.trim()) }
+    }
+
+    /**
+     * Renames every selected layer at once, in reading order (top to bottom, then left to right).
+     * "#" in the name becomes the number: "Card #" → Card 1, Card 2…; without "#" the number is appended.
+     */
+    fun renameSelection(pattern: String) {
+        val p = pattern.trim()
+        if (p.isEmpty()) return
+        val map = nodeMap
+        val ordered = map.topLevelOf(selection).mapNotNull { map[it] }.sortedWith(compareBy({ (it.y / 8f).toInt() }, { it.x }))
+        if (ordered.isEmpty()) return
+        val names = ordered.mapIndexed { i, n -> n.id to (if ('#' in p) p.replace("#", "${i + 1}") else if (ordered.size == 1) p else "$p ${i + 1}") }.toMap()
+        commit(nodes.map { n -> names[n.id]?.let { n.copy(name = it) } ?: n })
+        toast(tr("Renamed ${ordered.size}", "Переименовано: ${ordered.size}"))
+    }
+
+    /** Figma's Shift+X: the fill becomes the stroke and the stroke the fill. */
+    fun swapFillAndStroke() {
+        if (selection.isEmpty()) return
+        updateSelected { n ->
+            if (n.type == NodeType.GROUP || n.type == NodeType.IMAGE) return@updateSelected n
+            val f = n.fills.lastOrNull { it.visible }
+            val st = n.strokes.lastOrNull { it.visible && it.width > 0f }
+            val newFills = st?.let { listOf(it.paint?.takeIf { p -> p.type != app.maket.model.FillType.SOLID } ?: app.maket.model.Fill(color = it.color)) } ?: emptyList()
+            val newStrokes = f?.let {
+                val base = st ?: app.maket.model.StrokeStyle(width = 1f)
+                listOf(base.copy(color = if (it.type == app.maket.model.FillType.SOLID) it.color else it.stops.firstOrNull()?.color ?: it.color, paint = it.takeIf { p -> p.type != app.maket.model.FillType.SOLID }, visible = true))
+            } ?: emptyList()
+            n.copy(fills = newFills, strokes = newStrokes)
+        }
+        Haptics.play(Haptic.CONFIRM)
+    }
+
+    /** Shows every hidden layer on the page. */
+    fun showAllLayers() {
+        val hidden = nodes.count { !it.visible }
+        if (hidden == 0) { toast(tr("Nothing is hidden", "Скрытых слоёв нет")); return }
+        commit(nodes.map { if (!it.visible) it.copy(visible = true) else it })
+        toast(tr("Shown: $hidden", "Показано: $hidden"))
+    }
+
+    /** Unlocks every locked layer on the page. */
+    fun unlockAllLayers() {
+        val locked = nodes.count { it.locked }
+        if (locked == 0) { toast(tr("Nothing is locked", "Заблокированных слоёв нет")); return }
+        commit(nodes.map { if (it.locked) it.copy(locked = false) else it })
+        toast(tr("Unlocked: $locked", "Разблокировано: $locked"))
     }
 
     fun setAutoLayout(enabled: Boolean) {

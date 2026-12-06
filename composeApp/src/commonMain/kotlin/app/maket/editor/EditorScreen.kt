@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flip
@@ -514,6 +515,12 @@ fun EditorScreen(
         RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
+    if (state.renamingMany) {
+        RenameDialog(
+            tr("Rename ${state.selection.size} layers — # is the number", "Переименовать ${state.selection.size} — # это номер"), tr("Layer #", "Слой #"),
+            onConfirm = { state.renameSelection(it); state.renamingMany = false }, onDismiss = { state.renamingMany = false },
+        )
+    }
     if (state.stylesOpen) StylesSheet(state) { state.stylesOpen = false }
     state.htmlPreviewId?.let { id -> HtmlPreviewSheet(state, id) { state.htmlPreviewId = null } }
     // Dev mode code editor, full screen; keeps showing its last target while it slides away
@@ -704,6 +711,8 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
             MenuRow(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() })
             MenuRow(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() })
             MenuRow(MaketIcons.Size, tr("Fit all", "Показать всё"), onClick = act { state.zoomToFit() })
+            if (state.nodes.any { !it.visible }) MenuRow(Icons.Outlined.Visibility, tr("Show hidden layers", "Показать скрытые слои"), onClick = act { state.showAllLayers() })
+            if (state.nodes.any { it.locked }) MenuRow(Icons.Outlined.LockOpen, tr("Unlock all", "Разблокировать всё"), onClick = act { state.unlockAllLayers() })
             return@Column
         }
         val sel = state.selectedNodes
@@ -720,6 +729,7 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
         if (compact) MenuRow(Icons.Outlined.Tune, tr("Properties", "Свойства"), onClick = act { state.openDock() })
         if (single != null) MenuRow(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = single.id })
+        else MenuRow(Icons.Outlined.Edit, tr("Rename all…", "Переименовать все…"), onClick = act { state.renamingMany = true })
         val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
         if (canUngroup && sel.size == 1) MenuRow(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.ungroup() })
         else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { state.group() })
@@ -761,6 +771,9 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
                     }
                 }
             }
+        }
+        if (sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE }) {
+            MenuRow(Icons.Outlined.SwapHoriz, tr("Swap fill and stroke", "Заливку ↔ обводку"), onClick = act { state.swapFillAndStroke() }) { Shortcut("Shift+X") }
         }
         // Figma's copy / paste properties
         MenuRow(Icons.Outlined.FormatPaint, tr("Style", "Стиль")) {
@@ -1004,6 +1017,7 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
         "Ctrl+Z / Ctrl+Shift+Z" to tr("Undo / redo", "Отменить / повторить"),
         "Ctrl+C / X / V" to tr("Copy / cut / paste", "Копировать / вырезать / вставить"),
         "Ctrl+D" to tr("Duplicate", "Дублировать"),
+        "Shift+X" to tr("Swap fill and stroke", "Заливку ↔ обводку"),
         "Ctrl+G / Ctrl+Shift+G" to tr("Group / ungroup", "Группировать / разгруппировать"),
         "Ctrl+Alt+G" to tr("Frame selection", "Обернуть во фрейм"), "Shift+A" to tr("Auto layout", "Автолэйаут"),
         "Ctrl+[ / ]" to tr("Send backward / forward", "Ниже / выше"),
@@ -1097,6 +1111,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         Key.DirectionRight -> state.nudge(step, 0f)
         Key.DirectionUp -> state.nudge(0f, -step)
         Key.DirectionDown -> state.nudge(0f, step)
+        Key.X -> if (shift) state.swapFillAndStroke() else return false
         Key.V -> if (shift) state.flip(false) else state.tool = Tool.SELECT
         Key.H -> if (shift) state.flip(true) else state.tool = Tool.HAND
         Key.F -> state.tool = Tool.FRAME

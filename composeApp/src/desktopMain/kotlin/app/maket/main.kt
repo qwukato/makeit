@@ -12,16 +12,14 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.maket.data.AppLifecycle
-import app.maket.ui.theme.drawMaketMark
+import app.maket.ui.theme.drawMaketTile
 import kotlinx.coroutines.runBlocking
 import java.awt.Dimension
 
 private object MaketIcon : Painter() {
     override val intrinsicSize: Size = Size(256f, 256f)
     override fun DrawScope.onDraw() {
-        val r = size.minDimension * 0.22f
-        drawRoundRect(Color(0xFF4F378B), cornerRadius = CornerRadius(r, r))
-        drawMaketMark(Color(0xFFEADDFF), inset = size.minDimension * 0.2f)
+        drawMaketTile()
     }
 }
 

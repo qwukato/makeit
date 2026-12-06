@@ -598,14 +598,20 @@ private fun CodeKeys(onKey: (String) -> Unit, onIndent: (Boolean) -> Unit, onSni
                 Text(tr("Insert", "Вставить"), style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
             }
         }
+        // Soft edges instead of keys cut off hard at the sides
+        val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+        val fs by androidx.compose.animation.core.animateFloatAsState(if (ls.canScrollBackward) 1f else 0f, label = "kfs")
+        val fe by androidx.compose.animation.core.animateFloatAsState(if (ls.canScrollForward) 1f else 0f, label = "kfe")
         LazyRow(
-            Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.weight(1f).fadingEdges(fs, fe, 32.dp), state = ls,
+            contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             item {
                 app.maket.ui.components.ConnectedIcons(listOf(
                     app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.FormatIndentDecrease, tr("Outdent", "Убрать отступ"), onClick = { onIndent(true) }),
                     app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.FormatIndentIncrease, tr("Indent", "Отступ"), onClick = { onIndent(false) }),
-                ), Modifier.width(96.dp), height = 40.dp)
+                ), height = 40.dp, fill = false, itemWidth = 48.dp)
             }
             items(keys) { k ->
                 Box(

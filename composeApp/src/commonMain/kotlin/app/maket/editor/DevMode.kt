@@ -420,26 +420,44 @@ fun DevCodeBody(state: EditorState, n: Node) {
             modifier = Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(14.dp),
         )
     }
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        androidx.compose.material3.Button(onClick = { Haptics.play(Haptic.CLICK); state.codeEditor = n.id to html }) {
+    // Buttons share the width: text buttons stretch, icon buttons keep their size (nothing gets squeezed)
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Button(
+            onClick = { Haptics.play(Haptic.CLICK); state.codeEditor = n.id to html },
+            modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        ) {
             Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(tr("Edit", "Изменить"))
+            Text(tr("Edit", "Изменить"), maxLines = 1)
         }
         if (html) {
-            FilledTonalButton(onClick = { state.htmlPreviewId = n.id }) {
+            FilledTonalButton(
+                onClick = { state.htmlPreviewId = n.id },
+                modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            ) {
                 Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(tr("Preview", "Просмотр"))
+                Text(tr("Preview", "Просмотр"), maxLines = 1)
             }
         }
-        androidx.compose.material3.FilledTonalIconButton(onClick = {
+        val copy = {
             clipboard.setText(AnnotatedString(if (html) state.pageHtml(n.id) else code))
             Haptics.play(Haptic.CONFIRM)
             state.toast(tr("Copied", "Скопировано"))
-        }) { Icon(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), Modifier.size(18.dp)) }
-        if (html) androidx.compose.material3.FilledTonalIconButton(onClick = { state.savePageFile(n.id) }) {
-            Icon(Icons.Outlined.Download, tr("Save as .html", "Сохранить .html"), Modifier.size(18.dp))
+        }
+        if (html) {
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), onClick = copy),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.Download, tr("Save as .html", "Сохранить .html"), onClick = { state.savePageFile(n.id) }),
+            ), height = 40.dp, fill = false, itemWidth = 48.dp)
+        } else {
+            FilledTonalButton(
+                onClick = copy, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            ) {
+                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Copy", "Копировать"), maxLines = 1)
+            }
         }
     }
 }

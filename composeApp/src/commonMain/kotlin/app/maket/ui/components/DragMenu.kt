@@ -62,9 +62,10 @@ fun DragMenuScope(state: DragMenuState, content: @Composable () -> Unit) {
 /**
  * On the button that opens the menu. The menu follows a slide only when the screen stands still:
  * if a list scrolls under the finger, it's a scroll. Holding the button a moment opens it anyway,
- * so it works inside scrolling lists too. Sliding off the open menu closes it.
+ * so it works inside scrolling lists too. With [holdOnly] (buttons in lists) only the hold opens it.
+ * Letting go over an item picks it; letting go anywhere else after sliding closes the menu.
  */
-fun Modifier.slideToMenu(state: DragMenuState, open: () -> Unit, close: () -> Unit): Modifier =
+fun Modifier.slideToMenu(state: DragMenuState, open: () -> Unit, close: () -> Unit, holdOnly: Boolean = false): Modifier =
     this
         .onGloballyPositioned { state.anchor = it }
         .pointerInput(state) {
@@ -74,10 +75,12 @@ fun Modifier.slideToMenu(state: DragMenuState, open: () -> Unit, close: () -> Un
                 val slop = viewConfiguration.touchSlop
                 val holdMs = 220L
                 var opened = false
-                var wasInside = false
+                var slid = false
+                var openedAt = Offset.Zero
                 val anchorStart = state.anchor?.let { runCatching { it.localToScreen(Offset.Zero) }.getOrNull() }
                 fun begin() {
                     opened = true
+                    openedAt = currentEvent.changes.firstOrNull { it.id == down.id }?.position ?: down.position
                     state.sliding = true
                     state.menuRect = null
                     Haptics.play(Haptic.CLICK)
@@ -102,24 +105,14 @@ fun Modifier.slideToMenu(state: DragMenuState, open: () -> Unit, close: () -> Un
                         val anchorNow = state.anchor?.let { runCatching { it.localToScreen(Offset.Zero) }.getOrNull() }
                         val scrolled = anchorStart != null && anchorNow != null && (anchorNow - anchorStart).getDistance() > 2f
                         if (scrolled || (moved && ch.isConsumed)) return@awaitEachGesture
+                        // In a list, moving before the hold is a scroll or a stray touch: leave it alone
+                        if (moved && holdOnly) return@awaitEachGesture
                         if (moved || ch.uptimeMillis - down.uptimeMillis > holdMs) begin() else continue
                     }
                     ch.consume()
                     val a = state.anchor ?: continue
                     val screen = runCatching { a.localToScreen(ch.position) }.getOrNull() ?: continue
-                    val menu = state.menuRect
-                    if (menu != null) {
-                        if (menu.contains(screen)) wasInside = true
-                        // Slid off the menu after being on it: close, like letting go outside
-                        else if (wasInside && !menu.inflate(28f * density).contains(screen)) {
-                            state.sliding = false
-                            state.hovered = null
-                            close()
-                            // Swallow the rest of this touch
-                            while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.none { it.pressed }) break }
-                            return@awaitEachGesture
-                        }
-                    }
+                    if ((ch.position - openedAt).getDistance() > slop) slid = true
                     val hit = state.items.entries.firstOrNull { it.value.first.contains(screen) }?.key
                     if (hit != state.hovered) {
                         if (hit != null) Haptics.play(Haptic.TICK)
@@ -135,7 +128,8 @@ fun Modifier.slideToMenu(state: DragMenuState, open: () -> Unit, close: () -> Un
                         Haptics.play(Haptic.CONFIRM)
                         action()
                         close()
-                    }
+                    } else if (slid) close() // let go off the items after sliding: the menu goes away
+                    // (a plain hold-and-release keeps it open, to tap in it)
                 }
             }
         }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Straighten
@@ -173,6 +174,15 @@ fun SettingsScreen(
                             "Makeit 1.3",
                             supporting = tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК."),
                             leading = { MaketLogo(40.dp) },
+                        )
+                    }
+                    item {
+                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                        SegmentedItem(
+                            tr("Source code and updates", "Исходный код и обновления"),
+                            supporting = "github.com/qwukato/makeit",
+                            icon = Icons.Outlined.Code,
+                            onClick = { runCatching { uri.openUri("https://github.com/qwukato/makeit") } },
                         )
                     }
                     item {
