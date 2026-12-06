@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import app.maket.ui.components.fadingEdges
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
@@ -163,21 +164,44 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Layers", "Слои"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            // Figma-like multi-select: a mode where every tap adds or removes a layer
+            // Figma-like multi-select: a mode where every tap adds or removes a layer.
+            // While it's on, Undo joins "Done" as one connected pair.
             val on = state.multiSelect
-            val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "msel")
-            Row(
-                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(bg)
-                    .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.multiSelect = !on }
-                    .padding(start = 10.dp, end = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(if (on) Icons.Outlined.Check else MaketIcons.MultiSelect, null, Modifier.size(18.dp), tint = if (on) colors.onPrimary else colors.onSurfaceVariant)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (on) tr("Done", "Готово") else tr("Select", "Выбрать"),
-                    style = MaterialTheme.typography.labelLarge, color = if (on) colors.onPrimary else colors.onSurface,
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.animation.AnimatedVisibility(
+                    on,
+                    enter = androidx.compose.animation.expandHorizontally(expandFrom = Alignment.End) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.End) + androidx.compose.animation.fadeOut(),
+                ) {
+                    Box(
+                        Modifier.height(36.dp).width(44.dp)
+                            .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 6.dp, bottomEnd = 6.dp))
+                            .background(colors.surfaceContainerHighest)
+                            .clickable(enabled = state.canUndo) { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.undo() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить"), Modifier.size(18.dp),
+                            tint = if (state.canUndo) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+                        )
+                    }
+                }
+                val bg by androidx.compose.animation.animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "msel")
+                val startR by androidx.compose.animation.core.animateDpAsState(if (on) 6.dp else 18.dp, label = "mselr")
+                Row(
+                    Modifier.height(36.dp)
+                        .clip(RoundedCornerShape(topStart = startR, bottomStart = startR, topEnd = 18.dp, bottomEnd = 18.dp)).background(bg)
+                        .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.multiSelect = !on }
+                        .padding(start = 10.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (on) Icons.Outlined.Check else MaketIcons.MultiSelect, null, Modifier.size(18.dp), tint = if (on) colors.onPrimary else colors.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (on) tr("Done", "Готово") else tr("Select", "Выбрать"),
+                        style = MaterialTheme.typography.labelLarge, color = if (on) colors.onPrimary else colors.onSurface,
+                    )
+                }
             }
         }
         // Pages: one row of chips, long-press a chip for its actions
@@ -532,6 +556,7 @@ private fun MultiSelectBar(state: EditorState) {
             )
             app.maket.ui.components.ConnectedIcons(listOf(
                 app.maket.ui.components.ConnectedIcon(MaketIcons.Group, tr("Group", "Сгруппировать"), enabled = count >= 1, onClick = { state.group() }),
+                app.maket.ui.components.ConnectedIcon(MaketIcons.Frame, tr("Frame selection", "Объединить во фрейм"), enabled = count >= 1, onClick = { state.wrapInFrame() }),
                 app.maket.ui.components.ConnectedIcon(
                     if (hidden) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff,
                     if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = { state.toggleVisible() },

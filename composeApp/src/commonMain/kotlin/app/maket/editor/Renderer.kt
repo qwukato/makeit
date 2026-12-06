@@ -254,7 +254,7 @@ fun app.maket.model.Fill.handles(node: Node): Pair<Offset, Offset> {
     val tt = to
     if (f != null && tt != null) return Offset(node.x + f.x * node.w, node.y + f.y * node.h) to Offset(node.x + tt.x * node.w, node.y + tt.y * node.h)
     val c = node.center()
-    if (type == app.maket.model.FillType.RADIAL) return c to Offset(c.x + max(node.w, node.h) / 2f, c.y)
+    if (type == app.maket.model.FillType.RADIAL || type == app.maket.model.FillType.ANGULAR) return c to Offset(c.x + max(node.w, node.h) / 2f, c.y)
     val a = angle * PI.toFloat() / 180f
     val dx = cos(a)
     val dy = sin(a)
@@ -270,6 +270,7 @@ fun app.maket.model.Fill.brush(node: Node): Brush? {
     val (a, b) = handles(node)
     return when (type) {
         app.maket.model.FillType.RADIAL -> Brush.radialGradient(*stopsList, center = a, radius = max(1f, (b - a).getDistance()), tileMode = TileMode.Clamp)
+        app.maket.model.FillType.ANGULAR -> Brush.sweepGradient(*stopsList, center = a)
         else -> {
             val end = if ((b - a).getDistance() < 0.5f) a + Offset(0f, 1f) else b
             Brush.linearGradient(*stopsList, start = a, end = end, tileMode = TileMode.Clamp)
@@ -420,20 +421,48 @@ private fun DrawScope.drawBackgroundBlur(node: Node, path: Path, fx: List<app.ma
     }
 }
 
-/** Strokes with alignment (inside / center / outside), dashes and round caps. */
-fun DrawScope.drawStrokeStyled(path: Path, s: app.maket.model.StrokeStyle, alpha: Float, open: Boolean) {
+/** Stroke ends: 0 none, 1 round, 2 square. Open paths default to round, as before. */
+fun app.maket.model.StrokeStyle.effectiveCap(open: Boolean): Int = if (cap >= 0) cap else if (round || open) 1 else 0
+/** Stroke corners: 0 miter, 1 round, 2 bevel. */
+fun app.maket.model.StrokeStyle.effectiveJoin(open: Boolean): Int = if (join >= 0) join else if (round || open) 1 else 0
+
+/** The stroke's gradient brush laid over [node]'s box, or null for a solid colour. */
+fun app.maket.model.StrokeStyle.brush(node: Node?): Brush? {
+    val p = paint ?: return null
+    if (p.type == app.maket.model.FillType.SOLID || node == null) return null
+    return p.brush(node)
+}
+
+/** Strokes with alignment (inside / center / outside), dashes, caps, joins and gradients. */
+fun DrawScope.drawStrokeStyled(path: Path, s: app.maket.model.StrokeStyle, alpha: Float, open: Boolean, node: Node? = null) {
     if (!s.visible || s.width <= 0f) return
     val effect = if (s.dash > 0f) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(s.dash, max(0.5f, if (s.gap > 0f) s.gap else s.dash))) else null
-    val round = s.round || open
     val inside = !open && s.align == 1
     val outside = !open && s.align == 2
     val w = if (inside || outside) s.width * 2f else s.width
-    val style = Stroke(width = w, cap = if (round) StrokeCap.Round else StrokeCap.Butt, join = if (round) StrokeJoin.Round else StrokeJoin.Miter, pathEffect = effect)
+    val cap = when (s.effectiveCap(open)) { 1 -> StrokeCap.Round; 2 -> StrokeCap.Square; else -> StrokeCap.Butt }
+    val join = when (s.effectiveJoin(open)) { 1 -> StrokeJoin.Round; 2 -> StrokeJoin.Bevel; else -> StrokeJoin.Miter }
+    val style = Stroke(width = w, cap = cap, join = join, pathEffect = effect)
+    val brush = s.brush(node)
+    fun draw() = if (brush != null) drawPath(path, brush, alpha = alpha, style = style) else drawPath(path, s.color.toColor(), alpha = alpha, style = style)
     when {
-        inside -> clipPath(path) { drawPath(path, s.color.toColor(), alpha = alpha, style = style) }
-        outside -> clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { drawPath(path, s.color.toColor(), alpha = alpha, style = style) }
-        else -> drawPath(path, s.color.toColor(), alpha = alpha, style = style)
+        inside -> clipPath(path) { draw() }
+        outside -> clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { draw() }
+        else -> draw()
     }
+}
+
+/** Figma-style arrow head: an open chevron at [tip], pointing from [from]. */
+private fun DrawScope.drawArrowHead(from: Offset, tip: Offset, s: app.maket.model.StrokeStyle, node: Node, alpha: Float) {
+    val ang = atan2(tip.y - from.y, tip.x - from.x)
+    val len = max(8f, s.width * 4f)
+    val spread = 0.5f
+    val p1 = Offset(tip.x - len * cos(ang - spread), tip.y - len * sin(ang - spread))
+    val p2 = Offset(tip.x - len * cos(ang + spread), tip.y - len * sin(ang + spread))
+    val head = Path().apply { moveTo(p1.x, p1.y); lineTo(tip.x, tip.y); lineTo(p2.x, p2.y) }
+    val style = Stroke(s.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val b = s.brush(node)
+    if (b != null) drawPath(head, b, alpha = alpha, style = style) else drawPath(head, s.color.toColor(), alpha = alpha, style = style)
 }
 
 private fun DrawScope.drawFillsAndStrokes(node: Node, path: Path, alpha: Float, fx: List<app.maket.model.Effect>) {
@@ -443,19 +472,12 @@ private fun DrawScope.drawFillsAndStrokes(node: Node, path: Path, alpha: Float, 
         drawNoise(path, fx, alpha)
         drawInnerShadows(node, path, fx, alpha)
     }
-    node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, isOpenPath) }
-    if (node.type == NodeType.LINE && node.arrowEnd && node.points.size >= 2) {
-        val a = node.points[node.points.size - 2]
-        val b = node.points.last()
+    node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, isOpenPath, node) }
+    if ((node.type == NodeType.LINE || (node.type == NodeType.PATH && !node.closed)) && (node.arrowEnd || node.arrowStart) && node.points.size >= 2) {
         val stroke = node.strokes.firstOrNull { it.visible } ?: return
-        val ang = atan2(b.y - a.y, b.x - a.x)
-        val len = max(8f, stroke.width * 4f)
-        val tip = Offset(node.x + b.x, node.y + b.y)
-        val spread = 0.5f
-        val p1 = Offset(tip.x - len * cos(ang - spread), tip.y - len * sin(ang - spread))
-        val p2 = Offset(tip.x - len * cos(ang + spread), tip.y - len * sin(ang + spread))
-        val head = Path().apply { moveTo(p1.x, p1.y); lineTo(tip.x, tip.y); lineTo(p2.x, p2.y) }
-        drawPath(head, stroke.color.toColor(), alpha = alpha, style = Stroke(stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        fun at(i: Int) = node.points[i].let { Offset(node.x + it.x, node.y + it.y) }
+        if (node.arrowEnd) drawArrowHead(at(node.points.size - 2), at(node.points.lastIndex), stroke, node, alpha)
+        if (node.arrowStart) drawArrowHead(at(1), at(0), stroke, node, alpha)
     }
 }
 
@@ -604,7 +626,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                 }
             }
             rotate(node.rotation, c) {
-                node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false) }
+                node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false, node = node) }
             }
         }
         NodeType.TEXT -> {
@@ -636,7 +658,10 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     )
                     drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint())
                     strokes.forEach { s ->
-                        drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                        val st = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round)
+                        val sb = s.brush(node.copy(x = 0f, y = 0f))
+                        if (sb != null) drawText(layout, brush = sb, topLeft = tl, alpha = alpha, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = st)
+                        else drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = st)
                     }
                     // The letters, composited with DstOut, erase the stroke inside them
                     drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint().apply { blendMode = androidx.compose.ui.graphics.BlendMode.DstOut })
@@ -654,7 +679,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                 drawImageNode(node, env, alpha)
                 drawNoise(path, fx, alpha)
                 drawInnerShadows(node, path, fx, alpha)
-                node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false) }
+                node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false, node = node) }
             }
         }
         else -> {

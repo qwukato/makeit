@@ -147,7 +147,7 @@ fun HomeScreen(
 ) {
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     app.maket.platform.PlatformBackHandler(tab != 0) { tab = 0 }
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var creating by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(SortMode.RECENT) }
@@ -188,23 +188,12 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            // Same Pixel header as Settings: the big title slides up into the bar as you scroll
             topBar = {
-                TopAppBar(
-                    expandedHeight = 76.dp,
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            MaketLogo(40.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Text("Makeit", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
-                        Spacer(Modifier.width(4.dp))
-                    },
-                    scrollBehavior = scroll,
-                    colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
-                )
+                app.maket.ui.components.PixelTopBar("Makeit", null, scroll) {
+                    IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
+                }
             },
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         ) { padding ->
@@ -303,7 +292,7 @@ private fun TemplateCarousel(onPick: (DocTemplate) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .maskClip(MaterialTheme.shapes.extraLarge)
-                .background(colors.surfaceContainerHigh)
+                .background(colors.surfaceBright)
                 .clickable(onClick = { onPick(t) }),
         ) {
             Box(Modifier.fillMaxSize().padding(bottom = 56.dp), contentAlignment = Alignment.Center) {
@@ -495,7 +484,7 @@ private fun DocCard(meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRe
             .fillMaxWidth()
             .pressScale(interaction, 0.97f)
             .clip(RoundedCornerShape(24.dp))
-            .background(colors.surfaceContainer)
+            .background(colors.surfaceBright)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -571,7 +560,7 @@ private fun ago(t: Long): String {
 @Composable
 private fun EmptyRecents(onExample: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceBright).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         MaketMark(48.dp, MaterialTheme.colorScheme.primaryContainer)

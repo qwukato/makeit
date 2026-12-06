@@ -247,6 +247,7 @@ sealed interface ColorTarget {
     data class FillAt(val index: Int) : ColorTarget
     data class StrokeAt(val index: Int) : ColorTarget
     data class StopAt(val fill: Int, val stop: Int) : ColorTarget
+    data class StrokeStopAt(val stroke: Int, val stop: Int) : ColorTarget
     data class EffectColor(val index: Int) : ColorTarget
     data object PageBackground : ColorTarget
 }
@@ -793,7 +794,7 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
             if (key != null) state.updateSelected(key, upd) else state.updateSelected(f = upd)
         }
         if (n.type != NodeType.TEXT) {
-            val opts = listOf(FillType.SOLID to tr("Solid", "Цвет"), FillType.LINEAR to tr("Linear", "Линейный"), FillType.RADIAL to tr("Radial", "Радиальный"))
+            val opts = paintTypes()
             app.maket.ui.components.ConnectedToggle(
                 opts.map { it.second }, opts.indexOfFirst { it.first == f.type }.coerceAtLeast(0),
                 { k ->
@@ -837,43 +838,132 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
         return
     }
     n.strokes.forEachIndexed { i, s ->
-        PaintEditor(
-            state, s.color, s.visible, "stroke$i",
-            onColor = { c, key -> state.updateSelected(key) { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(color = c) else ss }) } },
-            onToggle = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(visible = !ss.visible) else ss }) } },
-            onRemove = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.filterIndexed { j, _ -> j != i }) } },
-            onCustom = { pick(ColorTarget.StrokeAt(i)) },
-            inline = i == 0,
-        )
-        SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f, fieldRange = 0f..2000f) { v ->
-            state.updateSelected("stroke-width$i") { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) ss.copy(width = v) else ss }) }
-        }
         fun updS(key: String?, f: (StrokeStyle) -> StrokeStyle) {
             val u: (Node) -> Node = { nn -> nn.copy(strokes = nn.strokes.mapIndexed { j, ss -> if (j == i) f(ss) else ss }) }
             if (key != null) state.updateSelected(key, u) else state.updateSelected(f = u)
         }
-        val open = n.type == NodeType.LINE || (n.type == NodeType.PATH && !n.closed) || n.type == NodeType.TEXT
-        if (!open) {
-            val opts = listOf(1 to tr("Inside", "Внутри"), 0 to tr("Center", "По центру"), 2 to tr("Outside", "Снаружи"))
+        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = H, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        // Paint: solid or any gradient, exactly like a fill (Figma)
+        val paintType = s.paint?.type ?: FillType.SOLID
+        val opts = paintTypes()
+        app.maket.ui.components.ConnectedToggle(
+            opts.map { it.second }, opts.indexOfFirst { it.first == paintType }.coerceAtLeast(0),
+            { k ->
+                updS(null) { ss ->
+                    val t = opts[k].first
+                    if (t == FillType.SOLID) ss.copy(paint = ss.paint?.copy(type = FillType.SOLID))
+                    else {
+                        val base = ss.paint ?: Fill(ss.color)
+                        val stops = base.stops.ifEmpty { listOf(GradientStop(0f, ss.color or 0xFF000000), GradientStop(1f, 0xFFD0BCFF)) }
+                        ss.copy(paint = base.copy(type = t, stops = stops))
+                    }
+                }
+            },
+            Modifier.padding(horizontal = H), height = 40.dp,
+        )
+        if (paintType == FillType.SOLID) {
+            PaintEditor(
+                state, s.color, s.visible, "stroke$i",
+                onColor = { c, key -> updS(key) { it.copy(color = c) } },
+                onToggle = { updS(null) { it.copy(visible = !it.visible) } },
+                onRemove = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.filterIndexed { j, _ -> j != i }) } },
+                onCustom = { pick(ColorTarget.StrokeAt(i)) },
+                inline = i == 0,
+            )
+        } else {
+            val paint = s.paint ?: Fill(s.color)
+            GradientEditor(state, paint.copy(visible = s.visible), "strokeg$i", onCustom = { stop -> pick(ColorTarget.StrokeStopAt(i, stop)) }) { key, g ->
+                updS(key) { ss ->
+                    val np = g((ss.paint ?: Fill(ss.color)).copy(visible = ss.visible))
+                    // Visibility toggled in the gradient row belongs to the stroke itself
+                    ss.copy(paint = np.copy(visible = true), visible = np.visible)
+                }
+            }
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                TextButton(onClick = { state.updateSelected { nn -> nn.copy(strokes = nn.strokes.filterIndexed { j, _ -> j != i }) } }) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Remove stroke", "Убрать обводку"))
+                }
+            }
+        }
+        SliderRow(tr("Weight", "Толщина"), s.width, 0f..48f, fieldRange = 0f..2000f) { v -> updS("stroke-width$i") { it.copy(width = v) } }
+        val open = n.type == NodeType.LINE || (n.type == NodeType.PATH && !n.closed)
+        val text = n.type == NodeType.TEXT
+        if (!open && !text) {
+            GroupLabel(tr("Position", "Положение"))
+            val pos = listOf(1 to tr("Inside", "Внутри"), 0 to tr("Center", "По центру"), 2 to tr("Outside", "Снаружи"))
             app.maket.ui.components.ConnectedToggle(
-                opts.map { it.second }, opts.indexOfFirst { it.first == s.align }.coerceAtLeast(0),
-                { k -> updS(null) { it.copy(align = opts[k].first) } },
+                pos.map { it.second }, pos.indexOfFirst { it.first == s.align }.coerceAtLeast(0),
+                { k -> updS(null) { it.copy(align = pos[k].first) } },
                 Modifier.padding(horizontal = H), height = 40.dp,
             )
         }
-        if (n.type != NodeType.TEXT) {
-            SwitchRow(tr("Dashed", "Пунктир"), s.dash > 0f) { on -> updS(null) { it.copy(dash = if (on) max(4f, it.width * 3f) else 0f, gap = if (on) max(4f, it.width * 2f) else 0f) } }
-            if (s.dash > 0f) {
+        if (!text) {
+            // Figma's stroke details: corners, ends and dashes, each as one compact connected row
+            if (!open) {
+                GroupLabel(tr("Corners", "Углы"))
+                val joins = listOf(tr("Sharp", "Острые"), tr("Round", "Круглые"), tr("Bevel", "Срезанные"))
+                val jv = s.effectiveJoin(false)
+                app.maket.ui.components.ConnectedToggle(joins, listOf(0, 1, 2).indexOf(jv), { k -> updS(null) { it.copy(join = k, round = false) } }, Modifier.padding(horizontal = H), height = 40.dp)
+            } else {
+                GroupLabel(tr("Ends", "Концы"))
+                val caps = listOf(tr("None", "Нет"), tr("Round", "Круглые"), tr("Square", "Квадрат"))
+                app.maket.ui.components.ConnectedToggle(caps, s.effectiveCap(true), { k -> updS(null) { it.copy(cap = k, round = false) } }, Modifier.padding(horizontal = H), height = 40.dp)
+                if (i == 0) {
+                    GroupLabel(tr("Arrows", "Стрелки"))
+                    val arrows = listOf(tr("None", "Нет"), tr("Start", "В начале"), tr("End", "В конце"), tr("Both", "Обе"))
+                    val av = (if (n.arrowStart) 1 else 0) + (if (n.arrowEnd) 2 else 0)
+                    app.maket.ui.components.ConnectedToggle(arrows, av, { k ->
+                        state.updateSelected { it.copy(arrowStart = k == 1 || k == 3, arrowEnd = k == 2 || k == 3) }
+                    }, Modifier.padding(horizontal = H), height = 40.dp)
+                }
+            }
+            GroupLabel(tr("Style", "Линия"))
+            val dashOpts = listOf(tr("Solid", "Сплошная"), tr("Dashed", "Штрих"), tr("Dotted", "Точки"))
+            val dashSel = when {
+                s.dash <= 0f -> 0
+                s.dash <= s.width * 0.6f + 0.01f && s.effectiveCap(open) == 1 -> 2
+                else -> 1
+            }
+            app.maket.ui.components.ConnectedToggle(dashOpts, dashSel, { k ->
+                updS(null) {
+                    when (k) {
+                        0 -> it.copy(dash = 0f, gap = 0f)
+                        1 -> it.copy(dash = max(4f, it.width * 3f), gap = max(4f, it.width * 2f), cap = if (it.cap == 1 && dashSel == 2) 0 else it.cap)
+                        // Dots: zero-ish dashes with round caps
+                        else -> it.copy(dash = 0.01f, gap = max(3f, it.width * 2f), cap = 1)
+                    }
+                }
+            }, Modifier.padding(horizontal = H), height = 40.dp)
+            if (dashSel == 1) {
                 FieldRow {
                     NumberField(tr("Dash", "Штрих"), s.dash, { v -> updS("dash$i") { it.copy(dash = v) } }, Modifier.weight(1f), min = 0.5f)
                     NumberField(tr("Gap", "Пробел"), s.gap, { v -> updS("gap$i") { it.copy(gap = v) } }, Modifier.weight(1f), min = 0.5f)
                 }
+            } else if (dashSel == 2) {
+                FieldRow {
+                    NumberField(tr("Gap", "Пробел"), s.gap, { v -> updS("gap$i") { it.copy(gap = v) } }, Modifier.weight(1f), min = 0.5f)
+                }
             }
-            if (!open) SwitchRow(tr("Round corners and ends", "Скруглённые стыки"), s.round) { on -> updS(null) { it.copy(round = on) } }
         }
     }
-    if (n.type == NodeType.LINE) SwitchRow(tr("Arrow at the end", "Стрелка на конце"), n.arrowEnd) { v -> state.updateSelected { it.copy(arrowEnd = v) } }
+    // Several strokes stack, like Figma (e.g. a coloured ring with a hairline outside)
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { state.updateSelected { it.copy(strokes = it.strokes + StrokeStyle(0x33000000, 1f, align = 2)) } }) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Add another stroke", "Ещё обводка"))
+        }
+    }
 }
+
+private fun paintTypes() = listOf(
+    FillType.SOLID to tr("Solid", "Цвет"),
+    FillType.LINEAR to tr("Linear", "Линейный"),
+    FillType.RADIAL to tr("Radial", "Радиал."),
+    FillType.ANGULAR to tr("Angular", "Угловой"),
+)
 
 /** Settings of a configurable component, laid out like Pixel settings: groups, toggles, switches. */
 @Composable
@@ -1556,8 +1646,10 @@ private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit
     }
     val quick = remember { listOf("lvl2", "soft", "floating", "frosted", "glow-primary", "neon-pink", "pressed", "grain", "soft-focus").mapNotNull { k -> EffectPresets.firstOrNull { it.key == k } } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        quick.forEach { pr -> EffectPresetTile(pr, list == pr.effects, Modifier.width(92.dp)) { state.applyEffectPreset(pr) } }
+        val applied = n.appliedPresets()
+        quick.forEach { pr -> EffectPresetTile(pr, pr.key in applied, Modifier.width(92.dp)) { state.toggleEffectPreset(pr) } }
     }
+    n.appliedPresets().takeIf { it.isNotEmpty() }?.let { AppliedLooksBar(state, it, Modifier.padding(horizontal = 16.dp)) }
     if (libraryOpen) EffectLibrarySheet(state) { libraryOpen = false }
     GroupLabel(tr("Add effect", "Добавить эффект"))
     val types = EffectType.entries.filter { it.allowedFor(n) }
@@ -1983,6 +2075,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
         is ColorTarget.FillAt -> n?.fills?.getOrNull(target.index)?.color?.toColor()
         is ColorTarget.StrokeAt -> n?.strokes?.getOrNull(target.index)?.color?.toColor()
         is ColorTarget.StopAt -> n?.fills?.getOrNull(target.fill)?.stops?.getOrNull(target.stop)?.color?.toColor()
+        is ColorTarget.StrokeStopAt -> n?.strokes?.getOrNull(target.stroke)?.paint?.stops?.getOrNull(target.stop)?.color?.toColor()
         is ColorTarget.EffectColor -> n?.allEffects()?.getOrNull(target.index)?.color?.toColor()
         ColorTarget.PageBackground -> canvasBackground(state)
     } ?: Color.Black
@@ -1991,6 +2084,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
             is ColorTarget.FillAt -> if (n?.type == NodeType.TEXT) tr("Text color", "Цвет текста") else tr("Fill", "Заливка")
             is ColorTarget.StrokeAt -> tr("Stroke", "Обводка")
             is ColorTarget.StopAt -> tr("Gradient stop", "Точка градиента")
+            is ColorTarget.StrokeStopAt -> tr("Stroke gradient stop", "Точка градиента обводки")
             is ColorTarget.EffectColor -> tr("Effect color", "Цвет эффекта")
             ColorTarget.PageBackground -> tr("Page background", "Фон страницы")
         },
@@ -2009,6 +2103,12 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
                 is ColorTarget.StopAt -> state.updateSelected("stop-color") { nn ->
                     nn.copy(fills = nn.fills.mapIndexed { i, f ->
                         if (i == target.fill) f.copy(stops = f.stops.mapIndexed { j, st -> if (j == target.stop) st.copy(color = v) else st }) else f
+                    })
+                }
+                is ColorTarget.StrokeStopAt -> state.updateSelected("stroke-stop-color") { nn ->
+                    nn.copy(strokes = nn.strokes.mapIndexed { i, st ->
+                        val p = st.paint
+                        if (i == target.stroke && p != null) st.copy(paint = p.copy(stops = p.stops.mapIndexed { j, g -> if (j == target.stop) g.copy(color = v) else g })) else st
                     })
                 }
                 is ColorTarget.EffectColor -> state.updateSelected("effect-color") { nn ->

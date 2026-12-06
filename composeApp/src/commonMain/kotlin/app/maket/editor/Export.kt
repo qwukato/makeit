@@ -129,9 +129,17 @@ private fun paintAttrs(n: Node, open: Boolean): String {
         if (fill.color.svgAlpha() < 1f) sb.append(" fill-opacity=\"${fill.color.svgAlpha().s()}\"")
     } else sb.append(" fill=\"none\"")
     if (stroke != null) {
-        sb.append(" stroke=\"${stroke.color.svgColor()}\" stroke-width=\"${stroke.width.s()}\"")
-        if (stroke.color.svgAlpha() < 1f) sb.append(" stroke-opacity=\"${stroke.color.svgAlpha().s()}\"")
-        if (open) sb.append(" stroke-linecap=\"round\" stroke-linejoin=\"round\"")
+        val sg = stroke.paint?.let { gradientRef(n, it) }
+        if (sg != null) sb.append(" stroke=\"$sg\" stroke-width=\"${stroke.width.s()}\"")
+        else {
+            sb.append(" stroke=\"${stroke.color.svgColor()}\" stroke-width=\"${stroke.width.s()}\"")
+            if (stroke.color.svgAlpha() < 1f) sb.append(" stroke-opacity=\"${stroke.color.svgAlpha().s()}\"")
+        }
+        val cap = stroke.effectiveCap(open)
+        val join = stroke.effectiveJoin(open)
+        if (cap != 0) sb.append(" stroke-linecap=\"${if (cap == 1) "round" else "square"}\"")
+        if (join != 0) sb.append(" stroke-linejoin=\"${if (join == 1) "round" else "bevel"}\"")
+        if (stroke.dash > 0f) sb.append(" stroke-dasharray=\"${stroke.dash.s()} ${(if (stroke.gap > 0f) stroke.gap else stroke.dash).s()}\"")
     }
     if (n.opacity < 1f) sb.append(" opacity=\"${n.opacity.s()}\"")
     if (n.allEffects().any { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }) sb.append(" filter=\"url(#sh-${n.id})\"")

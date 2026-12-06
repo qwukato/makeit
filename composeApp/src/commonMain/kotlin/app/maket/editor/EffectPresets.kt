@@ -8,6 +8,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -80,7 +84,7 @@ private fun backdrop(b: Float) = Effect(EffectType.BACKGROUND_BLUR, blur = b)
 private fun noise(c: Long, size: Float, d: Float) = Effect(EffectType.NOISE, color = c, size = size, density = d)
 
 private fun p(key: String, cat: PresetCategory, en: String, ru: String, vararg fx: Effect, glass: Long? = null) =
-    EffectPreset(key, cat, { tr(en, ru) }, fx.toList(), glass)
+    EffectPreset(key, cat, { tr(en, ru) }, fx.map { it.copy(preset = key) }, glass)
 
 val EffectPresets: List<EffectPreset> = listOf(
     // Material elevation (two shadows each, like the M3 tokens)
@@ -135,16 +139,37 @@ val EffectPresets: List<EffectPreset> = listOf(
     p("dots", PresetCategory.TEXTURE, "Coarse dots", "Крупная точка", noise(0x26000000, 4f, 0.2f)),
 )
 
-/** Applies a preset: replaces the effect stack (and makes the fill see-through for glass). */
-fun EditorState.applyEffectPreset(pr: EffectPreset) {
+/** Ready-made looks currently on the layer, in the order they were added. */
+fun Node.appliedPresets(): List<String> = allEffects().mapNotNull { it.preset }.distinct()
+
+/**
+ * Looks stack like layers of a recipe: tapping one adds its effects on top of what's there, tapping it again takes
+ * exactly those effects off. Only one layer blur and one background blur make sense, so a new one replaces the old.
+ */
+fun EditorState.toggleEffectPreset(pr: EffectPreset) {
+    val on = selectedNodes.firstOrNull()?.appliedPresets()?.contains(pr.key) == true
     updateSelected { n ->
-        val fills = if (pr.glassFill != null && n.type != NodeType.TEXT) {
-            val base = n.fills.firstOrNull()
-            if (base == null || ((base.color ushr 24) and 0xFF) > 0xB0) listOf(Fill(pr.glassFill)) + n.fills.drop(1) else n.fills
-        } else n.fills
-        n.copy(shadow = null, effects = pr.effects, fills = fills)
+        val current = n.allEffects()
+        if (on) {
+            n.copy(shadow = null, effects = current.filterNot { it.preset == pr.key })
+        } else {
+            val single = setOf(EffectType.LAYER_BLUR, EffectType.BACKGROUND_BLUR)
+            val replaces = pr.effects.map { it.type }.filter { it in single }.toSet()
+            val kept = current.filterNot { it.type in replaces }
+            val fills = if (pr.glassFill != null && n.type != NodeType.TEXT) {
+                val base = n.fills.firstOrNull()
+                if (base == null || ((base.color ushr 24) and 0xFF) > 0xB0) listOf(Fill(pr.glassFill)) + n.fills.drop(1) else n.fills
+            } else n.fills
+            n.copy(shadow = null, effects = kept + pr.effects, fills = fills)
+        }
     }
-    Haptics.play(Haptic.CONFIRM)
+    Haptics.play(if (on) Haptic.TICK else Haptic.CONFIRM)
+}
+
+/** Takes every ready-made look off (hand-made effects stay). */
+fun EditorState.clearEffectPresets() {
+    updateSelected { n -> n.copy(shadow = null, effects = n.allEffects().filter { it.preset == null }) }
+    Haptics.play(Haptic.TICK)
 }
 
 /** Preview: a rounded square with the effects, over colourful blobs so glass and blur read. */
@@ -177,12 +202,25 @@ fun EffectPresetTile(pr: EffectPreset, selected: Boolean, modifier: Modifier = M
             .combinedClickable(interactionSource = interaction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); onClick() })
             .padding(6.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(bg)) {
-            val k = size.width / 92f
-            val tree = buildTree(nodes)
-            val env = RenderEnv(measurer, emptyMap(), cache, background = bg, pixelScale = k)
-            scale(k, k, androidx.compose.ui.geometry.Offset.Zero) {
-                drawNodes(nodes, tree, env)
+        Box {
+            Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(bg)) {
+                val k = size.width / 92f
+                val tree = buildTree(nodes)
+                val env = RenderEnv(measurer, emptyMap(), cache, background = bg, pixelScale = k)
+                scale(k, k, androidx.compose.ui.geometry.Offset.Zero) {
+                    drawNodes(nodes, tree, env)
+                }
+            }
+            // Applied: a check in the corner (looks can be stacked)
+            androidx.compose.animation.AnimatedVisibility(
+                selected,
+                enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+            ) {
+                Box(Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Check, null, Modifier.size(15.dp), tint = colors.onPrimary)
+                }
             }
         }
         Text(
@@ -197,11 +235,11 @@ fun EffectPresetTile(pr: EffectPreset, selected: Boolean, modifier: Modifier = M
 @Composable
 fun EffectLibrarySheet(state: EditorState, onDismiss: () -> Unit) {
     var cat by remember { mutableStateOf<PresetCategory?>(null) }
-    val current = state.selectedNodes.singleOrNull()?.allEffects()
+    val applied = state.selectedNodes.firstOrNull()?.appliedPresets().orEmpty()
     app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Text(tr("Effect library", "Библиотека эффектов"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 4.dp))
         Text(
-            tr("${EffectPresets.size} ready-made looks. Tap one — then fine-tune it in Effects.", "${EffectPresets.size} готовых эффектов. Нажмите — и донастройте во вкладке «Эффекты»."),
+            tr("Tap several — looks stack on top of each other. Tap again to take one off.", "Нажимайте несколько — эффекты складываются друг на друга. Нажмите ещё раз, чтобы убрать."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,15 +252,44 @@ fun EffectLibrarySheet(state: EditorState, onDismiss: () -> Unit) {
         val list = EffectPresets.filter { cat == null || it.category == cat }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(104.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f),
         ) {
             items(list.size, key = { list[it].key }) { i ->
                 val pr = list[i]
-                EffectPresetTile(pr, current == pr.effects) { state.applyEffectPreset(pr) }
+                EffectPresetTile(pr, pr.key in applied) { state.toggleEffectPreset(pr) }
             }
+        }
+        // The stack so far, as removable chips, with a way to start over
+        androidx.compose.animation.AnimatedVisibility(applied.isNotEmpty()) {
+            AppliedLooksBar(state, applied, Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+        }
+    }
+}
+
+/** Chips of the looks on the layer, each with ×, plus "Clear". */
+@Composable
+fun AppliedLooksBar(state: EditorState, applied: List<String>, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerHigh, modifier = modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(applied.size, key = { applied[it] }) { i ->
+                    val pr = EffectPresets.firstOrNull { it.key == applied[i] } ?: return@items
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.height(32.dp).clip(RoundedCornerShape(10.dp)).background(colors.secondaryContainer)
+                            .combinedClickable(onClick = { state.toggleEffectPreset(pr) }).padding(start = 12.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(pr.title(), style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1)
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, tr("Remove", "Убрать"), Modifier.size(16.dp), tint = colors.onSecondaryContainer)
+                    }
+                }
+            }
+            androidx.compose.material3.TextButton(onClick = { state.clearEffectPresets() }) { Text(tr("Clear", "Сбросить")) }
         }
     }
 }

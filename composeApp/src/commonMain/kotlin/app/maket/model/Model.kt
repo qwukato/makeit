@@ -20,7 +20,7 @@ enum class TextAlignment { LEFT, CENTER, RIGHT }
 enum class FontKind { SANS, SERIF, MONO, CURSIVE, ROBOTO }
 
 @Serializable
-enum class FillType { SOLID, LINEAR, RADIAL }
+enum class FillType { SOLID, LINEAR, RADIAL, ANGULAR }
 
 @Serializable
 data class GradientStop(val pos: Float, val color: Long)
@@ -51,8 +51,14 @@ data class StrokeStyle(
     /** Dash and gap lengths; 0 = solid line. */
     val dash: Float = 0f,
     val gap: Float = 0f,
-    /** Round ends and joins. */
+    /** Round ends and joins (legacy; [join] / [cap] win when set). */
     val round: Boolean = false,
+    /** Gradient paint for the stroke; null or SOLID = [color]. */
+    val paint: Fill? = null,
+    /** -1 = from [round]; 0 miter, 1 round, 2 bevel. */
+    val join: Int = -1,
+    /** -1 = from [round]; 0 none, 1 round, 2 square. */
+    val cap: Int = -1,
 )
 
 @Serializable
@@ -71,6 +77,8 @@ data class Effect(
     /** Noise: grain size in px and how much of the area is covered (0..1). */
     val size: Float = 1f,
     val density: Float = 0.5f,
+    /** Which ready-made look added this effect, so looks can be stacked and taken off one by one. */
+    val preset: String? = null,
 )
 
 @Serializable
@@ -185,6 +193,7 @@ data class Node(
     val closed: Boolean = false,
     val smooth: Boolean = false,
     val arrowEnd: Boolean = false,
+    val arrowStart: Boolean = false,
     val segs: List<Seg> = emptyList(), // boolean results / complex vectors
     val evenOdd: Boolean = false,
     // Polygon / star
