@@ -1480,9 +1480,21 @@ class EditorState(initial: Document) {
         selection = newRoots.toSet()
     }
 
+    /** Reads the system clipboard's text (set by the screen); used to paste SVG copied from Figma or a browser. */
+    var systemClipText: (() -> String?)? = null
+    private var systemClipAtCopy: String? = null
+
+    /** SVG text waiting in the system clipboard that is newer than our own last copy, or null. */
+    fun clipboardSvg(): String? {
+        val t = runCatching { systemClipText?.invoke() }.getOrNull() ?: return null
+        if (!looksLikeSvg(t)) return null
+        return t.takeIf { Clipboard.nodes.isEmpty() || it != systemClipAtCopy }
+    }
+
     fun copy() {
         val roots = nodeMap.topLevelOf(selection)
         if (roots.isEmpty()) return
+        systemClipAtCopy = runCatching { systemClipText?.invoke() }.getOrNull()
         val all = mutableSetOf<String>()
         roots.forEach { all += it; all += nodes.descendantIds(it) }
         Clipboard.nodes = nodes.filter { it.id in all }
@@ -1494,6 +1506,8 @@ class EditorState(initial: Document) {
 
     /** Layer whose look "Paste style" applies (fills, strokes, effects, corners, type). */
     var styleSource by mutableStateOf<Node?>(null)
+    /** The styles sheet (saved and ready-made looks). */
+    var stylesOpen by mutableStateOf(false)
 
     fun copyStyle() {
         val n = selectedNodes.firstOrNull() ?: return
@@ -1503,6 +1517,12 @@ class EditorState(initial: Document) {
 
     fun pasteStyle() {
         val s = styleSource ?: return
+        applyLook(s)
+        toast(tr("Style pasted", "Стиль применён"))
+    }
+
+    /** Puts a saved look on the selection: paint, strokes, effects, corners and, between texts, the type. */
+    fun applyLook(s: Node) {
         if (selection.isEmpty()) return
         updateSelected { n ->
             var r = n.copy(
@@ -1519,7 +1539,25 @@ class EditorState(initial: Document) {
             )
             r
         }
-        toast(tr("Style pasted", "Стиль применён"))
+        Haptics.play(Haptic.CONFIRM)
+    }
+
+    // ---- the file's own styles (Figma "local styles")
+
+    fun saveStyle(name: String) {
+        val n = selectedNodes.firstOrNull() ?: return
+        val look = n.copy(id = "look", parentId = null, x = 0f, y = 0f, points = emptyList(), segs = emptyList(), libKey = null, libProps = emptyMap())
+        document = document.copy(styles = document.styles + app.maket.model.SavedStyle(newId(), name.ifBlank { tr("Style", "Стиль") }, look))
+        toast(tr("Style saved", "Стиль сохранён"))
+        Haptics.play(Haptic.CONFIRM)
+    }
+
+    fun renameStyle(id: String, name: String) {
+        document = document.copy(styles = document.styles.map { if (it.id == id) it.copy(name = name) else it })
+    }
+
+    fun deleteStyle(id: String) {
+        document = document.copy(styles = document.styles.filterNot { it.id == id })
     }
 
     /** Selects every layer of the same kind and colour on the page, like Figma's "Select matching layers". */
@@ -1545,6 +1583,8 @@ class EditorState(initial: Document) {
     }
 
     fun paste() {
+        // SVG copied elsewhere (Figma "Copy as SVG", a browser, an icon site) pastes as editable layers
+        clipboardSvg()?.let { importSvgText(it, "SVG"); return }
         if (Clipboard.nodes.isEmpty()) return
         val src = Clipboard.nodes
         val srcIds = src.map { it.id }.toSet()
@@ -1895,6 +1935,32 @@ class EditorState(initial: Document) {
         commit(list.removeWithDescendants(ids))
         selection = setOf(node.id)
         Haptics.play(Haptic.CONFIRM)
+    }
+
+    /**
+     * Imports SVG markup (a file or Figma's "Copy as SVG") as a frame with editable layers,
+     * centred in view. Returns false when nothing usable was found.
+     */
+    fun importSvgText(svg: String, name: String): Boolean {
+        val res = importSvg(svg, name.removeSuffix(".svg").removeSuffix(".SVG")) ?: run {
+            toast(tr("Couldn’t read this SVG", "Не удалось прочитать SVG"))
+            return false
+        }
+        val c = toWorld(canvasCenter())
+        val dx = pixel(c.x - res.width / 2f)
+        val dy = pixel(c.y - res.height / 2f)
+        val moved = res.nodes.map { n -> n.copy(x = n.x + dx, y = n.y + dy) }
+        checkpoint()
+        if (res.images.isNotEmpty()) document = document.copy(images = document.images + res.images)
+        commit(nodes + moved, record = false)
+        val root = moved.first { it.parentId == null }
+        selection = setOf(root.id)
+        tool = Tool.SELECT
+        // Bring it into view only when it doesn't fit; small icons keep the current zoom
+        if (res.width * scale > canvasSize.width * 0.9f || res.height * scale > canvasSize.height * 0.9f) zoomToSelection()
+        Haptics.play(Haptic.CONFIRM)
+        toast(tr("SVG imported · ${moved.size - 1} layers", "SVG импортирован · слоёв: ${moved.size - 1}"))
+        return true
     }
 
     fun insertImage(bytes: ByteArray) {

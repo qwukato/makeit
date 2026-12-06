@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.FitScreen
@@ -222,6 +224,25 @@ fun EditorScreen(
             val bytes = pickImageBytes()
             if (bytes != null) state.insertImage(bytes)
         }
+    }
+
+    // System clipboard for SVG paste (Figma's "Copy as SVG", code from icon sites)
+    val systemClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    SideEffect { state.systemClipText = { systemClipboard.getText()?.text } }
+
+    fun importSvgFile() {
+        scope.launch {
+            val f = app.maket.platform.pickAnyFile(listOf("image/svg+xml", "text/xml", "application/xml", "text/plain")) ?: return@launch
+            val text = f.second.decodeToString()
+            if (!looksLikeSvg(text)) state.toast(tr("This file isn’t an SVG", "Это не SVG-файл"))
+            else state.importSvgText(text, f.first)
+        }
+    }
+
+    fun pasteSvg() {
+        val t = systemClipboard.getText()?.text
+        if (t != null && looksLikeSvg(t)) state.importSvgText(t, "SVG")
+        else state.toast(tr("No SVG code in the clipboard", "В буфере обмена нет SVG-кода"))
     }
 
     PlatformBackHandler(enabled = !state.presenting) {
@@ -485,7 +506,8 @@ fun EditorScreen(
         RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
-    if (inserting) InsertSheet(state, onInsertImage = ::insertImage) { inserting = false }
+    if (state.stylesOpen) StylesSheet(state) { state.stylesOpen = false }
+    if (inserting) InsertSheet(state, onInsertImage = ::insertImage, onImportSvg = ::importSvgFile, onPasteSvg = ::pasteSvg) { inserting = false }
     if (actionSheet) ActionSheet(state, onDismiss = { actionSheet = false }, onInsertImage = ::insertImage)
 }
 
@@ -692,6 +714,7 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
             app.maket.ui.components.ConnectedIcons(listOf(
                 app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy style", "Копировать стиль"), onClick = act { state.copyStyle() }),
                 app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste style", "Вставить стиль"), enabled = state.styleSource != null, onClick = act { state.pasteStyle() }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.Palette, tr("Styles", "Стили"), onClick = act { state.stylesOpen = true }),
             ), height = 34.dp, fill = false, itemWidth = 40.dp)
         }
         if (single != null) MenuRow(Icons.Outlined.AutoAwesomeMotion, tr("Select matching", "Выделить похожие"), onClick = act { state.selectMatching() })

@@ -402,4 +402,60 @@ class EditorLogicTest {
         assertEquals(m.getValue("b").x - (m.getValue("a").x + 100f), m.getValue("c").x - (m.getValue("b").x + 100f))
         assertEquals(m.getValue("a").y, m.getValue("c").y)
     }
+
+    @Test
+    fun importsFigmaSvg() {
+        val svg = """<svg width="200" height="120" viewBox="0 0 200 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1_2)">
+<rect width="200" height="120" fill="white"/>
+<g filter="url(#filter0_d_1_2)">
+<rect x="20" y="20" width="80" height="40" rx="12" fill="url(#paint0_linear_1_2)"/>
+</g>
+<circle cx="150" cy="60" r="20" fill="#6750A4" stroke="black" stroke-width="2"/>
+<path d="M10 100 A 10 10 0 0 1 30 100 L 40 110 Z" fill="#FF0000" fill-rule="evenodd"/>
+<text fill="#1D1B20" style="white-space: pre" font-family="Roboto" font-size="14" font-weight="bold"><tspan x="20" y="90">Hello</tspan></text>
+<g transform="rotate(45 170 20)"><rect x="160" y="10" width="20" height="20" fill="red"/></g>
+</g>
+<defs>
+<filter id="filter0_d_1_2" x="16" y="20" width="88" height="48" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="2"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_2"/>
+</filter>
+<linearGradient id="paint0_linear_1_2" x1="20" y1="40" x2="100" y2="40" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF8A65"/><stop offset="1" stop-color="#BA68C8"/>
+</linearGradient>
+<clipPath id="clip0_1_2"><rect width="200" height="120" fill="white"/></clipPath>
+</defs>
+</svg>"""
+        val r = app.maket.editor.importSvg(svg, "Test")
+        assertTrue(r != null)
+        val nodes = r!!.nodes
+        val root = nodes.first()
+        assertEquals(NodeType.FRAME, root.type)
+        assertEquals(200f, root.w)
+        // Figma's frame wrapper folds into one frame with a white fill
+        val frame = nodes.first { it.parentId == root.id }
+        assertEquals(NodeType.FRAME, frame.type)
+        assertEquals(0xFFFFFFFFL, frame.fills.single().color)
+        val card = nodes.first { it.type == NodeType.RECT && it.w == 80f }
+        assertEquals(12f, card.cornerRadius)
+        assertEquals(app.maket.model.FillType.LINEAR, card.fills.single().type)
+        val group = nodes.first { it.id == card.parentId }
+        assertEquals(4f, group.effects.single().y)
+        assertEquals(8f, group.effects.single().blur)
+        val circle = nodes.first { it.type == NodeType.ELLIPSE }
+        assertEquals(130f, circle.x)
+        assertEquals(2f, circle.strokes.single().width)
+        val path = nodes.first { it.type == NodeType.PATH }
+        assertTrue(path.evenOdd && path.segs.isNotEmpty())
+        val text = nodes.first { it.type == NodeType.TEXT }
+        assertEquals("Hello", text.text)
+        assertEquals(700, text.fontWeight)
+        val rotated = nodes.first { it.type == NodeType.RECT && it.w == 20f }
+        assertEquals(45f, rotated.rotation, 0.01f)
+    }
 }

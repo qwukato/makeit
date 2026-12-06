@@ -1,5 +1,8 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.UploadFile
+import app.maket.model.title
+import androidx.compose.material.icons.outlined.ContentPaste
 import app.maket.model.normalized
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
@@ -11,7 +14,6 @@ import app.maket.ui.components.fadingEdges
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import app.maket.model.title
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.verticalScroll
@@ -179,14 +181,15 @@ private fun PresetCard(p: FramePreset, onClick: () -> Unit) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (p.name.length > 14) 13.sp else 14.sp)
+        val t = p.title()
+        Text(t, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (t.length > 14) 13.sp else 14.sp)
         Text("${fmt(p.w)} × ${fmt(p.h)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 
 /** Insert panel behind the toolbar FAB: library, frames by device, elements and pages. */
 @Composable
-fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> Unit) {
+fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onImportSvg: () -> Unit = {}, onPasteSvg: () -> Unit = {}, onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     fun center() = state.toWorld(state.canvasCenter())
     fun done(action: () -> Unit) {
@@ -244,10 +247,16 @@ fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> 
             Section(tr("Frames", "Фреймы"))
             var group by remember { mutableStateOf(app.maket.model.PresetGroup.PHONE) }
             val groups = app.maket.model.PresetGroup.entries
-            app.maket.ui.components.ConnectedToggle(
-                groups.map { it.title() }, groups.indexOf(group), { group = groups[it] },
-                Modifier.padding(horizontal = 16.dp), height = 36.dp,
-            )
+            // Interfaces and graphic formats (social, print) — too many for one connected row, so chips
+            LazyRow(
+                modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 28.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(groups, key = { it.name }) { g ->
+                    app.maket.ui.components.TonalChip(group == g, { group = g }, label = { Text(g.title()) })
+                }
+            }
             Spacer(Modifier.height(10.dp))
             LazyRow(
                 modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 28.dp),
@@ -255,8 +264,14 @@ fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onDismiss: () -> 
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(FramePresets.filter { it.group == group }, key = { it.name }) { p ->
-                    PresetCard(p) { done { state.insertPresetFrame(p.w, p.h, p.name) } }
+                    PresetCard(p) { done { state.insertPresetFrame(p.w, p.h, p.title()) } }
                 }
+            }
+            // SVG: as a file, or code copied from Figma / an icon site — imported as editable layers
+            Section(tr("Import", "Импорт"))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShortcutPill(androidx.compose.material.icons.Icons.Outlined.UploadFile, tr("SVG file", "SVG-файл"), colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.weight(1f)) { done { onImportSvg() } }
+                ShortcutPill(androidx.compose.material.icons.Icons.Outlined.ContentPaste, tr("Paste SVG", "Вставить SVG"), colors.surfaceContainerHighest, colors.onSurface, Modifier.weight(1f)) { done { onPasteSvg() } }
             }
             Section(tr("Page", "Страница"))
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -451,6 +451,38 @@ private fun TemplatePreview(kind: TemplateKind) {
                 block(o, s, 8f, 58f, 44f, 6f, primary, 2f)
                 block(o, s, 8f, 68f, 30f, 4f, c.onSurfaceVariant.copy(alpha = 0.4f), 2f)
             }
+            TemplateKind.STORY -> {
+                val w = 45f; val h = 80f
+                val s = min(size.width / w, size.height / h)
+                val o = device(w, h, 6f)
+                block(o, s, 0f, 0f, 45f, 80f, tc, 6f)
+                drawCircle(pc, 13f * s, Offset(o.x + 22.5f * s, o.y + 30f * s))
+                block(o, s, 7f, 52f, 31f, 6f, primary, 2f)
+                block(o, s, 11f, 62f, 23f, 4f, c.onSurfaceVariant.copy(alpha = 0.45f), 2f)
+                block(o, s, 4f, 4f, 37f, 1.5f, surface.copy(alpha = 0.9f), 1f)
+            }
+            TemplateKind.POSTER -> {
+                val w = 60f; val h = 85f
+                val s = min(size.width / w, size.height / h)
+                val o = device(w, h, 2f)
+                // Big type over a shape: a classic poster layout
+                drawCircle(pc, 20f * s, Offset(o.x + 38f * s, o.y + 30f * s))
+                block(o, s, 6f, 8f, 30f, 9f, primary, 1.5f)
+                block(o, s, 6f, 20f, 22f, 9f, primary, 1.5f)
+                block(o, s, 6f, 60f, 48f, 3f, c.onSurfaceVariant.copy(alpha = 0.45f), 1.5f)
+                block(o, s, 6f, 66f, 36f, 3f, c.onSurfaceVariant.copy(alpha = 0.45f), 1.5f)
+                block(o, s, 6f, 75f, 14f, 4f, tc, 2f)
+            }
+            TemplateKind.COVER -> {
+                val w = 112f; val h = 63f
+                val s = min(size.width / w, size.height / h)
+                val o = device(w, h, 4f)
+                block(o, s, 0f, 0f, 56f, 63f, pc, 0f)
+                drawCircle(tc, 18f * s, Offset(o.x + 30f * s, o.y + 34f * s))
+                block(o, s, 62f, 16f, 42f, 10f, primary, 2f)
+                block(o, s, 62f, 30f, 30f, 10f, primary, 2f)
+                block(o, s, 62f, 46f, 20f, 6f, sc, 3f)
+            }
             TemplateKind.BLANK -> {
                 val step = 10.dp.toPx()
                 var x = step / 2

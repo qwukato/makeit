@@ -98,6 +98,9 @@ data class SavedComponent(
 )
 
 @Serializable
+data class SavedStyle(val id: String, val name: String, val look: Node)
+
+@Serializable
 data class Shadow(
     val color: Long = 0x40000000,
     val x: Float = 0f,
@@ -237,6 +240,8 @@ data class Document(
     val pages: List<Page>,
     val images: Map<String, String> = emptyMap(), // id -> base64 encoded image
     val components: List<SavedComponent> = emptyList(),
+    /** The file's own styles (Figma "local styles"): a saved look — fills, strokes, effects, corners, type. */
+    val styles: List<SavedStyle> = emptyList(),
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val version: Int = 1,
@@ -267,17 +272,20 @@ fun NodeType.displayName(): String = when (this) {
     NodeType.IMAGE -> tr("Image", "Изображение")
 }
 
-enum class PresetGroup { PHONE, TABLET, DESKTOP, OTHER }
+enum class PresetGroup { PHONE, TABLET, DESKTOP, SOCIAL, PRINT, OTHER }
 
 fun PresetGroup.title(): String = when (this) {
     PresetGroup.PHONE -> tr("Phone", "Телефон")
     PresetGroup.TABLET -> tr("Tablet", "Планшет")
     PresetGroup.DESKTOP -> tr("Desktop", "Компьютер")
+    PresetGroup.SOCIAL -> tr("Social", "Соцсети")
+    PresetGroup.PRINT -> tr("Print", "Печать")
     PresetGroup.OTHER -> tr("Other", "Другое")
 }
 
 data class FramePreset(val name: String, val w: Float, val h: Float, val group: PresetGroup)
 
+/** Print sizes are in points (1/72 inch), like Figma. */
 val FramePresets = listOf(
     FramePreset("Android Compact", 412f, 917f, PresetGroup.PHONE),
     FramePreset("Android Small", 360f, 800f, PresetGroup.PHONE),
@@ -288,14 +296,46 @@ val FramePresets = listOf(
     FramePreset("Desktop", 1440f, 1024f, PresetGroup.DESKTOP),
     FramePreset("MacBook Air", 1280f, 832f, PresetGroup.DESKTOP),
     FramePreset("Slide 16:9", 1920f, 1080f, PresetGroup.OTHER),
-    FramePreset("Post 1:1", 1080f, 1080f, PresetGroup.OTHER),
-    FramePreset("Story 9:16", 1080f, 1920f, PresetGroup.OTHER),
-    FramePreset("A4", 595f, 842f, PresetGroup.OTHER),
+    FramePreset("Post 1:1", 1080f, 1080f, PresetGroup.SOCIAL),
+    FramePreset("Story 9:16", 1080f, 1920f, PresetGroup.SOCIAL),
+    FramePreset("A4", 595f, 842f, PresetGroup.PRINT),
+    FramePreset("Portrait 4:5", 1080f, 1350f, PresetGroup.SOCIAL),
+    FramePreset("YouTube cover", 1280f, 720f, PresetGroup.SOCIAL),
+    FramePreset("Channel banner", 2560f, 1440f, PresetGroup.SOCIAL),
+    FramePreset("X header", 1500f, 500f, PresetGroup.SOCIAL),
+    FramePreset("Avatar", 400f, 400f, PresetGroup.SOCIAL),
+    FramePreset("A5", 420f, 595f, PresetGroup.PRINT),
+    FramePreset("A3", 842f, 1191f, PresetGroup.PRINT),
+    FramePreset("Letter", 612f, 792f, PresetGroup.PRINT),
+    FramePreset("Poster 18×24\"", 1296f, 1728f, PresetGroup.PRINT),
+    FramePreset("Business card", 252f, 144f, PresetGroup.PRINT),
+    FramePreset("Slide 4:3", 1024f, 768f, PresetGroup.OTHER),
+    FramePreset("Wallpaper 4K", 3840f, 2160f, PresetGroup.OTHER),
 )
 
-enum class TemplateKind { BLANK, PHONE, TABLET, DESKTOP, SLIDES, POST }
+fun presetNamed(name: String) = FramePresets.first { it.name == name }
 
-/** Templates offered when a new design is created. */
+/** Localised preset name (device names stay as they are). */
+fun FramePreset.title(): String = when (name) {
+    "Slide 16:9" -> tr("Slide 16:9", "Слайд 16:9")
+    "Slide 4:3" -> tr("Slide 4:3", "Слайд 4:3")
+    "Post 1:1" -> tr("Post 1:1", "Пост 1:1")
+    "Story 9:16" -> tr("Story 9:16", "Сторис 9:16")
+    "Portrait 4:5" -> tr("Portrait 4:5", "Пост 4:5")
+    "YouTube cover" -> tr("YouTube cover", "Обложка YouTube")
+    "Channel banner" -> tr("Channel banner", "Шапка канала")
+    "X header" -> tr("X header", "Шапка X")
+    "Avatar" -> tr("Avatar", "Аватар")
+    "Letter" -> tr("Letter", "Letter (США)")
+    "Poster 18×24\"" -> tr("Poster 18×24\"", "Постер 18×24\"")
+    "Business card" -> tr("Business card", "Визитка")
+    "Wallpaper 4K" -> tr("Wallpaper 4K", "Обои 4K")
+    else -> name
+}
+
+enum class TemplateKind { BLANK, PHONE, TABLET, DESKTOP, SLIDES, POST, STORY, POSTER, COVER }
+
+/** Templates offered when a new design is created: interfaces and graphic formats side by side. */
 data class DocTemplate(val kind: TemplateKind, val preset: FramePreset?) {
     val title: String
         get() = when (kind) {
@@ -305,6 +345,9 @@ data class DocTemplate(val kind: TemplateKind, val preset: FramePreset?) {
             TemplateKind.DESKTOP -> tr("Desktop", "Компьютер")
             TemplateKind.SLIDES -> tr("Presentation", "Презентация")
             TemplateKind.POST -> tr("Social post", "Пост")
+            TemplateKind.STORY -> tr("Story", "Сторис")
+            TemplateKind.POSTER -> tr("Poster A4", "Постер A4")
+            TemplateKind.COVER -> tr("Video cover", "Обложка видео")
         }
     val subtitle: String
         get() = preset?.let { "${it.w.toInt()} × ${it.h.toInt()}" } ?: tr("Infinite", "Бесконечный")
@@ -312,11 +355,14 @@ data class DocTemplate(val kind: TemplateKind, val preset: FramePreset?) {
 
 val DocTemplates = listOf(
     DocTemplate(TemplateKind.BLANK, null),
-    DocTemplate(TemplateKind.PHONE, FramePresets[0]),
-    DocTemplate(TemplateKind.TABLET, FramePresets[4]),
-    DocTemplate(TemplateKind.DESKTOP, FramePresets[6]),
-    DocTemplate(TemplateKind.SLIDES, FramePresets[8]),
-    DocTemplate(TemplateKind.POST, FramePresets[9]),
+    DocTemplate(TemplateKind.POST, presetNamed("Post 1:1")),
+    DocTemplate(TemplateKind.POSTER, presetNamed("A4")),
+    DocTemplate(TemplateKind.STORY, presetNamed("Story 9:16")),
+    DocTemplate(TemplateKind.PHONE, presetNamed("Android Compact")),
+    DocTemplate(TemplateKind.COVER, presetNamed("YouTube cover")),
+    DocTemplate(TemplateKind.SLIDES, presetNamed("Slide 16:9")),
+    DocTemplate(TemplateKind.DESKTOP, presetNamed("Desktop")),
+    DocTemplate(TemplateKind.TABLET, presetNamed("Android Tablet")),
 )
 
 fun createDocument(name: String, template: DocTemplate?, now: Long): Document {
@@ -326,7 +372,7 @@ fun createDocument(name: String, template: DocTemplate?, now: Long): Document {
         nodes += Node(
             id = newId(),
             type = NodeType.FRAME,
-            name = preset.name,
+            name = preset.title(),
             x = 0f, y = 0f, w = preset.w, h = preset.h,
             fills = listOf(Fill(0xFFFFFFFF)),
         )

@@ -1,6 +1,7 @@
 package app.maket.editor
 
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.FormatStrikethrough
@@ -619,6 +620,13 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
             BlendPicker(state, n)
             // Masks live here now: the layer clips everything above it in its group or frame
             SwitchRow(tr("Use as mask", "Использовать как маску"), n.isMask) { state.useAsMask() }
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                TextButton(onClick = { state.stylesOpen = true }) {
+                    Icon(Icons.Outlined.Palette, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Styles — save or apply a look", "Стили — сохранить или применить"))
+                }
+            }
             if (n.isMask) Hint(tr("Layers above it in the same group are shown only inside its shape.", "Слои выше в той же группе видны только внутри её формы."))
         }
         Section.EFFECTS -> EffectsBody(state, n, onPickColor)
@@ -806,17 +814,20 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
                 Modifier.padding(horizontal = H), height = 40.dp,
             )
         }
-        if (f.type == FillType.SOLID) {
-            PaintEditor(
-                state, f.color, f.visible, "fill$i",
-                onColor = { c, key -> updFill(key) { it.copy(color = c) } },
-                onToggle = { updFill(null) { it.copy(visible = !it.visible) } },
-                onRemove = { state.updateSelected { nn -> nn.copy(fills = nn.fills.filterIndexed { j, _ -> j != i }) } },
-                onCustom = { pick(ColorTarget.FillAt(i)) },
-                inline = i == 0,
-            )
-        } else {
-            GradientEditor(state, f, "fill$i", onCustom = { stop -> pick(ColorTarget.StopAt(i, stop)) }) { key, g -> updFill(key, g) }
+        // Solid ↔ gradient swap fades and resizes instead of jumping (the whole panel used to re-layout in one frame)
+        PaintSwap(f.type == FillType.SOLID) { solid ->
+            if (solid) {
+                PaintEditor(
+                    state, f.color, f.visible, "fill$i",
+                    onColor = { c, key -> updFill(key) { it.copy(color = c) } },
+                    onToggle = { updFill(null) { it.copy(visible = !it.visible) } },
+                    onRemove = { state.updateSelected { nn -> nn.copy(fills = nn.fills.filterIndexed { j, _ -> j != i }) } },
+                    onCustom = { pick(ColorTarget.FillAt(i)) },
+                    inline = i == 0,
+                )
+            } else {
+                GradientEditor(state, f, "fill$i", onCustom = { stop -> pick(ColorTarget.StopAt(i, stop)) }) { key, g -> updFill(key, g) }
+            }
         }
     }
     if (n.type != NodeType.TEXT && n.type != NodeType.IMAGE) {
@@ -956,6 +967,19 @@ private fun StrokeBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit)
             Text(tr("Add another stroke", "Ещё обводка"))
         }
     }
+}
+
+@Composable
+private fun PaintSwap(solid: Boolean, content: @Composable (Boolean) -> Unit) {
+    androidx.compose.animation.AnimatedContent(
+        targetState = solid,
+        transitionSpec = {
+            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160, delayMillis = 60)))
+                .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)))
+                .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.spring(stiffness = 700f, dampingRatio = 1f) })
+        },
+        label = "paint",
+    ) { s -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content(s) } }
 }
 
 private fun paintTypes() = listOf(
@@ -2055,10 +2079,10 @@ private fun PageSection(state: EditorState, pick: (ColorTarget) -> Unit) {
         Text(group.title(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = H, top = 12.dp, bottom = 4.dp))
         FramePresets.filter { it.group == group }.forEach { p ->
             Row(
-                Modifier.fillMaxWidth().clickable { state.insertPresetFrame(p.w, p.h, p.name) }.padding(horizontal = H, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable { state.insertPresetFrame(p.w, p.h, p.title()) }.padding(horizontal = H, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(p.title(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Text("${fmt(p.w)} × ${fmt(p.h)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

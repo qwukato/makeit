@@ -341,7 +341,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
             while (true) {
                 val ev = awaitPointerEvent()
                 if (ev.changes.count { it.pressed } >= 2) {
-                    transformLoop(state, -1L)
+                    transformLoop(state, if (moved) -1L else down.uptimeMillis)
                     return@awaitEachGesture
                 }
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -408,7 +408,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                     2 -> multi = true
                 }
                 if (multi) {
-                    transformLoop(state, -1L)
+                    transformLoop(state, down.uptimeMillis)
                     return@awaitEachGesture
                 }
                 if (longPressed && hit is VHit.Point) {
@@ -692,7 +692,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
  * [startTime] < 0 disables the tap shortcuts (gesture started as a one finger drag).
  */
 private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.transformLoop(state: EditorState, startTime: Long) {
-    var maxPointers = 0
+    // Count the fingers already down: a quick tap often lifts both in the very next event,
+    // which used to leave the count at zero and silently skip the undo
+    var maxPointers = currentEvent.changes.count { it.pressed }
     var travel = 0f
     var zoomTotal = 1f
     var endTime = startTime
@@ -710,7 +712,7 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tra
         if (c != Offset.Unspecified && zoom != 1f && zoom.isFinite() && zoom > 0f) state.zoomAt(state.scale * zoom, c)
         ev.changes.forEach { it.consume() }
     }
-    val quick = startTime >= 0 && endTime - startTime < 300
+    val quick = startTime >= 0 && endTime - startTime < 400
     if (quick && travel < 24f * state.density && kotlin.math.abs(zoomTotal - 1f) < 0.08f) {
         if (maxPointers == 2 && state.canUndo) {
             state.undo()
