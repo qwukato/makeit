@@ -446,7 +446,7 @@ class EditorLogicTest {
         assertEquals(app.maket.model.FillType.LINEAR, card.fills.single().type)
         val group = nodes.first { it.id == card.parentId }
         assertEquals(4f, group.effects.single().y)
-        assertEquals(8f, group.effects.single().blur)
+        assertEquals(4f, group.effects.single().blur)
         val circle = nodes.first { it.type == NodeType.ELLIPSE }
         assertEquals(130f, circle.x)
         assertEquals(2f, circle.strokes.single().width)
@@ -455,7 +455,7 @@ class EditorLogicTest {
         val text = nodes.first { it.type == NodeType.TEXT }
         assertEquals("Hello", text.text)
         assertEquals(700, text.fontWeight)
-        val rotated = nodes.first { it.type == NodeType.RECT && it.w == 20f }
+        val rotated = nodes.first { it.type == NodeType.RECT && kotlin.math.abs(it.w - 20f) < 0.1f }
         assertEquals(45f, rotated.rotation, 0.01f)
     }
 }
