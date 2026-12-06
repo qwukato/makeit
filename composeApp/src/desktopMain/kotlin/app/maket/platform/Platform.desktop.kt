@@ -289,5 +289,31 @@ actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
         strokeCap = when (cap) { 1 -> org.jetbrains.skia.PaintStrokeCap.ROUND; 2 -> org.jetbrains.skia.PaintStrokeCap.SQUARE; else -> org.jetbrains.skia.PaintStrokeCap.BUTT }
         strokeJoin = when (join) { 1 -> org.jetbrains.skia.PaintStrokeJoin.ROUND; 2 -> org.jetbrains.skia.PaintStrokeJoin.BEVEL; else -> org.jetbrains.skia.PaintStrokeJoin.MITER }
     }
-    paint.getFillPath(path.asSkiaPath())?.asComposePath()
+    val src = path.asSkiaPath()
+    // Skiko moved this API between versions; find whichever one is there
+    val out = runCatching {
+        paint.javaClass.methods.firstOrNull { it.name == "getFillPath" && it.parameterCount >= 1 }
+            ?.let { m -> m.invoke(paint, *arrayOf<Any?>(src) + arrayOfNulls<Any?>(m.parameterCount - 1).mapIndexed { i, _ -> if (m.parameterTypes[i + 1] == java.lang.Float.TYPE) 1f else null }) }
+    }.getOrNull() ?: runCatching {
+        val utils = Class.forName("org.jetbrains.skia.PathUtils")
+        val inst = utils.getField("INSTANCE").get(null)
+        utils.methods.firstOrNull { it.name == "fillPathWithPaint" }?.let { m ->
+            val dst = org.jetbrains.skia.Path()
+            val args = m.parameterTypes.map { t ->
+                when {
+                    t == org.jetbrains.skia.Path::class.java -> null
+                    t == org.jetbrains.skia.Paint::class.java -> paint
+                    t == java.lang.Float.TYPE -> 1f
+                    else -> null
+                }
+            }.toMutableList()
+            // First Path parameter is the source, the second (if any) the destination
+            val pathIdx = m.parameterTypes.indices.filter { m.parameterTypes[it] == org.jetbrains.skia.Path::class.java }
+            pathIdx.getOrNull(0)?.let { args[it] = src }
+            pathIdx.getOrNull(1)?.let { args[it] = dst }
+            val r = m.invoke(inst, *args.toTypedArray())
+            (r as? org.jetbrains.skia.Path) ?: dst
+        }
+    }.getOrNull()
+    (out as? org.jetbrains.skia.Path)?.asComposePath()
 }.getOrNull()
