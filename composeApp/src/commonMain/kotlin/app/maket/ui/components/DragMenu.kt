@@ -37,6 +37,8 @@ class DragMenuState {
     var sliding by mutableStateOf(false)
         internal set
     internal var anchor: LayoutCoordinates? = null
+    /** Where the open menu is on screen. */
+    internal var menuRect: Rect? = null
 }
 
 val LocalDragMenu = compositionLocalOf<DragMenuState?> { null }
@@ -47,37 +49,81 @@ fun rememberDragMenuState() = remember { DragMenuState() }
 /** Gives the menu's content access to the slide (wrap the content of the DropdownMenu with it). */
 @Composable
 fun DragMenuScope(state: DragMenuState, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalDragMenu provides state, content = content)
+    CompositionLocalProvider(LocalDragMenu provides state) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.onGloballyPositioned { c ->
+                val p = runCatching { c.localToScreen(Offset.Zero) }.getOrNull() ?: return@onGloballyPositioned
+                state.menuRect = Rect(p, c.size.toSize())
+            },
+        ) { content() }
+    }
 }
 
-/** On the button that opens the menu. [open] is called when the finger starts sliding. */
+/**
+ * On the button that opens the menu. The menu follows a slide only when the screen stands still:
+ * if a list scrolls under the finger, it's a scroll. Holding the button a moment opens it anyway,
+ * so it works inside scrolling lists too. Sliding off the open menu closes it.
+ */
 fun Modifier.slideToMenu(state: DragMenuState, open: () -> Unit, close: () -> Unit): Modifier =
     this
         .onGloballyPositioned { state.anchor = it }
         .pointerInput(state) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
+                // Final pass: a scrolling parent has already had its say (and consumed the move) by now
+                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Final)
                 val slop = viewConfiguration.touchSlop
+                val holdMs = 220L
                 var opened = false
+                var wasInside = false
+                val anchorStart = state.anchor?.let { runCatching { it.localToScreen(Offset.Zero) }.getOrNull() }
+                fun begin() {
+                    opened = true
+                    state.sliding = true
+                    state.menuRect = null
+                    Haptics.play(Haptic.CLICK)
+                    open()
+                }
                 while (true) {
-                    val ev = awaitPointerEvent()
+                    val left = holdMs - (currentEvent.changes.firstOrNull()?.uptimeMillis?.minus(down.uptimeMillis) ?: 0L)
+                    val ev = if (opened) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                    else withTimeoutOrNull(left.coerceAtLeast(1L)) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final) }
+                    if (ev == null) {
+                        // Held still: open now, so the slide works even inside scrolling lists
+                        val anchorNow = state.anchor?.let { runCatching { it.localToScreen(Offset.Zero) }.getOrNull() }
+                        if (anchorStart != null && anchorNow != null && (anchorNow - anchorStart).getDistance() > 2f) return@awaitEachGesture
+                        begin()
+                        continue
+                    }
                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                     if (!ch.pressed) break
-                    if (!opened && (ch.position - down.position).getDistance() > slop) {
-                        opened = true
-                        state.sliding = true
-                        Haptics.play(Haptic.CLICK)
-                        open()
+                    if (!opened) {
+                        val moved = (ch.position - down.position).getDistance() > slop
+                        // The button itself moved on screen (a list is scrolling) → not ours
+                        val anchorNow = state.anchor?.let { runCatching { it.localToScreen(Offset.Zero) }.getOrNull() }
+                        val scrolled = anchorStart != null && anchorNow != null && (anchorNow - anchorStart).getDistance() > 2f
+                        if (scrolled || (moved && ch.isConsumed)) return@awaitEachGesture
+                        if (moved || ch.uptimeMillis - down.uptimeMillis > holdMs) begin() else continue
                     }
-                    if (opened) {
-                        ch.consume()
-                        val a = state.anchor ?: continue
-                        val screen = runCatching { a.localToScreen(ch.position) }.getOrNull() ?: continue
-                        val hit = state.items.entries.firstOrNull { it.value.first.contains(screen) }?.key
-                        if (hit != state.hovered) {
-                            if (hit != null) Haptics.play(Haptic.TICK)
-                            state.hovered = hit
+                    ch.consume()
+                    val a = state.anchor ?: continue
+                    val screen = runCatching { a.localToScreen(ch.position) }.getOrNull() ?: continue
+                    val menu = state.menuRect
+                    if (menu != null) {
+                        if (menu.contains(screen)) wasInside = true
+                        // Slid off the menu after being on it: close, like letting go outside
+                        else if (wasInside && !menu.inflate(28f * density).contains(screen)) {
+                            state.sliding = false
+                            state.hovered = null
+                            close()
+                            // Swallow the rest of this touch
+                            while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.none { it.pressed }) break }
+                            return@awaitEachGesture
                         }
+                    }
+                    val hit = state.items.entries.firstOrNull { it.value.first.contains(screen) }?.key
+                    if (hit != state.hovered) {
+                        if (hit != null) Haptics.play(Haptic.TICK)
+                        state.hovered = hit
                     }
                 }
                 if (opened) {

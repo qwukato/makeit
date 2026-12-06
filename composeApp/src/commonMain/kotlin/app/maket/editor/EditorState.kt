@@ -208,6 +208,8 @@ class EditorState(initial: Document) {
     var devMode by mutableStateOf(false)
     var devAdaptive by mutableStateOf(true)
     var htmlPreviewId by mutableStateOf<String?>(null)
+    /** Dev mode code editor: layer id, and whether it edits the frame's HTML page (else the layer's CSS). */
+    var codeEditor by mutableStateOf<Pair<String, Boolean>?>(null)
     /** Corner highlighted in the Corners section (per-corner radius). */
     var cornerFocus by mutableStateOf<Int?>(null)
     /** W/H fields keep proportions (the chain between them). */
@@ -892,8 +894,16 @@ class EditorState(initial: Document) {
         val map = nodeMap
         val view = Rect(toWorld(Offset.Zero), toWorld(Offset(canvasSize.width, canvasSize.height)))
         val layers = nodes.filter { it.id != n.id && it.visible && map.isEffectivelyVisible(it) && it.type != NodeType.GROUP && it.bounds().overlaps(view) }
-        // 1. Point onto point
-        val magnets = pts.filterIndexed { i, _ -> i != index } + layers.flatMap { magnetPoints(it) }
+        // 1. Point onto point — plus centres: the middle of every side, halfway between the neighbours,
+        //    the centre of the rest of the path and of nearby layers
+        val others = pts.filterIndexed { i, _ -> i != index }
+        val segCount = if (n.closed) pts.size else pts.size - 1
+        val mids = (0 until segCount).filter { it != index && (it + 1) % pts.size != index }.map { i -> (pts[i] + pts[(i + 1) % pts.size]) / 2f }
+        val prevI = if (index > 0) index - 1 else if (n.closed) pts.lastIndex else -1
+        val nextI = if (index < pts.lastIndex) index + 1 else if (n.closed) 0 else -1
+        val between = if (prevI >= 0 && nextI >= 0 && prevI != nextI) listOf((pts[prevI] + pts[nextI]) / 2f) else emptyList()
+        val restBox = if (others.size >= 2) Rect(others.minOf { it.x }, others.minOf { it.y }, others.maxOf { it.x }, others.maxOf { it.y }) else null
+        val magnets = others + mids + between + listOfNotNull(restBox?.center) + layers.flatMap { magnetPoints(it) }
         magnets.minByOrNull { (it - p).getDistance() }?.let { m ->
             if ((m - p).getDistance() < th * 1.3f) {
                 setGuidesWithFeedback(listOf(Guide(m, m)))
@@ -901,7 +911,8 @@ class EditorState(initial: Document) {
             }
         }
         // 2. Lining up with other points and layers
-        val cands = pts.filterIndexed { i, _ -> i != index }.map { Rect(it, it) } + layers.map { it.bounds() }
+        // Lining up also with the middles and with the box of the rest of the path (its centre lines)
+        val cands = others.map { Rect(it, it) } + mids.map { Rect(it, it) } + listOfNotNull(restBox) + layers.map { it.bounds() }
         val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), cands)
         p = Offset(p.x + r.dx, p.y + r.dy)
         var guides = r.guides

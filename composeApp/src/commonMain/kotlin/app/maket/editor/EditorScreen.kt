@@ -515,6 +515,12 @@ fun EditorScreen(
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
     if (state.stylesOpen) StylesSheet(state) { state.stylesOpen = false }
     state.htmlPreviewId?.let { id -> HtmlPreviewSheet(state, id) { state.htmlPreviewId = null } }
+    // Dev mode code editor, full screen; keeps showing its last target while it slides away
+    var lastCode by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    state.codeEditor?.let { lastCode = it }
+    FullScreenPage(state.codeEditor != null, onBack = { state.codeEditor = null }) {
+        lastCode?.let { (id, html) -> CodeEditorScreen(state, id, html) { state.codeEditor = null } }
+    }
     if (inserting) InsertSheet(state, onInsertImage = ::insertImage, onImportSvg = ::importSvgFile, onPasteSvg = ::pasteSvg) { inserting = false }
     if (actionSheet) ActionSheet(state, onDismiss = { actionSheet = false }, onInsertImage = ::insertImage)
 }
@@ -602,6 +608,9 @@ private fun FloatingTopBar(
                             app.maket.ui.components.ConnectedIcon(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = act { state.zoomToFit() }),
                             app.maket.ui.components.ConnectedIcon(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() }),
                         ), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), height = 48.dp)
+                        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
+                        // Same "Select" mode as in the layers panel: taps add to the selection
+                        CheckItem(tr("Select several", "Выбрать несколько"), state.multiSelect) { state.multiSelect = it; if (it) more = false }
                         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
                         CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
                         CheckItem(tr("Magnet (snapping)", "Магнит"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }

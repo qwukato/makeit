@@ -2,6 +2,8 @@ package app.maket.editor
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -317,8 +319,11 @@ private fun LayersList(
     var dragId by remember { mutableStateOf<String?>(null) }
     // While a drag is on and just after the drop, rows jump straight to their slots:
     // animating them from the old order is what made the list twitch
-    var settling by remember { mutableStateOf(false) }
-    LaunchedEffect(settling) { if (settling) { kotlinx.coroutines.delay(350); settling = false } }
+    // After a drop the row glides from under the finger into its new place while the others slide aside
+    var droppedId by remember { mutableStateOf<String?>(null) }
+    var dropY by remember { mutableFloatStateOf(0f) }
+    val dropProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dropScope = rememberCoroutineScope()
     var dragDy by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dropVisual by remember { mutableStateOf<Triple<String, DropZone, Int>?>(null) }
@@ -415,10 +420,10 @@ private fun LayersList(
                     // Rows of an opened layer fade in while the ones below slide down, like any M3 expanding list
                     .animateItem(
                         fadeInSpec = androidx.compose.animation.core.tween(220, delayMillis = 40),
-                        placementSpec = if (dragId != null || settling) null else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold),
+                        placementSpec = if (dragId != null || n.id == droppedId) null else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold),
                         fadeOutSpec = androidx.compose.animation.core.tween(120),
                     )
-                    .zIndex(if (dragging) 1f else 0f)
+                    .zIndex(if (dragging || n.id == droppedId) 1f else 0f)
                     .drawWithContent {
                         drawContent()
                         val stroke = 2.dp.toPx()
@@ -442,7 +447,18 @@ private fun LayersList(
                             null -> {}
                         }
                     }
-                    .graphicsLayer { translationY = if (dragging) dragDy else 0f; shadowElevation = if (dragging) 8f else 0f }
+                    .graphicsLayer {
+                        when {
+                            dragging -> { translationY = dragDy; shadowElevation = 8f }
+                            n.id == droppedId -> {
+                                // Read in the draw phase: the new slot is already laid out, so there's no jump
+                                val slot = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset?.toFloat() ?: dropY
+                                translationY = (dropY - slot) * dropProgress.value
+                                shadowElevation = 8f * dropProgress.value
+                            }
+                            else -> { translationY = 0f; shadowElevation = 0f }
+                        }
+                    }
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
                     .height(rowHeight)
@@ -522,7 +538,15 @@ private fun LayersList(
                                     app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
                                 }
                             } else menuFor = n.id
-                            settling = true
+                            if (dragged) {
+                                dropY = dragStart + dragDy
+                                droppedId = n.id
+                                dropScope.launch {
+                                    dropProgress.snapTo(1f)
+                                    dropProgress.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 450f))
+                                    if (droppedId == n.id) droppedId = null
+                                }
+                            }
                             dragId = null
                             dragDy = 0f
                             dropTarget = null

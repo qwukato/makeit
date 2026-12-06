@@ -420,15 +420,31 @@ actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { ctx ->
             android.webkit.WebView(ctx).apply {
-                settings.javaScriptEnabled = false
+                // The user's own page: scripts on, like in a browser
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView, url: String?) {
+                        // Live edits reload the page: stay where the user was looking
+                        val y = (view.tag as? Pair<*, *>)?.second as? Int ?: 0
+                        if (y > 0) view.postDelayed({ view.scrollTo(0, y) }, 30)
+                    }
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = true
+                }
             }
         },
-        update = { it.loadDataWithBaseURL(null, html, "text/html", "utf-8", null) },
+        update = { w ->
+            val last = (w.tag as? Pair<*, *>)?.first as? String
+            if (last != html) {
+                w.tag = html to w.scrollY
+                w.loadDataWithBaseURL("https://preview.makeit.local/", html, "text/html", "utf-8", null)
+            }
+        },
         modifier = modifier,
     )
 }

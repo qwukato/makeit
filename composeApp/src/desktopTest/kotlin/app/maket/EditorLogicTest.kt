@@ -619,4 +619,58 @@ class EditorLogicTest {
         assertTrue("Hi &lt;b&gt;" in html)
         assertTrue("left: 2.5%" in html, html)
     }
+
+    @Test
+    fun codeEditorTypesSmartly() {
+        fun tv(t: String, at: Int) = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(at))
+        // Closing tag added after ">"
+        val a = smartEdit(tv("<div", 4), tv("<div>", 5), html = true)
+        assertEquals("<div></div>", a.text); assertEquals(5, a.selection.start)
+        // No closing tag for void elements
+        assertEquals("<img>", smartEdit(tv("<img", 4), tv("<img>", 5), html = true).text)
+        // Enter between tags: indented line, closing tag on its own line
+        val b = smartEdit(tv("  <div></div>", 7), tv("  <div>\n</div>", 8), html = true)
+        assertEquals("  <div>\n    \n  </div>", b.text); assertEquals(12, b.selection.start)
+        // Enter after "{" in CSS
+        val c = smartEdit(tv("a {}", 3), tv("a {\n}", 4), html = false)
+        assertEquals("a {\n  \n}", c.text)
+        // Indent / outdent several lines
+        val sel = androidx.compose.ui.text.input.TextFieldValue("x\ny", androidx.compose.ui.text.TextRange(0, 3))
+        val ind = indentLines(sel, out = false)
+        assertEquals("  x\n  y", ind.text)
+        assertEquals("x\ny", indentLines(ind, out = true).text)
+        // Snippet with cursor marker keeps indentation
+        val sn = insertText(tv("  ", 2), "<p>|</p>\n<i></i>")
+        assertEquals("  <p></p>\n  <i></i>", sn.text); assertEquals(5, sn.selection.start)
+        assertEquals("sign-in-button", cssClassName("Sign in button"))
+        assertEquals("knopka", cssClassName("Кнопка"))
+        assertEquals(2, countMatches("Div x div", "div"))
+    }
+
+    @Test
+    fun cssEditsApplyToLayer() {
+        val s = state()
+        val r = app.maket.model.Node("r", NodeType.RECT, "Box", null, 0f, 0f, 100f, 50f, fills = listOf(app.maket.model.Fill(0xFFFF0000)))
+        s.commit(s.nodes + r)
+        val css = r.cssSnippet().replace("width: 100px", "width: 160px").replace("#FF0000", "#00FF00") + "\nborder-radius: 12px;\ncursor: pointer;"
+        val res = s.applyCss("r", css)
+        val n = s.nodeMap.getValue("r")
+        assertEquals(160f, n.w, 0.5f)
+        assertEquals(0xFF00FF00, n.fills.last().color)
+        assertEquals(12f, n.cornerRadius, 0.01f)
+        assertTrue("cursor" in res.ignored, res.ignored.toString())
+    }
+
+    @Test
+    fun handEditedPageIsKept() {
+        val s = state()
+        val f = app.maket.model.Node("f", NodeType.FRAME, "Screen", null, 0f, 0f, 400f, 300f)
+        s.commit(s.nodes + f)
+        assertTrue("class=\"screen\"" in s.pageSource("f"), s.pageSource("f"))
+        s.setPageSource("f", "<html><head><meta name=\"viewport\" content=\"x\"></head><body>Mine</body></html>")
+        assertTrue(s.pageEdited("f"))
+        assertTrue("width=360" in s.pageHtml("f", 360))
+        s.setPageSource("f", null)
+        assertTrue(!s.pageEdited("f"))
+    }
 }

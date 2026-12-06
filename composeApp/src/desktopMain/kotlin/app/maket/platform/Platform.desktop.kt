@@ -326,17 +326,74 @@ actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
 
 @androidx.compose.runtime.Composable
 actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
+    // Live in the browser: a tiny local server shows the latest code, and the page reloads itself on every edit
+    androidx.compose.runtime.SideEffect { LivePreviewServer.publish(html) }
     androidx.compose.foundation.layout.Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
         androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-            androidx.compose.material3.Text(app.maket.ui.tr("The page opens in your browser", "Страница откроется в браузере"))
-            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
+            androidx.compose.material3.Text(
+                app.maket.ui.tr("Live preview in your browser", "Живой просмотр в браузере"),
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            )
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(4.dp))
+            androidx.compose.material3.Text(
+                app.maket.ui.tr("Changes appear there as you type", "Изменения появляются там сразу"),
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(16.dp))
             androidx.compose.material3.FilledTonalButton(onClick = {
-                runCatching {
-                    val f = java.io.File.createTempFile("makeit-preview", ".html")
-                    f.writeText(html)
-                    java.awt.Desktop.getDesktop().browse(f.toURI())
-                }
+                runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(LivePreviewServer.url())) }
+                    .onFailure {
+                        runCatching {
+                            val f = java.io.File.createTempFile("makeit-preview", ".html")
+                            f.writeText(html)
+                            java.awt.Desktop.getDesktop().browse(f.toURI())
+                        }
+                    }
             }) { androidx.compose.material3.Text(app.maket.ui.tr("Open in browser", "Открыть в браузере")) }
         }
+    }
+}
+
+/** Serves the preview page on localhost; the page polls a version number and reloads when the code changes. */
+private object LivePreviewServer {
+    @Volatile private var html = ""
+    @Volatile private var version = 0
+    private var socket: java.net.ServerSocket? = null
+
+    fun publish(h: String) { if (h != html) { html = h; version++ } }
+
+    @Synchronized fun url(): String {
+        val s = socket ?: java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress()).also { ss ->
+            socket = ss
+            Thread {
+                while (!ss.isClosed) {
+                    val c = runCatching { ss.accept() }.getOrNull() ?: continue
+                    Thread { runCatching { serve(c) }; runCatching { c.close() } }.apply { isDaemon = true }.start()
+                }
+            }.apply { isDaemon = true; name = "makeit-preview" }.start()
+        }
+        return "http://127.0.0.1:${s.localPort}/"
+    }
+
+    private fun serve(c: java.net.Socket) {
+        c.soTimeout = 5000
+        val line = c.getInputStream().bufferedReader().readLine() ?: return
+        val path = line.split(' ').getOrNull(1) ?: "/"
+        val (type, body) = if (path.startsWith("/v")) "text/plain" to version.toString()
+        else "text/html; charset=utf-8" to injectReload(html, version)
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val out = c.getOutputStream()
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun injectReload(h: String, v: Int): String {
+        val js = "<script>(function(){var v=$v;setInterval(function(){fetch('/v',{cache:'no-store'}).then(function(r){return r.text()})" +
+            ".then(function(t){if(+t!==v){sessionStorage.setItem('mk-y',scrollY);location.reload()}}).catch(function(){})},700);" +
+            "var y=sessionStorage.getItem('mk-y');if(y)addEventListener('load',function(){scrollTo(0,+y)})})();</script>"
+        val i = h.lastIndexOf("</body>", ignoreCase = true)
+        return if (i >= 0) h.substring(0, i) + js + h.substring(i) else h + js
     }
 }

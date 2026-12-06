@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -175,18 +177,26 @@ fun Node.cssSnippet(): String {
  * A frame as a standalone responsive page. Auto layout → flexbox; other children are placed by their
  * constraints; with [adaptive], layers pinned to the left (the default) stretch and move with the width instead.
  */
-fun EditorState.htmlFor(rootId: String, adaptive: Boolean, viewportWidth: Int? = null): String {
+fun EditorState.htmlFor(rootId: String, adaptive: Boolean, viewportWidth: Int? = null, inlineImages: Boolean = true): String {
     val map = nodeMap
     val root = map[rootId] ?: return ""
     val tree = tree
     val css = StringBuilder()
     val body = StringBuilder()
-    var counter = 0
-    fun cls() = "n${counter++}"
+    val used = mutableMapOf<String, Int>()
+    // Readable class names from the layer names: "Sign in button" → .sign-in-button
+    fun cls(n: Node): String {
+        val base = cssClassName(n.name).ifEmpty { n.type.name.lowercase() }
+        val k = used.getOrElse(base) { 0 }
+        used[base] = k + 1
+        return if (k == 0) base else "$base-${k + 1}"
+    }
+    val fonts = linkedMapOf<String, MutableSet<Int>>()
 
     fun emit(n: Node, parent: Node?, sb: StringBuilder, indent: String) {
         if (!n.visible) return
-        val c = cls()
+        val c = cls(n)
+        if (n.type == NodeType.TEXT) (n.fontFamily ?: if (n.font == FontKind.ROBOTO) "Roboto" else if (n.font == FontKind.MONO) "Roboto Mono" else null)?.let { fonts.getOrPut(it) { mutableSetOf() } += n.fontWeight.coerceIn(100, 900) / 100 * 100 }
         val props = mutableListOf<Pair<String, String>>()
         val parentFlex = parent?.layout?.takeIf { it.direction != LayoutDirection.NONE }
         val vectorish = n.type in setOf(NodeType.PATH, NodeType.LINE, NodeType.POLYGON, NodeType.STAR) ||
@@ -245,38 +255,56 @@ fun EditorState.htmlFor(rootId: String, adaptive: Boolean, viewportWidth: Int? =
                 sb.append(indent).append("<div class=\"$c\">").append(svg.replace(Regex("<svg "), "<svg style=\"width:100%;height:100%;display:block\" ")).append("</div>\n")
             }
             n.type == NodeType.TEXT -> {
-                val t = n.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                sb.append(indent).append("<p class=\"$c\" style=\"margin:0\">").append(t).append("</p>\n")
+                // Big type reads as a heading, so the page has a real outline (and SEO)
+                val tag = when { n.fontSize >= 32f -> "h1"; n.fontSize >= 22f -> "h2"; else -> "p" }
+                sb.append(indent).append("<$tag class=\"$c\">").append(htmlEscape(n.text)).append("</$tag>\n")
             }
             n.type == NodeType.IMAGE -> {
                 val data = n.imageId?.let { document.images[it] }
                 val fit = when (n.imageScale) { app.maket.model.ImageScale.FIT -> "contain"; app.maket.model.ImageScale.STRETCH -> "fill"; else -> "cover" }
-                if (data != null) sb.append(indent).append("<img class=\"$c\" alt=\"${n.name}\" style=\"object-fit:$fit\" src=\"data:image/png;base64,$data\">\n")
+                val src = when {
+                    data == null -> null
+                    inlineImages -> "data:${imageMime(data)};base64,$data"
+                    else -> "$IMAGE_REF${n.imageId}"
+                }
+                if (src != null) sb.append(indent).append("<img class=\"$c\" alt=\"${htmlEscape(n.name)}\" style=\"object-fit:$fit\" src=\"$src\">\n")
                 else sb.append(indent).append("<div class=\"$c\"></div>\n")
             }
             else -> {
                 val tag = if (parent == null) "main" else "div"
                 sb.append(indent).append("<$tag class=\"$c\">\n")
-                // Groups have no box in HTML: their children belong to the nearest real parent
-                kids.forEach { k ->
-                    if (k.type == NodeType.GROUP) tree[k.id].orEmpty().forEach { g -> emit(g, n, sb, "$indent  ") }
-                    else emit(k, n, sb, "$indent  ")
-                }
+                // Groups have no box in HTML: their children (at any depth) belong to the nearest real parent
+                fun flat(k: Node): List<Node> = if (k.type == NodeType.GROUP && k.visible) tree[k.id].orEmpty().flatMap { flat(it) } else listOf(k)
+                kids.flatMap { flat(it) }.forEach { k -> emit(k, n, sb, "$indent  ") }
                 sb.append(indent).append("</$tag>\n")
             }
         }
     }
     emit(root, null, body, "  ")
     val vp = viewportWidth?.let { "width=$it" } ?: "width=device-width, initial-scale=1"
+    // Web fonts: the plain family always loads; the exact weights in a second link (Google answers an error for a
+    // weight a family lacks, and then only that link is lost)
+    val fontLink = if (fonts.isEmpty()) "" else buildString {
+        append("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
+        fonts.forEach { (f, ws) ->
+            val fam = f.trim().replace(' ', '+')
+            append("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=$fam&display=swap\">\n")
+            if (ws.any { it != 400 }) append("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=$fam:wght@${ws.sorted().joinToString(";")}&display=swap\">\n")
+        }
+    }
+    val bg = cssColor(page.background.takeIf { it != 0L } ?: 0xFFFFFFFF)
     return """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="$vp">
-<title>${root.name}</title>
-<style>
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: ${cssColor(page.background.takeIf { it != 0L } ?: 0xFFFFFFFF)}; }
+<title>${htmlEscape(root.name)}</title>
+$fontLink<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: $bg; ${if (adaptive) "overflow-x: hidden; " else ""}-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+h1, h2, p { margin: 0; font: inherit; }
+img { display: block; }
 $css</style>
 </head>
 <body>
@@ -285,15 +313,74 @@ $body</body>
 """
 }
 
-/** Dock section in dev mode: CSS of the layer; for a frame also its HTML page with preview and export. */
+/** Stand-in for an image's data in the code editor, so the code stays readable and light. */
+const val IMAGE_REF = "makeit-image:"
+
+private fun htmlEscape(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+private fun imageMime(b64: String) = when {
+    b64.startsWith("/9j/") -> "image/jpeg"
+    b64.startsWith("R0lG") -> "image/gif"
+    b64.startsWith("UklG") -> "image/webp"
+    else -> "image/png"
+}
+
+/** "Sign in button" → "sign-in-button"; Cyrillic is transliterated so the class is plain ASCII. */
+fun cssClassName(name: String): String {
+    val tl = mapOf('а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ё' to "e", 'ж' to "zh", 'з' to "z", 'и' to "i", 'й' to "y",
+        'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h",
+        'ц' to "ts", 'ч' to "ch", 'ш' to "sh", 'щ' to "sch", 'ъ' to "", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya")
+    val s = buildString { name.lowercase().forEach { ch -> append(tl[ch] ?: ch.toString()) } }
+        .replace(Regex("[^a-z0-9]+"), "-").trim('-').take(32).trimEnd('-')
+    return if (s.firstOrNull()?.isDigit() == true) "l-$s" else s
+}
+
+/** Puts the real image data back in place of [IMAGE_REF]s. */
+fun EditorState.resolveImages(html: String): String =
+    Regex("${Regex.escape(IMAGE_REF)}([A-Za-z0-9_-]+)").replace(html) { m ->
+        document.images[m.groupValues[1]]?.let { "data:${imageMime(it)};base64,$it" } ?: m.value
+    }
+
+/** Is the frame's page hand-edited in the code editor? */
+fun EditorState.pageEdited(frameId: String) = document.devCode.containsKey(frameId)
+
+/** The page's code as the editor shows it: the hand-edited version if there is one, else generated. */
+fun EditorState.pageSource(frameId: String): String = document.devCode[frameId] ?: htmlFor(frameId, devAdaptive, inlineImages = false)
+
+/** The page ready to open or save: images inlined; [viewportWidth] simulates a device in the preview. */
+fun EditorState.pageHtml(frameId: String, viewportWidth: Int? = null): String {
+    val src = document.devCode[frameId] ?: return htmlFor(frameId, devAdaptive, viewportWidth)
+    val withVp = if (viewportWidth == null) src else
+        src.replace(Regex("<meta\\s+name=\"viewport\"[^>]*>", RegexOption.IGNORE_CASE), "<meta name=\"viewport\" content=\"width=$viewportWidth\">")
+    return resolveImages(withVp)
+}
+
+fun EditorState.setPageSource(frameId: String, code: String?) {
+    val m = document.devCode.toMutableMap()
+    if (code == null) m.remove(frameId) else m[frameId] = code
+    document = document.copy(devCode = m, updatedAt = app.maket.platform.nowMillis())
+}
+
+fun EditorState.savePageFile(frameId: String) {
+    val n = nodeMap[frameId] ?: return
+    val name = n.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifBlank { "page" } + ".html"
+    val where = app.maket.platform.exportFile(name, pageHtml(frameId).encodeToByteArray(), "text/html")
+    run { toast(where?.let { tr("Saved: $it", "Сохранено: $it") } ?: tr("Couldn’t save", "Не удалось сохранить")) }
+}
+
+/** Dock section in dev mode: the layer's CSS, or a frame's HTML page; tap the code (or Edit) to edit it full screen. */
 @Composable
 fun DevCodeBody(state: EditorState, n: Node) {
     val colors = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val frame = n.type == NodeType.FRAME
-    var tab by remember(n.id) { mutableStateOf(0) }
+    var tab by remember(n.id) { mutableStateOf(if (frame && state.pageEdited(n.id)) 1 else 0) }
+    val html = frame && tab == 1
     if (frame) {
         app.maket.ui.components.ConnectedToggle(listOf("CSS", "HTML"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp), height = 40.dp)
+    }
+    val edited = html && state.pageEdited(n.id)
+    if (html && !edited) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(tr("Adaptive", "Адаптивная вёрстка"), style = MaterialTheme.typography.bodyLarge)
@@ -302,49 +389,57 @@ fun DevCodeBody(state: EditorState, n: Node) {
             Switch(state.devAdaptive, { state.devAdaptive = it })
         }
     }
-    val code = if (tab == 1 && frame) state.htmlFor(n.id, state.devAdaptive) else n.cssSnippet()
-    val shown = if (code.length > 6000) code.take(6000) + "\n…" else code
-    Box(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceContainerLowest),
-    ) {
-        SelectionContainer {
+    if (edited) {
+        // Hand-edited page: say so, and offer the way back to the design's code
+        Row(
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.secondaryContainer).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                shown, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, color = colors.onSurface,
-                modifier = Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(14.dp),
+                tr("Edited by hand — design changes won’t show here", "Изменён вручную — правки макета сюда не попадут"),
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSecondaryContainer, modifier = Modifier.weight(1f),
             )
+            androidx.compose.material3.TextButton(onClick = { state.setPageSource(n.id, null); state.toast(tr("Code follows the design again", "Код снова из макета")) }) {
+                Text(tr("Reset", "Сбросить"))
+            }
         }
     }
+    val code = remember(n.id, html, state.nodes, state.document.devCode, state.devAdaptive) { if (html) state.pageSource(n.id) else n.cssSnippet() }
+    val palette = rememberCodePalette()
+    val shown = remember(code, palette) {
+        val lines = code.lineSequence().take(80).toList()
+        highlightCode(lines.joinToString("\n") + if (code.count { it == '\n' } >= 80) "\n…" else "", html, palette)
+    }
+    Box(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceContainerLowest)
+            .clickable { Haptics.play(Haptic.CLICK); state.codeEditor = n.id to html },
+    ) {
+        Text(
+            shown, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, color = colors.onSurface,
+            modifier = Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(14.dp),
+        )
+    }
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = {
-            clipboard.setText(AnnotatedString(code))
-            Haptics.play(Haptic.CONFIRM)
-            state.toast(tr("Copied", "Скопировано"))
-        }) {
-            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+        androidx.compose.material3.Button(onClick = { Haptics.play(Haptic.CLICK); state.codeEditor = n.id to html }) {
+            Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(tr("Copy", "Копировать"))
+            Text(tr("Edit", "Изменить"))
         }
-        if (frame) {
+        if (html) {
             FilledTonalButton(onClick = { state.htmlPreviewId = n.id }) {
                 Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Preview", "Просмотр"))
             }
         }
-    }
-    if (frame) {
-        Row(Modifier.padding(horizontal = 8.dp)) {
-            androidx.compose.material3.TextButton(onClick = {
-                val html = state.htmlFor(n.id, state.devAdaptive)
-                val name = n.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "").ifBlank { "page" } + ".html"
-                val where = app.maket.platform.exportFile(name, html.encodeToByteArray(), "text/html")
-                state.toast(where?.let { tr("Saved: $it", "Сохранено: $it") } ?: tr("Couldn’t save", "Не удалось сохранить"))
-            }) {
-                Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Save as .html", "Сохранить .html"))
-            }
+        androidx.compose.material3.FilledTonalIconButton(onClick = {
+            clipboard.setText(AnnotatedString(if (html) state.pageHtml(n.id) else code))
+            Haptics.play(Haptic.CONFIRM)
+            state.toast(tr("Copied", "Скопировано"))
+        }) { Icon(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), Modifier.size(18.dp)) }
+        if (html) androidx.compose.material3.FilledTonalIconButton(onClick = { state.savePageFile(n.id) }) {
+            Icon(Icons.Outlined.Download, tr("Save as .html", "Сохранить .html"), Modifier.size(18.dp))
         }
     }
 }
@@ -355,13 +450,20 @@ fun HtmlPreviewSheet(state: EditorState, frameId: String, onDismiss: () -> Unit)
     val widths = listOf(360, 820, 1280)
     var w by remember { mutableStateOf(0) }
     app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, halfFraction = 0.92f) {
-        Text(tr("Page preview", "Просмотр страницы"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Page preview", "Просмотр страницы"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { onDismiss(); state.codeEditor = frameId to true }) {
+                Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Edit code", "Изменить код"))
+            }
+        }
         app.maket.ui.components.ConnectedToggle(
             listOf(tr("Phone", "Телефон"), tr("Tablet", "Планшет"), tr("Desktop", "Компьютер")), w, { w = it },
             Modifier.padding(horizontal = 16.dp), height = 40.dp,
         )
         Spacer(Modifier.height(12.dp))
-        val html = remember(frameId, w, state.devAdaptive, state.nodes) { state.htmlFor(frameId, state.devAdaptive, widths[w]) }
+        val html = remember(frameId, w, state.devAdaptive, state.nodes, state.document.devCode) { state.pageHtml(frameId, widths[w]) }
         Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
             app.maket.platform.HtmlPreview(html, Modifier.fillMaxSize())
         }

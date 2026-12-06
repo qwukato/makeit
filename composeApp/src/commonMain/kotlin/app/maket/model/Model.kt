@@ -249,6 +249,8 @@ data class Document(
     val components: List<SavedComponent> = emptyList(),
     /** The file's own styles (Figma "local styles"): a saved look — fills, strokes, effects, corners, type. */
     val styles: List<SavedStyle> = emptyList(),
+    /** Dev mode: frame id → its page's HTML as edited by hand in the code editor. */
+    val devCode: Map<String, String> = emptyMap(),
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val version: Int = 1,
