@@ -1,6 +1,7 @@
 package app.maket.editor
 
 import androidx.compose.runtime.SideEffect
+import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.BorderOuter
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -700,8 +701,12 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
         if (canUngroup && sel.size == 1) MenuRow(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.ungroup() })
         else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { state.group() })
-        if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
-            MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
+        if (single != null && single.libKey == null) {
+            val multi = single.type == NodeType.PATH && single.segs.isNotEmpty() && single.segs.contours().size > 1
+            if (multi) MenuRow(Icons.Outlined.CallSplit, tr("Split contours", "Разделить контуры"), onClick = act { state.splitContours() })
+            else if (single.type in setOf(NodeType.PATH, NodeType.LINE, NodeType.RECT, NodeType.ELLIPSE, NodeType.POLYGON, NodeType.STAR)) {
+                MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
+            }
         }
         // Booleans, Flatten and outlines fold into one expandable row, so the menu stays short
         val shapes = sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE } || sel.any { it.isContainer }

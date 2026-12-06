@@ -1,6 +1,8 @@
 package app.maket
 
 import app.maket.model.rotateSubtree
+import app.maket.model.descendantIds
+import app.maket.editor.insertLibraryItem
 import app.maket.model.applyAutoLayout
 
 import androidx.compose.ui.geometry.Offset
@@ -504,5 +506,55 @@ class EditorLogicTest {
         turned.zip(again).forEach { (x, y) ->
             assertEquals(x.x, y.x, 0.05f); assertEquals(x.y, y.y, 0.05f); assertEquals(x.rotation, y.rotation, 0.05f)
         }
+    }
+
+    @Test
+    fun componentScalesAsAWhole() {
+        val s = state()
+        s.insertLibraryItem(app.maket.editor.M3Library.first { it.key == "m3e-fab-menu" })
+        val rootId = s.selection.single()
+        val before = s.nodeMap
+        val root = before.getValue(rootId)
+        val ids = s.nodes.descendantIds(rootId)
+        val r0 = ids.mapNotNull { before[it] }.filter { it.type == NodeType.RECT || it.type == NodeType.FRAME }.maxOf { it.cornerRadius }
+        val texts0 = ids.mapNotNull { before[it] }.filter { it.type == NodeType.TEXT }
+        s.beginResize(app.maket.editor.Handle(false, 1, 1), Offset(root.x + root.w, root.y + root.h))
+        s.updateResize(Offset(root.x + root.w * 2f, root.y + root.h * 2f), shift = false, alt = false)
+        s.endResize()
+        val after = s.nodeMap
+        val r1 = ids.mapNotNull { after[it] }.filter { it.type == NodeType.RECT || it.type == NodeType.FRAME }.maxOf { it.cornerRadius }
+        assertEquals(r0 * 2f, r1, r0 * 0.05f)
+        texts0.forEach { t ->
+            val t1 = after.getValue(t.id)
+            assertEquals(t.fontSize * 2f, t1.fontSize, 0.1f)
+            assertTrue(t1.w > t.w * 1.5f, "text width ${t.w} -> ${t1.w}")
+        }
+        assertEquals(root.w * 2f, after.getValue(rootId).w, root.w * 0.05f)
+    }
+
+    @Test
+    fun rectBecomesEditablePoints() {
+        val s = state()
+        val r = app.maket.model.Node("r", NodeType.RECT, "R", null, 9000f, 9000f, 100f, 60f, cornerRadius = 12f)
+        s.commit(s.nodes + r)
+        s.selection = setOf("r")
+        s.startPointEditing("r")
+        val v = s.nodeMap.getValue("r")
+        assertEquals(NodeType.PATH, v.type)
+        assertTrue(v.closed && v.points.size >= 8, "points: ${v.points.size}")
+        assertEquals(100f, v.w, 0.5f)
+    }
+
+    @Test
+    fun constraintsFollowFrame() {
+        val s = state()
+        val f = app.maket.model.Node("f", NodeType.FRAME, "F", null, 9000f, 9000f, 200f, 200f)
+        val a = app.maket.model.Node("a", NodeType.RECT, "A", "f", 9150f, 9010f, 40f, 40f, constraintH = 1)
+        val b = app.maket.model.Node("b", NodeType.RECT, "B", "f", 9010f, 9100f, 180f, 20f, constraintH = 2)
+        s.commit(s.nodes + f + a + b)
+        s.selection = setOf("f")
+        s.setGeometry(w = 300f)
+        assertEquals(9250f, s.nodeMap.getValue("a").x, 0.01f)
+        assertEquals(280f, s.nodeMap.getValue("b").w, 0.01f)
     }
 }

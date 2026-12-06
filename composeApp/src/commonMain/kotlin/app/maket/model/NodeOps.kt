@@ -425,6 +425,48 @@ fun List<Node>.applyAutoLayout(): List<Node> {
     return list
 }
 
+/** Moves / resizes [old]'s direct children for its new box [new] by their constraints (left, right, both, centre, scale). */
+fun List<Node>.applyConstraints(old: Node, new: Node): List<Node> {
+    val kids = filter { it.parentId == old.id }
+    if (kids.none { it.constraintH != 0 || it.constraintV != 0 }) return this
+    val sx = if (old.w > 0.0001f) new.w / old.w else 1f
+    val sy = if (old.h > 0.0001f) new.h / old.h else 1f
+    var list = this
+    for (k in kids) {
+        // Default (left / top) still moves with the frame's own top-left
+        fun axis(mode: Int, pos: Float, size: Float, o0: Float, oSize: Float, n0: Float, nSize: Float, s: Float): Pair<Float, Float> {
+            val before = pos - o0
+            val after = o0 + oSize - (pos + size)
+            return when (mode) {
+                1 -> (n0 + nSize - after - size) to size
+                2 -> (n0 + before) to max(1f, nSize - before - after)
+                3 -> (n0 + nSize / 2f + (pos + size / 2f - (o0 + oSize / 2f)) - size / 2f) to size
+                4 -> (n0 + before * s) to size * s
+                else -> (n0 + before) to size
+            }
+        }
+        val (nx, nw) = axis(k.constraintH, k.x, k.w, old.x, old.w, new.x, new.w, sx)
+        val (ny, nh) = axis(k.constraintV, k.y, k.h, old.y, old.h, new.y, new.h, sy)
+        val dx = nx - k.x
+        val dy = ny - k.y
+        list = list.translateSubtrees(listOf(k.id), dx, dy)
+        if (nw != k.w || nh != k.h) {
+            val moved = Rect(nx, ny, nx + k.w, ny + k.h)
+            val target = Rect(nx, ny, nx + nw, ny + nh)
+            val inner = list.descendantIds(k.id)
+            list = list.map {
+                when {
+                    it.id == k.id -> it.withSize(nw, nh)
+                    // Scaled layers bring their contents along
+                    it.id in inner && (k.constraintH == 4 || k.constraintV == 4) -> it.scaledInto(moved, target)
+                    else -> it
+                }
+            }
+        }
+    }
+    return list
+}
+
 /** Turns layers (with their own rotation) around [pivot]. */
 fun List<Node>.rotateSubtree(ids: Set<String>, pivot: Offset, deg: Float): List<Node> {
     if (ids.isEmpty() || deg == 0f) return this

@@ -1,6 +1,8 @@
 package app.maket.editor
 
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LinkOff
@@ -186,7 +188,7 @@ import kotlin.math.roundToInt
 
 // ======================================================================= sections
 
-enum class Section { COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
+enum class Section { COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, COLORS, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
 
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
@@ -196,8 +198,10 @@ fun sectionsFor(sel: List<Node>): List<Section> {
     if (n.type == NodeType.IMAGE) out += Section.IMAGE
     if (n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.ELLIPSE) out += Section.SHAPE
     if (n.type != NodeType.GROUP && n.type != NodeType.IMAGE) out += Section.FILL
+    // Figma's "Selection colors": every colour inside a group, frame, component or multi-selection
+    if (sel.size > 1 || n.isContainer) out += Section.COLORS
     if (n.type != NodeType.GROUP) out += Section.STROKE
-    if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.segs.isEmpty()) out += Section.VECTOR
+    if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.libKey == null) out += Section.VECTOR
     out += Section.LAYOUT
     val roundable = n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE ||
         n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.PATH
@@ -217,6 +221,7 @@ fun Section.title(n: Node?): String = when (this) {
     Section.VECTOR -> tr("Points", "Точки")
     Section.SHAPE -> if (n?.type == NodeType.ELLIPSE) tr("Arc", "Дуга") else tr("Shape", "Форма")
     Section.FILL -> if (n?.type == NodeType.TEXT) tr("Color", "Цвет") else tr("Fill", "Заливка")
+    Section.COLORS -> tr("Selection colors", "Цвета выделения")
     Section.STROKE -> tr("Stroke", "Обводка")
     Section.LAYOUT -> tr("Size", "Размер")
     Section.CORNERS -> tr("Corners", "Углы")
@@ -234,6 +239,7 @@ fun Section.icon(): ImageVector = when (this) {
     Section.VECTOR -> MaketIcons.Vector
     Section.SHAPE -> MaketIcons.Star
     Section.FILL -> MaketIcons.Fill
+    Section.COLORS -> MaketIcons.Fill
     Section.STROKE -> MaketIcons.Stroke
     Section.LAYOUT -> MaketIcons.Size
     Section.CORNERS -> MaketIcons.Corner
@@ -251,6 +257,8 @@ sealed interface ColorTarget {
     data class StrokeStopAt(val stroke: Int, val stop: Int) : ColorTarget
     data class EffectColor(val index: Int) : ColorTarget
     data object PageBackground : ColorTarget
+    /** Swaps one colour everywhere in the selection; [from] follows the edits. */
+    class Replace(var from: Long) : ColorTarget
 }
 
 // ======================================================================= phone dock
@@ -607,6 +615,7 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
         Section.VECTOR -> VectorBody(state, n)
         Section.SHAPE -> ShapeBody(state, n)
         Section.FILL -> FillBody(state, n, onPickColor)
+        Section.COLORS -> SelectionColorsBody(state, onPickColor)
         Section.STROKE -> StrokeBody(state, n, onPickColor)
         Section.LAYOUT -> LayoutBody(state, n, sel.size)
         Section.CORNERS -> CornersBody(state, n)
@@ -1279,6 +1288,17 @@ private fun ImageBody(state: EditorState, n: Node) {
 
 @Composable
 private fun VectorBody(state: EditorState, n: Node) {
+    if (n.type == NodeType.PATH && n.segs.isNotEmpty() && n.segs.contours().size > 1) {
+        Hint(tr("This vector has several contours. Split it into separate vectors to edit their points.", "В векторе несколько контуров. Разделите его на отдельные векторы, чтобы менять точки."))
+        Row(Modifier.padding(horizontal = H)) {
+            FilledTonalButton(onClick = { state.splitContours() }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.CallSplit, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Split contours", "Разделить контуры"))
+            }
+        }
+        return
+    }
     Row(Modifier.padding(horizontal = H)) {
         FilledTonalButton(onClick = { state.startPointEditing(n.id) }, modifier = Modifier.fillMaxWidth()) {
             Icon(MaketIcons.Vector, null, Modifier.size(18.dp))
@@ -1287,7 +1307,7 @@ private fun VectorBody(state: EditorState, n: Node) {
         }
     }
     Hint(tr("Drag points and their handles. Tap a midpoint to add a point, double-tap a point to switch corner ↔ smooth, long press to delete.", "Тяните точки и их усики. Середина отрезка — новая точка, двойной тап — угол ↔ плавная, долгое нажатие — удалить."))
-    if (n.type == NodeType.PATH) {
+    if (n.type == NodeType.PATH && n.segs.isEmpty()) {
         val smoothNow = n.smooth || (n.points.isNotEmpty() && n.points.all { it.m != 0 })
         SwitchRow(tr("Smooth all points", "Сгладить все точки"), smoothNow) { v ->
             state.updateSelected { nn ->
@@ -1425,12 +1445,115 @@ private fun LayoutBody(state: EditorState, n: Node, count: Int) {
             app.maket.ui.components.ConnectedIcon(FlipVerticalIcon, tr("Flip vertical", "Отразить по вертикали"), onClick = { state.flip(false) }),
         ), height = 44.dp, fill = false, itemWidth = 46.dp)
     }
+    // Constraints: how this layer follows its frame when the frame is resized (Figma)
+    val parentFrame = n.parentId?.let { state.nodeMap[it] }?.takeIf { it.type == NodeType.FRAME && (it.layout == null || it.layout.direction == app.maket.model.LayoutDirection.NONE) }
+    if (count == 1 && parentFrame != null) {
+        Text(tr("Constraints", "Ограничения"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+        ConstraintPicker(n.constraintH, n.constraintV, { v -> state.updateSelected { it.copy(constraintH = v) } }, { v -> state.updateSelected { it.copy(constraintV = v) } })
+    }
     if (n.type == NodeType.FRAME && count == 1) {
         Text(tr("Resize to device", "Размер устройства"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
         ChipRow(FramePresets.map { it to it.name }, FramePresets.firstOrNull { it.w == n.w && it.h == n.h }) { p ->
             state.setGeometry(w = p.w, h = p.h)
         }
         SwitchRow(tr("Clip content", "Обрезать содержимое"), n.clip) { v -> state.updateSelected { it.copy(clip = v) } }
+    }
+}
+
+/**
+ * Figma's constraint widget: a small frame with the layer in it; tap a side to pin it, tap both sides to stretch,
+ * the middle to centre. Plus the full list as chips for "scale".
+ */
+@Composable
+private fun ConstraintPicker(h: Int, v: Int, onH: (Int) -> Unit, onV: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = H), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest)) {
+            fun on(axis: Int, side: Int) = if (axis == 0) (h == side || h == 2 && side != 3) else (v == side || v == 2 && side != 3)
+            @Composable
+            fun Pin(m: Modifier, axis: Int, side: Int, horizontal: Boolean) {
+                val active = on(axis, side)
+                val c by animateColorAsState(if (active) colors.primary else colors.outline.copy(alpha = 0.6f), label = "pin")
+                Box(m.clip(RoundedCornerShape(6.dp)).clickable {
+                    app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+                    val cur = if (axis == 0) h else v
+                    // Tapping the other side as well means "both"; tapping an active one leaves the other
+                    val next = when {
+                        side == 3 -> 3
+                        cur == 2 -> 1 - side
+                        cur == side -> side
+                        cur == 0 || cur == 1 -> 2
+                        else -> side
+                    }
+                    if (axis == 0) onH(next) else onV(next)
+                }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.then(if (horizontal) Modifier.size(width = 16.dp, height = 3.dp) else Modifier.size(width = 3.dp, height = 16.dp)).clip(RoundedCornerShape(2.dp)).background(c))
+                }
+            }
+            Pin(Modifier.align(Alignment.CenterStart).size(28.dp), 0, 0, true)
+            Pin(Modifier.align(Alignment.CenterEnd).size(28.dp), 0, 1, true)
+            Pin(Modifier.align(Alignment.TopCenter).size(28.dp), 1, 0, false)
+            Pin(Modifier.align(Alignment.BottomCenter).size(28.dp), 1, 1, false)
+            // The layer itself; tap to centre both ways
+            val centred = h == 3 && v == 3
+            Box(Modifier.align(Alignment.Center).size(30.dp).clip(RoundedCornerShape(8.dp))
+                .background(if (centred) colors.primaryContainer else colors.surfaceContainerLow)
+                .border(1.5.dp, if (centred) colors.primary else colors.outlineVariant, RoundedCornerShape(8.dp))
+                .clickable { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); onH(3); onV(3) })
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val hs = listOf(tr("Left", "Слева"), tr("Right", "Справа"), tr("Both", "Растянуть"), tr("Centre", "Центр"), tr("Scale", "Масштаб"))
+            val vs = listOf(tr("Top", "Сверху"), tr("Bottom", "Снизу"), tr("Both", "Растянуть"), tr("Centre", "Центр"), tr("Scale", "Масштаб"))
+            ConstraintMenu("↔", hs, h, onH)
+            ConstraintMenu("↕", vs, v, onV)
+        }
+    }
+}
+
+@Composable
+private fun ConstraintMenu(axis: String, labels: List<String>, value: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box {
+        Row(
+            Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerHighest)
+                .clickable { open = true }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(axis, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(8.dp))
+            Text(labels.getOrElse(value) { labels[0] }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) {
+            labels.forEachIndexed { i, l ->
+                DropdownMenuItem(text = { Text(l) }, onClick = { open = false; onPick(i) },
+                    trailingIcon = { if (i == value) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionColorsBody(state: EditorState, onPick: (ColorTarget) -> Unit) {
+    val list = state.selectionColors()
+    if (list.isEmpty()) { Hint(tr("No solid colours here.", "Здесь нет однотонных цветов.")); return }
+    Hint(tr("Change a colour once — every layer using it follows.", "Измените цвет один раз — поменяется во всех слоях."))
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(horizontal = H), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        list.take(16).forEach { (c, count) ->
+            Row(
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainerHighest)
+                    .clickable { onPick(ColorTarget.Replace(c)) }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.toColor()).border(1.dp, colors.outlineVariant, RoundedCornerShape(10.dp)))
+                Spacer(Modifier.width(12.dp))
+                Text("#" + c.toColor().toHex() + (((c ushr 24) and 0xFF).let { a -> if (a < 255) "  ${a * 100 / 255}%" else "" }), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(tr("$count", "$count"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+            }
+        }
     }
 }
 
@@ -2128,6 +2251,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
         is ColorTarget.StrokeStopAt -> n?.strokes?.getOrNull(target.stroke)?.paint?.stops?.getOrNull(target.stop)?.color?.toColor()
         is ColorTarget.EffectColor -> n?.allEffects()?.getOrNull(target.index)?.color?.toColor()
         ColorTarget.PageBackground -> canvasBackground(state)
+        is ColorTarget.Replace -> target.from.toColor()
     } ?: Color.Black
     ColorPickerHost(
         title = when (target) {
@@ -2137,6 +2261,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
             is ColorTarget.StrokeStopAt -> tr("Stroke gradient stop", "Точка градиента обводки")
             is ColorTarget.EffectColor -> tr("Effect color", "Цвет эффекта")
             ColorTarget.PageBackground -> tr("Page background", "Фон страницы")
+            is ColorTarget.Replace -> tr("Selection color", "Цвет выделения")
         },
         initial = initial,
         compact = compact,
@@ -2165,6 +2290,7 @@ fun ColorPickerFor(state: EditorState, target: ColorTarget?, compact: Boolean, o
                     nn.copy(shadow = null, effects = nn.allEffects().mapIndexed { i, e -> if (i == target.index) e.copy(color = v) else e })
                 }
                 ColorTarget.PageBackground -> state.updatePage("page-bg") { it.copy(background = v) }
+                is ColorTarget.Replace -> { state.replaceSelectionColor(target.from, v); target.from = v }
             }
         },
         onDismiss = onDismiss,

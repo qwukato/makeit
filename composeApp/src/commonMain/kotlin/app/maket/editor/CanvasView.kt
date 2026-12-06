@@ -747,7 +747,9 @@ private fun handleTap(
                     state.startTextEditing(target.id)
                     return
                 }
-                if (target.isPointEditable()) {
+                // Like Figma: double-tap a shape or a vector to edit its points
+                if (target.libKey == null && (target.isPointEditable() || (target.type == NodeType.PATH && target.segs.isNotEmpty()) ||
+                        target.type in setOf(NodeType.RECT, NodeType.ELLIPSE, NodeType.POLYGON, NodeType.STAR))) {
                     state.startPointEditing(target.id)
                     return
                 }

@@ -203,6 +203,9 @@ data class Node(
     val sides: Int = 5,
     val innerRatio: Float = 0.45f,
     // Ellipse arc (Figma): start angle and sweep in degrees (360 = full), inner radius 0..1 (donut)
+    /** Figma constraints inside a frame: 0 left/top, 1 right/bottom, 2 both (stretch), 3 centre, 4 scale. */
+    val constraintH: Int = 0,
+    val constraintV: Int = 0,
     val arcStart: Float = 0f,
     val arcSweep: Float = 360f,
     val arcRatio: Float = 0f,

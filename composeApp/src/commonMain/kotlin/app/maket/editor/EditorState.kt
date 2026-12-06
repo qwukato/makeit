@@ -32,6 +32,7 @@ import app.maket.model.corners
 import app.maket.model.depth
 import app.maket.model.descendantIds
 import app.maket.model.rotateSubtree
+import app.maket.model.applyConstraints
 import app.maket.model.scaledContent
 import app.maket.model.displayName
 import app.maket.model.flipped
@@ -1024,7 +1025,8 @@ class EditorState(initial: Document) {
         }
         // Components scale like a picture from the corners (Shift frees the proportions), like Figma's scale tool
         val component = single?.libKey != null
-        val keepAspect = if (component && hx != 0 && hy != 0) !shift else shift
+        // Components always scale evenly, like a picture: stretching one axis squashed their parts
+        val keepAspect = component || shift
         if (keepAspect && w0 > 0.01f && h0 > 0.01f) {
             val aspect = w0 / h0
             val nw = abs(r - l)
@@ -1122,6 +1124,10 @@ class EditorState(initial: Document) {
                 return
             }
             var list = dragStartNodes.map { if (it.id == single.id) nn else it }
+            // Figma constraints: children of a resized frame follow its edges as they're told to
+            if (single.type == NodeType.FRAME && rot == 0f && (single.layout == null || single.layout.direction == app.maket.model.LayoutDirection.NONE)) {
+                list = list.applyConstraints(single, nn)
+            }
             if (single.type == NodeType.TEXT) list = fitTexts(list)
             setNodes(list.normalizeGroups())
         } else {
@@ -1523,6 +1529,37 @@ class EditorState(initial: Document) {
         val imgIds = Clipboard.nodes.mapNotNull { it.imageId }.toSet()
         Clipboard.images = document.images.filterKeys { it in imgIds }
         toast(tr("Copied", "Скопировано"))
+    }
+
+    private fun selectionSubtree(): Set<String> {
+        val out = mutableSetOf<String>()
+        selection.forEach { out += it; out += nodes.descendantIds(it) }
+        return out
+    }
+
+    /** Solid colours used in the selection (fills, strokes, gradient stops), most used first. */
+    fun selectionColors(): List<Pair<Long, Int>> {
+        val ids = selectionSubtree()
+        val counts = LinkedHashMap<Long, Int>()
+        fun add(c: Long) { counts[c] = (counts[c] ?: 0) + 1 }
+        nodes.forEach { n ->
+            if (n.id !in ids) return@forEach
+            n.fills.forEach { f -> if (f.visible) { if (f.type == app.maket.model.FillType.SOLID) add(f.color) else f.stops.forEach { add(it.color) } } }
+            n.strokes.forEach { s -> if (s.visible) add(s.color) }
+        }
+        return counts.entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
+    fun replaceSelectionColor(from: Long, to: Long) {
+        val ids = selectionSubtree()
+        val list = nodes.map { n ->
+            if (n.id !in ids) n
+            else n.copy(
+                fills = n.fills.map { f -> f.copy(color = if (f.color == from) to else f.color, stops = f.stops.map { g -> if (g.color == from) g.copy(color = to) else g }) },
+                strokes = n.strokes.map { s -> if (s.color == from) s.copy(color = to) else s },
+            )
+        }
+        commitCoalesced("sel-color", list)
     }
 
     /** Layer whose look "Paste style" applies (fills, strokes, effects, corners, type). */
@@ -2051,6 +2088,9 @@ class EditorState(initial: Document) {
                         nn
                     }
                 }
+                val before = nodes.first { it.id == single.id }
+                val after = list.first { it.id == single.id }
+                if (single.type == NodeType.FRAME && single.rotation == 0f && single.libKey == null) list = list.applyConstraints(before.copy(x = after.x, y = after.y), after)
             }
         } else {
             val b = unionBounds(sel) ?: return

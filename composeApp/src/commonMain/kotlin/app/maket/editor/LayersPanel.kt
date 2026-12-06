@@ -315,6 +315,10 @@ private fun LayersList(
     val rowHeight = if (isDesktopPlatform) 34.dp else 42.dp
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     var dragId by remember { mutableStateOf<String?>(null) }
+    // While a drag is on and just after the drop, rows jump straight to their slots:
+    // animating them from the old order is what made the list twitch
+    var settling by remember { mutableStateOf(false) }
+    LaunchedEffect(settling) { if (settling) { kotlinx.coroutines.delay(350); settling = false } }
     var dragDy by remember { mutableFloatStateOf(0f) }
     var dragStart by remember { mutableFloatStateOf(0f) }
     var dropTarget by remember { mutableStateOf<Pair<String, DropZone>?>(null) }
@@ -379,7 +383,7 @@ private fun LayersList(
                     // Rows of an opened layer fade in while the ones below slide down, like any M3 expanding list
                     .animateItem(
                         fadeInSpec = androidx.compose.animation.core.tween(220, delayMillis = 40),
-                        placementSpec = if (dragId != null) null else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold),
+                        placementSpec = if (dragId != null || settling) null else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold),
                         fadeOutSpec = androidx.compose.animation.core.tween(120),
                     )
                     .zIndex(if (dragging) 1f else 0f)
@@ -483,6 +487,7 @@ private fun LayersList(
                                     app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
                                 }
                             } else menuFor = n.id
+                            settling = true
                             dragId = null
                             dragDy = 0f
                             dropTarget = null
