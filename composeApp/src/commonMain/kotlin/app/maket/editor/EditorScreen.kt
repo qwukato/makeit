@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flip
@@ -770,6 +771,14 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
             ), height = 34.dp, fill = false, itemWidth = 40.dp)
         }
         if (single != null) MenuRow(Icons.Outlined.AutoAwesomeMotion, tr("Select matching", "Выделить похожие"), onClick = act { state.selectMatching() })
+        if (single != null) {
+            val cb = androidx.compose.ui.platform.LocalClipboardManager.current
+            // Hand-off for developers, in any mode: the layer's CSS straight to the clipboard
+            MenuRow(Icons.Outlined.Code, tr("Copy as CSS", "Копировать CSS"), onClick = act {
+                cb.setText(androidx.compose.ui.text.AnnotatedString(single.cssSnippet()))
+                state.toast(tr("CSS copied", "CSS скопирован"))
+            })
+        }
         MenuRow(MaketIcons.Components, tr("Create component", "Создать компонент"), onClick = act { state.saveSelectionAsComponent() })
     }
 }
