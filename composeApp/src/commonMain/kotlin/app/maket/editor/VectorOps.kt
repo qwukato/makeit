@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.PathOperation
 import app.maket.model.Node
 import app.maket.model.NodeType
 import app.maket.model.center
+import app.maket.model.bounds
 import app.maket.model.descendantIds
 import app.maket.model.newId
 import app.maket.model.removeWithDescendants
@@ -104,6 +105,8 @@ fun EditorState.textToVector() {
  * that keeps the paths as they are — no boolean merge — with the look of the top-most shape.
  */
 fun EditorState.flatten() {
+    // Texts alone: the same as "Text to vector" — each text becomes its own vector, look kept
+    if (selectedNodes.isNotEmpty() && selectedNodes.all { it.type == NodeType.TEXT }) { textToVector(); return }
     val map = nodeMap
     val roots = map.topLevelOf(selection).mapNotNull { map[it] }
     if (roots.isEmpty()) return
@@ -112,20 +115,33 @@ fun EditorState.flatten() {
     val inside = mutableSetOf<String>()
     roots.forEach { inside += it.id; inside += nodes.descendantIds(it.id) }
     val leaves = nodes.filter { it.id in inside && it.visible && it.type != NodeType.GROUP }
-    val combined = Path()
-    var look: Node? = null
-    var allClosed = true
+    // Shapes that look the same merge into one vector. When the selection mixes looks (white text on a dark frame),
+    // each look becomes its own vector inside one group, so nothing changes colour — Figma would paint it all one colour.
+    data class Bucket(val look: Node, val path: Path, var closed: Boolean)
+    val buckets = mutableListOf<Bucket>()
     for (n in leaves) {
-        // A frame counts only when it paints something itself
         if (n.type == NodeType.FRAME && n.fills.none { it.visible } && n.strokes.none { it.visible }) continue
         val p = shapeOf(n) ?: continue
-        combined.addPath(p)
-        if (n.fills.any { it.visible } || n.strokes.any { it.visible }) look = n
-        if ((n.type == NodeType.LINE) || (n.type == NodeType.PATH && !n.closed && n.segs.isEmpty())) allClosed = false
+        val key = Triple(n.fills, n.strokes, n.effects)
+        val last = buckets.lastOrNull()
+        val open = (n.type == NodeType.LINE) || (n.type == NodeType.PATH && !n.closed && n.segs.isEmpty())
+        // Only neighbours in the stack merge, so the stacking order stays right
+        if (last != null && Triple(last.look.fills, last.look.strokes, last.look.effects) == key) {
+            last.path.addPath(p)
+            if (open) last.closed = false
+        } else buckets += Bucket(n, Path().also { it.addPath(p) }, !open)
     }
     val first = roots.first()
-    val style = look ?: first
-    val v = vectorNode(combined, style, if (roots.size == 1) first.name else tr("Vector", "Вектор"), first.parentId, closed = allClosed)
+    val name = if (roots.size == 1) first.name else tr("Vector", "Вектор")
+    val made: List<Node> = if (buckets.size <= 1) {
+        listOfNotNull(buckets.firstOrNull()?.let { vectorNode(it.path, it.look, name, first.parentId, closed = it.closed) })
+    } else {
+        val gid = newId()
+        val parts = buckets.mapNotNull { vectorNode(it.path, it.look, it.look.name, gid, closed = it.closed) }
+        if (parts.isEmpty()) emptyList()
+        else listOf(Node(id = gid, type = NodeType.GROUP, name = name, parentId = first.parentId, x = first.x, y = first.y, w = first.w, h = first.h)) + parts
+    }
+    val v = made.firstOrNull()
     if (v == null) {
         toast(tr("Nothing to flatten", "Нечего объединять в вектор"))
         Haptics.play(Haptic.REJECT)
@@ -136,11 +152,11 @@ fun EditorState.flatten() {
     val before = nodes.take(top + 1).count { it.id in inside }
     var list = nodes.removeWithDescendants(rootIds)
     val at = (top + 1 - before).coerceIn(0, list.size)
-    list = list.toMutableList().also { it.add(at, v) }
+    list = list.toMutableList().also { it.addAll(at, made) }
     commit(list)
     selection = setOf(v.id)
     Haptics.play(Haptic.CONFIRM)
-    toast(tr("Flattened into one vector", "Объединено в один вектор"))
+    toast(if (made.size == 1) tr("Flattened into one vector", "Объединено в один вектор") else tr("Flattened, colours kept", "Переведено в векторы, цвета сохранены"))
 }
 
 /**
@@ -194,4 +210,130 @@ fun EditorState.outlineStroke() {
     selection = result
     Haptics.play(Haptic.CONFIRM)
     toast(tr("Stroke is now a shape", "Обводка стала фигурой"))
+}
+
+// ---------------------------------------------------------------- skew & perspective (the "Skew" plugin, built in)
+
+/** Settings of the distort panel; the geometry is always rebuilt from [base], so sliders can go back and forth. */
+class DistortSession(val ids: Set<String>, val base: List<Node>) {
+    var skewX = 0f
+    var skewY = 0f
+    var perspH = 0f
+    var perspV = 0f
+    /** A preset's linear part (isometric faces), applied before the sliders: a, b, c, d of [[a c][b d]]. */
+    var preset = floatArrayOf(1f, 0f, 0f, 1f)
+    /** The layers as this session last left them; any other edit since starts a fresh session. */
+    var last: List<Node>? = null
+}
+
+private fun Path.mapped(f: (Offset) -> Offset): Path {
+    val segs = toSegs(Offset.Zero)
+    val out = Path()
+    for (s in segs) {
+        val p = s.p.toList().chunked(2).map { f(Offset(it[0], it[1])) }
+        when (s.k) {
+            0 -> out.moveTo(p[0].x, p[0].y)
+            1 -> out.lineTo(p[0].x, p[0].y)
+            2 -> out.quadraticTo(p[0].x, p[0].y, p[1].x, p[1].y)
+            3 -> out.cubicTo(p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y)
+            4 -> out.close()
+        }
+    }
+    out.fillType = fillType
+    return out
+}
+
+fun EditorState.distortSession(): DistortSession {
+    val cur = distort
+    if (cur != null && cur.ids == selection && (cur.last == null || cur.last === nodes)) return cur
+    return DistortSession(selection, nodes).also { distort = it }
+}
+
+/** Rebuilds the selection from the session's starting shapes with the current skew / perspective. */
+fun EditorState.applyDistort(s: DistortSession) {
+    val map = s.base.associateBy { it.id }
+    val roots = map.topLevelOf(s.ids).mapNotNull { map[it] }
+    if (roots.isEmpty()) return
+    val inside = mutableSetOf<String>()
+    roots.forEach { inside += it.id; inside += s.base.descendantIds(it.id) }
+    var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+    roots.forEach { n -> val bb = n.bounds(); l = minOf(l, bb.left); t = minOf(t, bb.top); r = maxOf(r, bb.right); b = maxOf(b, bb.bottom) }
+    val w = (r - l).coerceAtLeast(1f)
+    val h = (b - t).coerceAtLeast(1f)
+    val c = Offset((l + r) / 2f, (t + b) / 2f)
+    val tx = kotlin.math.tan(s.skewX * kotlin.math.PI.toFloat() / 180f)
+    val ty = kotlin.math.tan(s.skewY * kotlin.math.PI.toFloat() / 180f)
+    val m = s.preset
+    fun f(p: Offset): Offset {
+        var x = p.x - c.x
+        var y = p.y - c.y
+        // Perspective: one side shrinks towards the middle line, like a plane turning away
+        if (s.perspH != 0f) y *= (1f - s.perspH * ((x / w) + 0.5f)).coerceAtLeast(0.02f)
+        if (s.perspV != 0f) x *= (1f - s.perspV * ((y / h) + 0.5f)).coerceAtLeast(0.02f)
+        val px = m[0] * x + m[2] * y
+        val py = m[1] * x + m[3] * y
+        x = px + tx * py
+        y = py + ty * px
+        return Offset(c.x + x, c.y + y)
+    }
+    val out = mutableListOf<Node>()
+    for (n in s.base) {
+        if (n.id !in inside) { out += n; continue }
+        when (n.type) {
+            NodeType.GROUP -> out += n
+            NodeType.IMAGE -> {
+                // Pictures can't bend: they move with their centre
+                val nc = f(n.center())
+                out += n.copy(x = nc.x - n.w / 2f, y = nc.y - n.h / 2f)
+            }
+            NodeType.FRAME -> {
+                // A frame turns into a group holding its own background as a vector
+                out += n.copy(type = NodeType.GROUP, fills = emptyList(), strokes = emptyList(), clip = false, layout = null)
+                if (n.fills.any { it.visible } || n.strokes.any { it.visible }) {
+                    val p = n.outline().also { o -> n.rotationMatrixOrNull()?.let { o.transform(it) } }.mapped(::f)
+                    vectorNodePublic(p, n, n.name, n.id)?.let { out += it.copy(id = n.id + "-bg", effects = n.effects) }
+                }
+            }
+            else -> {
+                val shape = if (n.type == NodeType.TEXT) textOutline(n) else n.outline().also { o -> n.rotationMatrixOrNull()?.let { o.transform(it) } }
+                val v = shape?.mapped(::f)?.let { vectorNodePublic(it, n, n.name, n.parentId) }
+                out += v?.copy(id = n.id) ?: n
+            }
+        }
+    }
+    commitCoalesced("distort", out)
+    s.last = nodes
+}
+
+fun EditorState.resetDistort() {
+    val s = distort ?: return
+    s.skewX = 0f; s.skewY = 0f; s.perspH = 0f; s.perspV = 0f; s.preset = floatArrayOf(1f, 0f, 0f, 1f)
+    commit(s.base)
+    distort = DistortSession(s.ids, nodes)
+}
+
+private fun Node.rotationMatrixOrNull(): Matrix? {
+    if (rotation == 0f && !flipX && !flipY) return null
+    val c = center()
+    return Matrix().apply {
+        translate(c.x, c.y)
+        if (rotation != 0f) rotateZ(rotation)
+        if (flipX || flipY) scale(if (flipX) -1f else 1f, if (flipY) -1f else 1f)
+        translate(-c.x, -c.y)
+    }
+}
+
+private fun vectorNodePublic(path: Path, like: Node, name: String, parentId: String?): Node? {
+    val b = path.getBounds()
+    if (b.width <= 0f && b.height <= 0f) return null
+    val segs = path.toSegs(Offset(b.left, b.top))
+    if (segs.size < 2) return null
+    return Node(
+        id = newId(), type = NodeType.PATH, name = name, parentId = parentId,
+        x = b.left, y = b.top, w = b.width.coerceAtLeast(0.01f), h = b.height.coerceAtLeast(0.01f),
+        segs = segs, closed = segs.any { it.k == 4 }, evenOdd = path.fillType == androidx.compose.ui.graphics.PathFillType.EvenOdd,
+        fills = if (like.type == NodeType.LINE || (like.type == NodeType.PATH && !like.closed && like.segs.isEmpty())) emptyList() else like.fills,
+        strokes = like.strokes, effects = like.effects, shadow = like.shadow,
+        opacity = like.opacity, blend = like.blend, visible = like.visible,
+    )
 }

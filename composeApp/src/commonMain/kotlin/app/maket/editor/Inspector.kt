@@ -1,6 +1,10 @@
 package app.maket.editor
 
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Transform
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Palette
@@ -188,7 +192,7 @@ import kotlin.math.roundToInt
 
 // ======================================================================= sections
 
-enum class Section { COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, COLORS, STROKE, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
+enum class Section { CODE, COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, COLORS, STROKE, DISTORT, LAYOUT, CORNERS, OPACITY, EFFECTS, AUTO_LAYOUT, ARRANGE, EXPORT }
 
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
@@ -201,6 +205,8 @@ fun sectionsFor(sel: List<Node>): List<Section> {
     // Figma's "Selection colors": every colour inside a group, frame, component or multi-selection
     if (sel.size > 1 || n.isContainer) out += Section.COLORS
     if (n.type != NodeType.GROUP) out += Section.STROKE
+    // Skew & perspective (the Figma "Skew" plugin, built in)
+    if (sel.none { it.libKey != null } && !(sel.size == 1 && n.type == NodeType.IMAGE)) out += Section.DISTORT
     if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.libKey == null) out += Section.VECTOR
     out += Section.LAYOUT
     val roundable = n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE ||
@@ -222,6 +228,8 @@ fun Section.title(n: Node?): String = when (this) {
     Section.SHAPE -> if (n?.type == NodeType.ELLIPSE) tr("Arc", "Дуга") else tr("Shape", "Форма")
     Section.FILL -> if (n?.type == NodeType.TEXT) tr("Color", "Цвет") else tr("Fill", "Заливка")
     Section.COLORS -> tr("Selection colors", "Цвета выделения")
+    Section.CODE -> tr("Code", "Код")
+    Section.DISTORT -> tr("Skew", "Наклон")
     Section.STROKE -> tr("Stroke", "Обводка")
     Section.LAYOUT -> tr("Size", "Размер")
     Section.CORNERS -> tr("Corners", "Углы")
@@ -240,6 +248,8 @@ fun Section.icon(): ImageVector = when (this) {
     Section.SHAPE -> MaketIcons.Star
     Section.FILL -> MaketIcons.Fill
     Section.COLORS -> MaketIcons.Fill
+    Section.CODE -> Icons.Outlined.Code
+    Section.DISTORT -> Icons.Outlined.Transform
     Section.STROKE -> MaketIcons.Stroke
     Section.LAYOUT -> MaketIcons.Size
     Section.CORNERS -> MaketIcons.Corner
@@ -272,7 +282,7 @@ fun PropertyDock(state: EditorState, modifier: Modifier = Modifier) {
     // While the dock slides away after the selection is cleared, it keeps showing what it showed
     val sel = app.maket.ui.components.lingering(state.selectedNodes.takeIf { it.isNotEmpty() }) ?: return
     val n = sel.firstOrNull() ?: return
-    val sections = sectionsFor(sel)
+    val sections = (if (state.devMode) listOf(Section.CODE) else emptyList()) + sectionsFor(sel)
     var colorTarget by remember { mutableStateOf<ColorTarget?>(null) }
     val active = state.dockSection?.takeIf { it in sections } ?: sections.first()
     val colors = MaterialTheme.colorScheme
@@ -506,7 +516,7 @@ fun DesignPanel(state: EditorState, compact: Boolean, modifier: Modifier = Modif
                 TipIconButton(if (locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, if (locked) tr("Unlock", "Разблокировать") else tr("Lock", "Заблокировать"), { state.toggleLocked() })
             }
             // Segmented sections: each in its own container, 2 dp apart, rounded on the outside
-            val secs = sectionsFor(sel)
+            val secs = (if (state.devMode) listOf(Section.CODE) else emptyList()) + sectionsFor(sel)
             Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 secs.forEachIndexed { i, sec ->
                     val outer = 24.dp
@@ -614,6 +624,7 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
     val sel = state.selectedNodes
     val n = sel.firstOrNull() ?: return
     when (section) {
+        Section.CODE -> DevCodeBody(state, n)
         Section.COMPONENT -> ComponentBody(state, n)
         Section.TEXT -> TextBody(state, n)
         Section.IMAGE -> ImageBody(state, n)
@@ -621,6 +632,7 @@ fun SectionBody(section: Section, state: EditorState, compact: Boolean, onPickCo
         Section.SHAPE -> ShapeBody(state, n)
         Section.FILL -> FillBody(state, n, onPickColor)
         Section.COLORS -> SelectionColorsBody(state, onPickColor)
+        Section.DISTORT -> DistortBody(state)
         Section.STROKE -> StrokeBody(state, n, onPickColor)
         Section.LAYOUT -> LayoutBody(state, n, sel.size)
         Section.CORNERS -> CornersBody(state, n)
@@ -815,7 +827,8 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
             val upd: (Node) -> Node = { nn -> nn.copy(fills = nn.fills.mapIndexed { j, ff -> if (j == i) g(ff) else ff }) }
             if (key != null) state.updateSelected(key, upd) else state.updateSelected(f = upd)
         }
-        if (n.type != NodeType.TEXT) {
+        run {
+            // Text takes gradients too (painted through the glyphs)
             val opts = paintTypes()
             app.maket.ui.components.ConnectedToggle(
                 opts.map { it.second }, opts.indexOfFirst { it.first == f.type }.coerceAtLeast(0),
@@ -1535,6 +1548,43 @@ private fun ConstraintMenu(axis: String, labels: List<String>, value: Int, onPic
                 DropdownMenuItem(text = { Text(l) }, onClick = { open = false; onPick(i) },
                     trailingIcon = { if (i == value) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) })
             }
+        }
+    }
+}
+
+/**
+ * Skew and perspective: sliders always work from the shapes as they were when you started,
+ * so you can go back and forth freely; shapes become vectors (as in the Figma plugin).
+ */
+@Composable
+private fun DistortBody(state: EditorState) {
+    val ses = state.distortSession()
+    fun change(f: (DistortSession) -> Unit) { f(ses); state.applyDistort(ses) }
+    run {
+        SliderRow(tr("Horizontal", "По горизонтали"), ses.skewX, -60f..60f, "°") { v -> change { it.skewX = v } }
+        SliderRow(tr("Vertical", "По вертикали"), ses.skewY, -60f..60f, "°") { v -> change { it.skewY = v } }
+        Text(tr("Perspective", "Перспектива"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+        SliderRow(tr("Left ↔ right", "Влево ↔ вправо"), ses.perspH * 100f, -90f..90f, "%") { v -> change { it.perspH = v / 100f } }
+        SliderRow(tr("Top ↕ bottom", "Вверх ↕ вниз"), ses.perspV * 100f, -90f..90f, "%") { v -> change { it.perspV = v / 100f } }
+    }
+    Text(tr("Isometric", "Изометрия"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H))
+    val c30 = 0.8660254f
+    val presets = listOf(
+        tr("Left", "Слева") to floatArrayOf(c30, 0.5f, 0f, 1f),
+        tr("Right", "Справа") to floatArrayOf(c30, -0.5f, 0f, 1f),
+        tr("Top", "Сверху") to floatArrayOf(c30, 0.5f, -c30, 0.5f),
+    )
+    app.maket.ui.components.ConnectedToggle(
+        presets.map { it.first }, presets.indexOfFirst { it.second.contentEquals(ses.preset) },
+        { k -> change { it.preset = presets[k].second.copyOf(); it.skewX = 0f; it.skewY = 0f } },
+        Modifier.padding(horizontal = H), height = 40.dp,
+    )
+    Hint(tr("Shapes and text become vectors. Pictures move but don’t bend.", "Фигуры и текст становятся векторами. Картинки сдвигаются, но не искажаются."))
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { state.resetDistort() }) {
+            Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Reset", "Сбросить"))
         }
     }
 }

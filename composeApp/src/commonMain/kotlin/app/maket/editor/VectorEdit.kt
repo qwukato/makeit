@@ -8,6 +8,7 @@ import app.maket.model.Pt
 import app.maket.model.Seg
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import app.maket.model.StrokeStyle
 import app.maket.model.center
 import app.maket.model.newId
@@ -23,6 +24,8 @@ sealed interface VHit {
     data class Point(val i: Int) : VHit
     data class Handle(val i: Int, val out: Boolean) : VHit
     data class Mid(val after: Int) : VHit
+    /** The side between point [after] and the next one. */
+    data class Edge(val after: Int) : VHit
 }
 
 fun Node.worldPoints(): List<Offset> {
@@ -186,6 +189,7 @@ fun EditorState.startPointEditing(id: String) {
     dockOpen = false
     editingPathId = id
     editingPoint = null
+    editingPoints = emptySet()
     Haptics.play(Haptic.CLICK)
 }
 
@@ -226,6 +230,7 @@ fun EditorState.insertPathPoint(afterIndex: Int, world: Offset) {
     val n = editingPathId?.let { nodeMap[it] } ?: return
     val l = n.toLocal(world)
     editPath(true) { it.points.toMutableList().apply { add(afterIndex + 1, Pt(l.x, l.y)) } }
+    editingPoints = emptySet()
     editingPoint = afterIndex + 1
     Haptics.play(Haptic.TICK)
 }
@@ -237,8 +242,10 @@ fun EditorState.deletePathPoint(index: Int) {
         return
     }
     editPath(true) { it.points.toMutableList().apply { removeAt(index) } }
+    editingPoints = emptySet()
     if (n.points.size - 1 < 3 && n.closed) commit(nodes.map { if (it.id == n.id) it.copy(closed = false) else it }, record = false)
     editingPoint = null
+    editingPoints = emptySet()
     Haptics.play(Haptic.CONFIRM)
 }
 
@@ -267,6 +274,7 @@ fun EditorState.closeEditedPath() {
     commit(nodes.map { if (it.id == n.id) it.copy(closed = true, fills = it.fills.ifEmpty { listOf(Fill(0xFFD9D9D9)) }) else it })
     tool = Tool.SELECT
     editingPoint = null
+    editingPoints = emptySet()
     Haptics.play(Haptic.CONFIRM)
     tip(tr("Shape closed — keep editing points or tap Done", "Контур замкнут — продолжайте править точки или нажмите «Готово»"))
 }
@@ -310,6 +318,7 @@ fun EditorState.finishPen() {
     }
     editingPathId = null
     editingPoint = null
+    editingPoints = emptySet()
     penHover = null
     if (tool == Tool.PEN) tool = Tool.SELECT
 }
@@ -333,8 +342,91 @@ fun EditorState.vectorHitAt(screen: Offset): VHit? {
             val m = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
             if ((m - screen).getDistance() < r * 0.8f && (b - a).getDistance() > 40f * density) return VHit.Mid(i)
         }
+        // Anywhere else along a side: the side itself (Figma lets you grab and move it)
+        var best = -1
+        var bestD = r * 0.75f
+        for (i in 0 until segCount) {
+            val d = n.segmentScreenDistance(i, screen) { toScreen(it) }
+            if (d < bestD) { bestD = d; best = i }
+        }
+        if (best >= 0) return VHit.Edge(best)
     }
     return null
+}
+
+/** Distance from [screen] to the drawn side after point [i] (curves sampled). */
+private fun Node.segmentScreenDistance(i: Int, screen: Offset, toScreen: (Offset) -> Offset): Float {
+    val j = (i + 1) % points.size
+    val p0 = worldPoints()[i]
+    val p3 = worldPoints()[j]
+    val c1 = worldHandle(i, true)
+    val c2 = worldHandle(j, false)
+    var prev = toScreen(p0)
+    var best = Float.MAX_VALUE
+    for (k in 1..20) {
+        val t = k / 20f
+        val u = 1f - t
+        val w = p0 * (u * u * u) + c1 * (3 * u * u * t) + c2 * (3 * u * t * t) + p3 * (t * t * t)
+        val cur = toScreen(w)
+        best = min(best, distToSegment(screen, prev, cur))
+        prev = cur
+    }
+    return best
+}
+
+private fun distToSegment(p: Offset, a: Offset, b: Offset): Float {
+    val ab = b - a
+    val len2 = ab.x * ab.x + ab.y * ab.y
+    if (len2 < 1e-6f) return (p - a).getDistance()
+    val t = (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).coerceIn(0f, 1f)
+    return (p - (a + ab * t)).getDistance()
+}
+
+/** Every picked point (the main one included). */
+fun EditorState.pickedPoints(): Set<Int> = editingPoints + listOfNotNull(editingPoint)
+
+/** Moves [idx] points of [base] (the path as it was when the drag began) by the finger's travel. */
+fun EditorState.movePointsFrom(base: Node, idx: Set<Int>, startWorld: Offset, world: Offset) {
+    val dl = base.toLocal(world) - base.toLocal(startWorld)
+    val pts = base.points.mapIndexed { i, p -> if (i in idx) p.copy(x = p.x + dl.x, y = p.y + dl.y) else p }
+    val nn = base.withPoints(pts)
+    setNodes(nodes.map { if (it.id == base.id) nn else it })
+}
+
+/** Deletes all picked points (a path keeps at least two). */
+fun EditorState.deletePickedPoints() {
+    val n = editingPathId?.let { nodeMap[it] } ?: return
+    val idx = pickedPoints().filter { it in n.points.indices }.toSet()
+    if (idx.isEmpty()) return
+    if (n.points.size - idx.size < 2) { Haptics.play(Haptic.REJECT); toast(tr("A path needs at least two points", "В контуре должно остаться хотя бы две точки")); return }
+    editPath(true) { it.points.filterIndexed { i, _ -> i !in idx } }
+    val left = n.points.size - idx.size
+    if (left < 3 && n.closed) commit(nodes.map { if (it.id == n.id) it.copy(closed = false) else it }, record = false)
+    editingPoint = null
+    editingPoints = emptySet()
+    editingPoints = emptySet()
+    Haptics.play(Haptic.CONFIRM)
+}
+
+/** Corner / smooth / free for every picked point at once. */
+fun EditorState.setPickedPointsMode(mode: Int) {
+    val n = editingPathId?.let { nodeMap[it] } ?: return
+    val idx = pickedPoints().filter { it in n.points.indices }
+    if (idx.isEmpty()) return
+    val np = n.points.mapIndexed { i, p ->
+        if (i !in idx) p
+        else if (mode == 0) p.copy(ix = 0f, iy = 0f, ox = 0f, oy = 0f, m = 0)
+        else (if (p.hasHandles) p else autoHandles(n.points, n.closed, i)).copy(m = mode)
+    }
+    editPath(true) { np }
+    Haptics.play(Haptic.TICK)
+}
+
+fun EditorState.pickAllPoints() {
+    val n = editingPathId?.let { nodeMap[it] } ?: return
+    editingPoints = n.points.indices.toSet()
+    editingPoint = editingPoints.firstOrNull()
+    Haptics.play(Haptic.TICK)
 }
 
 
@@ -354,4 +446,19 @@ fun EditorState.setPointPosition(index: Int, x: Float?, y: Float?) {
     val n = editingPathId?.let { nodeMap[it] } ?: return
     val cur = n.worldPoints().getOrNull(index) ?: return
     movePathPoint(index, Offset(x ?: cur.x, y ?: cur.y), record = true)
+}
+
+
+/** Adds or removes a point (or both ends of a side) from the picked set. */
+fun EditorState.togglePicked(n: Node, hit: VHit) {
+    val add = when (hit) {
+        is VHit.Point -> setOf(hit.i)
+        is VHit.Edge -> setOf(hit.after, (hit.after + 1) % n.points.size)
+        else -> return
+    }
+    val cur = pickedPoints()
+    val next = if (cur.containsAll(add)) cur - add else cur + add
+    editingPoints = next
+    editingPoint = when (hit) { is VHit.Point -> hit.i.takeIf { it in next }; is VHit.Edge -> hit.after.takeIf { it in next }; else -> null } ?: next.firstOrNull()
+    Haptics.play(Haptic.TICK)
 }

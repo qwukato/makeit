@@ -1,0 +1,369 @@
+package app.maket.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.maket.model.EffectType
+import app.maket.model.Fill
+import app.maket.model.FillType
+import app.maket.model.FontKind
+import app.maket.model.LayerBlend
+import app.maket.model.LayoutAlign
+import app.maket.model.LayoutDirection
+import app.maket.model.Node
+import app.maket.model.NodeType
+import app.maket.model.TextAlignment
+import app.maket.model.bounds
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.model.allEffects
+import app.maket.ui.tr
+
+/*
+ * Dev mode: CSS for any layer, and a frame as a real, responsive HTML page —
+ * auto layout becomes flexbox, constraints become CSS positioning, and with "Adaptive" on
+ * everything else stretches with the screen width.
+ */
+
+private fun px(v: Float) = "${fmt(v)}px"
+
+private fun cssColor(c: Long): String {
+    val a = ((c ushr 24) and 0xFF) / 255f
+    val r = (c shr 16) and 0xFF
+    val g = (c shr 8) and 0xFF
+    val b = c and 0xFF
+    return if (a >= 0.999f) "#" + listOf(r, g, b).joinToString("") { it.toString(16).padStart(2, '0') }.uppercase()
+    else "rgba($r, $g, $b, ${fmt(a)})"
+}
+
+private fun cssPaint(f: Fill): String = when (f.type) {
+    FillType.SOLID -> cssColor(f.color)
+    FillType.LINEAR -> "linear-gradient(${fmt(f.angle + 90f)}deg, ${f.stops.joinToString(", ") { "${cssColor(it.color)} ${fmt(it.pos * 100f)}%" }})"
+    FillType.RADIAL -> "radial-gradient(circle at ${fmt((f.from?.x ?: 0.5f) * 100f)}% ${fmt((f.from?.y ?: 0.5f) * 100f)}%, ${f.stops.joinToString(", ") { "${cssColor(it.color)} ${fmt(it.pos * 100f)}%" }})"
+    FillType.ANGULAR -> "conic-gradient(from 90deg at ${fmt((f.from?.x ?: 0.5f) * 100f)}% ${fmt((f.from?.y ?: 0.5f) * 100f)}%, ${f.stops.joinToString(", ") { "${cssColor(it.color)} ${fmt(it.pos * 100f)}%" }})"
+}
+
+private fun fontStack(n: Node): String {
+    val custom = n.fontFamily
+    val generic = when (n.font) {
+        FontKind.SERIF -> "Georgia, serif"
+        FontKind.MONO -> "'Roboto Mono', monospace"
+        FontKind.CURSIVE -> "cursive"
+        FontKind.ROBOTO -> "Roboto, system-ui, sans-serif"
+        else -> "system-ui, -apple-system, Roboto, sans-serif"
+    }
+    return if (custom != null) "'$custom', $generic" else generic
+}
+
+/** The look of a layer in CSS (no position). */
+fun Node.cssLook(): List<Pair<String, String>> {
+    val out = mutableListOf<Pair<String, String>>()
+    val fills = fills.filter { it.visible }
+    if (type == NodeType.TEXT) {
+        out += "font-family" to fontStack(this)
+        out += "font-size" to px(fontSize)
+        out += "font-weight" to "$fontWeight"
+        if (italic) out += "font-style" to "italic"
+        if (lineHeight > 0f) out += "line-height" to px(lineHeight)
+        if (letterSpacing != 0f) out += "letter-spacing" to px(letterSpacing)
+        if (textAlign != TextAlignment.LEFT) out += "text-align" to textAlign.name.lowercase()
+        val deco = listOfNotNull("underline".takeIf { textDecoration and 1 != 0 }, "line-through".takeIf { textDecoration and 2 != 0 })
+        if (deco.isNotEmpty()) out += "text-decoration" to deco.joinToString(" ")
+        when (textCase) { 1 -> out += "text-transform" to "uppercase"; 2 -> out += "text-transform" to "lowercase"; 3 -> out += "text-transform" to "capitalize" }
+        out += "white-space" to if (autoWidth) "pre" else "pre-wrap"
+        val f = fills.lastOrNull()
+        if (f != null && f.type != FillType.SOLID) {
+            // Gradient type: painted through the letters
+            out += "background" to cssPaint(f)
+            out += "-webkit-background-clip" to "text"
+            out += "background-clip" to "text"
+            out += "color" to "transparent"
+        } else if (f != null) out += "color" to cssColor(f.color)
+    } else if (fills.isNotEmpty() && type != NodeType.IMAGE) {
+        out += "background" to fills.asReversed().joinToString(", ") { cssPaint(it).let { p -> if (it.type == FillType.SOLID && fills.size > 1) "linear-gradient($p, $p)" else p } }
+    }
+    when (type) {
+        NodeType.ELLIPSE -> out += "border-radius" to "50%"
+        NodeType.RECT, NodeType.FRAME, NodeType.IMAGE -> {
+            if (cornerRadii.size == 4 && cornerRadii.any { it >= 0f }) out += "border-radius" to cornerRadii.joinToString(" ") { px(if (it >= 0f) it else cornerRadius) }
+            else if (cornerRadius > 0f) out += "border-radius" to px(cornerRadius.coerceAtMost(minOf(w, h) / 2f))
+        }
+        else -> {}
+    }
+    strokes.lastOrNull { it.visible && it.width > 0f }?.takeIf { type != NodeType.TEXT }?.let { s ->
+        val style = if (s.dash > 0f) "dashed" else "solid"
+        when (s.align) {
+            1 -> { out += "box-shadow" to "inset 0 0 0 ${px(s.width)} ${cssColor(s.color)}" }
+            2 -> { out += "outline" to "${px(s.width)} $style ${cssColor(s.color)}" }
+            else -> { out += "border" to "${px(s.width)} $style ${cssColor(s.color)}"; out += "box-sizing" to "border-box" }
+        }
+    }
+    val fx = allEffects().filter { it.visible }
+    val shadows = fx.filter { it.type == EffectType.DROP_SHADOW || it.type == EffectType.INNER_SHADOW }
+    if (shadows.isNotEmpty()) {
+        val v = shadows.joinToString(", ") { e ->
+            (if (e.type == EffectType.INNER_SHADOW) "inset " else "") + "${px(e.x)} ${px(e.y)} ${px(e.blur)} ${px(e.spread)} ${cssColor(e.color)}"
+        }
+        if (type == NodeType.TEXT) out += "text-shadow" to shadows.first().let { "${px(it.x)} ${px(it.y)} ${px(it.blur)} ${cssColor(it.color)}" }
+        else out += "box-shadow" to v
+    }
+    fx.firstOrNull { it.type == EffectType.LAYER_BLUR }?.let { out += "filter" to "blur(${px(it.blur / 2f)})" }
+    fx.firstOrNull { it.type == EffectType.BACKGROUND_BLUR }?.let { out += "backdrop-filter" to "blur(${px(it.blur / 2f)})" }
+    if (opacity < 0.999f) out += "opacity" to fmt(opacity)
+    if (blend != LayerBlend.NORMAL) out += "mix-blend-mode" to blend.name.lowercase().replace('_', '-')
+    if (rotation != 0f) out += "transform" to "rotate(${fmt(rotation)}deg)"
+    if (clip && type == NodeType.FRAME) out += "overflow" to "hidden"
+    // Several box-shadows (inside stroke + shadows) become one declaration
+    val shadowsAll = out.filter { it.first == "box-shadow" }.joinToString(", ") { it.second }
+    return out.filter { it.first != "box-shadow" } + if (shadowsAll.isNotEmpty()) listOf("box-shadow" to shadowsAll) else emptyList()
+}
+
+/** The CSS shown in dev mode for one layer: size and look. */
+fun Node.cssSnippet(): String {
+    val sz = buildList {
+        add("width" to px(w))
+        if (type != NodeType.TEXT || !autoWidth) add("height" to px(h))
+        layout?.takeIf { it.direction != LayoutDirection.NONE }?.let { l ->
+            add("display" to "flex")
+            add("flex-direction" to if (l.direction == LayoutDirection.HORIZONTAL) "row" else "column")
+            add("gap" to px(l.gap))
+            add("padding" to "${px(l.paddingV)} ${px(l.paddingH)}")
+            add("align-items" to when (l.align) { LayoutAlign.START -> "flex-start"; LayoutAlign.CENTER -> "center"; LayoutAlign.END -> "flex-end" })
+        }
+    }
+    return (sz + cssLook()).joinToString("\n") { "${it.first}: ${it.second};" }
+}
+
+/**
+ * A frame as a standalone responsive page. Auto layout → flexbox; other children are placed by their
+ * constraints; with [adaptive], layers pinned to the left (the default) stretch and move with the width instead.
+ */
+fun EditorState.htmlFor(rootId: String, adaptive: Boolean, viewportWidth: Int? = null): String {
+    val map = nodeMap
+    val root = map[rootId] ?: return ""
+    val tree = tree
+    val css = StringBuilder()
+    val body = StringBuilder()
+    var counter = 0
+    fun cls() = "n${counter++}"
+
+    fun emit(n: Node, parent: Node?, sb: StringBuilder, indent: String) {
+        if (!n.visible) return
+        val c = cls()
+        val props = mutableListOf<Pair<String, String>>()
+        val parentFlex = parent?.layout?.takeIf { it.direction != LayoutDirection.NONE }
+        val vectorish = n.type in setOf(NodeType.PATH, NodeType.LINE, NodeType.POLYGON, NodeType.STAR) ||
+            (n.type == NodeType.ELLIPSE && (n.arcSweep < 359.9f || n.arcRatio > 0f))
+        val box = if (vectorish) (exportBounds(listOf(n), nodes) ?: n.bounds()) else androidx.compose.ui.geometry.Rect(n.x, n.y, n.x + n.w, n.y + n.h)
+        if (parent == null) {
+            props += "position" to "relative"
+            props += "width" to "100%"
+            if (!adaptive) props += "max-width" to px(n.w)
+            props += "min-height" to px(n.h)
+            props += "margin" to "0 auto"
+        } else if (parentFlex != null) {
+            props += "flex" to "none"
+            props += "width" to px(box.width)
+            if (!(n.type == NodeType.TEXT && n.autoWidth)) props += "height" to px(box.height)
+        } else {
+            props += "position" to "absolute"
+            val pw = parent.w.coerceAtLeast(1f)
+            val ph = parent.h.coerceAtLeast(1f)
+            val l = box.left - parent.x
+            val t = box.top - parent.y
+            val r = parent.x + parent.w - box.right
+            val b = parent.y + parent.h - box.bottom
+            val h = if (adaptive && n.constraintH == 0) 4 else n.constraintH
+            when (h) {
+                1 -> { props += "right" to px(r); props += "width" to px(box.width) }
+                2 -> { props += "left" to px(l); props += "right" to px(r) }
+                3 -> { props += "left" to "calc(50% + ${px(box.left - (parent.x + pw / 2f))})"; props += "width" to px(box.width) }
+                4 -> { props += "left" to "${fmt(l / pw * 100f)}%"; props += "width" to "${fmt(box.width / pw * 100f)}%" }
+                else -> { props += "left" to px(l); props += "width" to px(box.width) }
+            }
+            when (n.constraintV) {
+                1 -> { props += "bottom" to px(b); props += "height" to px(box.height) }
+                2 -> { props += "top" to px(t); props += "bottom" to px(b) }
+                3 -> { props += "top" to "calc(50% + ${px(box.top - (parent.y + ph / 2f))})"; props += "height" to px(box.height) }
+                4 -> { props += "top" to "${fmt(t / ph * 100f)}%"; props += "height" to "${fmt(box.height / ph * 100f)}%" }
+                else -> { props += "top" to px(t); if (!(n.type == NodeType.TEXT && n.autoWidth)) props += "height" to px(box.height) }
+            }
+            if (n.type == NodeType.TEXT && n.autoWidth && h != 2) props.removeAll { it.first == "width" }
+        }
+        n.layout?.takeIf { it.direction != LayoutDirection.NONE }?.let { l ->
+            props += "display" to "flex"
+            props += "flex-direction" to if (l.direction == LayoutDirection.HORIZONTAL) "row" else "column"
+            props += "gap" to px(l.gap)
+            props += "padding" to "${px(l.paddingV)} ${px(l.paddingH)}"
+            props += "box-sizing" to "border-box"
+            props += "align-items" to when (l.align) { LayoutAlign.START -> "flex-start"; LayoutAlign.CENTER -> "center"; LayoutAlign.END -> "flex-end" }
+            if (parent != null) props += "position" to (if (parentFlex != null) "relative" else "absolute")
+        }
+        if (!vectorish && n.type != NodeType.GROUP) props += n.cssLook()
+        css.append(".$c { ").append(props.joinToString(" ") { "${it.first}: ${it.second};" }).append(" }\n")
+        val kids = tree[n.id].orEmpty()
+        when {
+            vectorish -> {
+                val svg = renderSvg(listOf(n), document, nodes)?.decodeToString()?.substringAfter("?>")?.trim() ?: ""
+                sb.append(indent).append("<div class=\"$c\">").append(svg.replace(Regex("<svg "), "<svg style=\"width:100%;height:100%;display:block\" ")).append("</div>\n")
+            }
+            n.type == NodeType.TEXT -> {
+                val t = n.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                sb.append(indent).append("<p class=\"$c\" style=\"margin:0\">").append(t).append("</p>\n")
+            }
+            n.type == NodeType.IMAGE -> {
+                val data = n.imageId?.let { document.images[it] }
+                val fit = when (n.imageScale) { app.maket.model.ImageScale.FIT -> "contain"; app.maket.model.ImageScale.STRETCH -> "fill"; else -> "cover" }
+                if (data != null) sb.append(indent).append("<img class=\"$c\" alt=\"${n.name}\" style=\"object-fit:$fit\" src=\"data:image/png;base64,$data\">\n")
+                else sb.append(indent).append("<div class=\"$c\"></div>\n")
+            }
+            else -> {
+                val tag = if (parent == null) "main" else "div"
+                sb.append(indent).append("<$tag class=\"$c\">\n")
+                // Groups have no box in HTML: their children belong to the nearest real parent
+                kids.forEach { k ->
+                    if (k.type == NodeType.GROUP) tree[k.id].orEmpty().forEach { g -> emit(g, n, sb, "$indent  ") }
+                    else emit(k, n, sb, "$indent  ")
+                }
+                sb.append(indent).append("</$tag>\n")
+            }
+        }
+    }
+    emit(root, null, body, "  ")
+    val vp = viewportWidth?.let { "width=$it" } ?: "width=device-width, initial-scale=1"
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="$vp">
+<title>${root.name}</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: ${cssColor(page.background.takeIf { it != 0L } ?: 0xFFFFFFFF)}; }
+$css</style>
+</head>
+<body>
+$body</body>
+</html>
+"""
+}
+
+/** Dock section in dev mode: CSS of the layer; for a frame also its HTML page with preview and export. */
+@Composable
+fun DevCodeBody(state: EditorState, n: Node) {
+    val colors = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
+    val frame = n.type == NodeType.FRAME
+    var tab by remember(n.id) { mutableStateOf(0) }
+    if (frame) {
+        app.maket.ui.components.ConnectedToggle(listOf("CSS", "HTML"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp), height = 40.dp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Adaptive", "Адаптивная вёрстка"), style = MaterialTheme.typography.bodyLarge)
+                Text(tr("Layers stretch with the screen width", "Слои подстраиваются под ширину экрана"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Switch(state.devAdaptive, { state.devAdaptive = it })
+        }
+    }
+    val code = if (tab == 1 && frame) state.htmlFor(n.id, state.devAdaptive) else n.cssSnippet()
+    val shown = if (code.length > 6000) code.take(6000) + "\n…" else code
+    Box(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceContainerLowest),
+    ) {
+        SelectionContainer {
+            Text(
+                shown, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, color = colors.onSurface,
+                modifier = Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(14.dp),
+            )
+        }
+    }
+    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = {
+            clipboard.setText(AnnotatedString(code))
+            Haptics.play(Haptic.CONFIRM)
+            state.toast(tr("Copied", "Скопировано"))
+        }) {
+            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Copy", "Копировать"))
+        }
+        if (frame) {
+            FilledTonalButton(onClick = { state.htmlPreviewId = n.id }) {
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Preview", "Просмотр"))
+            }
+        }
+    }
+    if (frame) {
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            androidx.compose.material3.TextButton(onClick = {
+                val html = state.htmlFor(n.id, state.devAdaptive)
+                val name = n.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "").ifBlank { "page" } + ".html"
+                val where = app.maket.platform.exportFile(name, html.encodeToByteArray(), "text/html")
+                state.toast(where?.let { tr("Saved: $it", "Сохранено: $it") } ?: tr("Couldn’t save", "Не удалось сохранить"))
+            }) {
+                Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Save as .html", "Сохранить .html"))
+            }
+        }
+    }
+}
+
+/** Live preview of the frame's page at phone, tablet and desktop widths — to check it adapts. */
+@Composable
+fun HtmlPreviewSheet(state: EditorState, frameId: String, onDismiss: () -> Unit) {
+    val widths = listOf(360, 820, 1280)
+    var w by remember { mutableStateOf(0) }
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss, halfFraction = 0.92f) {
+        Text(tr("Page preview", "Просмотр страницы"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
+        app.maket.ui.components.ConnectedToggle(
+            listOf(tr("Phone", "Телефон"), tr("Tablet", "Планшет"), tr("Desktop", "Компьютер")), w, { w = it },
+            Modifier.padding(horizontal = 16.dp), height = 40.dp,
+        )
+        Spacer(Modifier.height(12.dp))
+        val html = remember(frameId, w, state.devAdaptive, state.nodes) { state.htmlFor(frameId, state.devAdaptive, widths[w]) }
+        Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            app.maket.platform.HtmlPreview(html, Modifier.fillMaxSize())
+        }
+    }
+}

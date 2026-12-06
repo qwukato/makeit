@@ -23,6 +23,8 @@ import org.jetbrains.skia.MaskFilter
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
 
 actual val isDesktopPlatform: Boolean = true
 
@@ -321,3 +323,20 @@ actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
     }.getOrNull()
     (out as? org.jetbrains.skia.Path)?.asComposePath()
 }.getOrNull()
+
+@androidx.compose.runtime.Composable
+actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
+    androidx.compose.foundation.layout.Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+        androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(app.maket.ui.tr("The page opens in your browser", "Страница откроется в браузере"))
+            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
+            androidx.compose.material3.FilledTonalButton(onClick = {
+                runCatching {
+                    val f = java.io.File.createTempFile("makeit-preview", ".html")
+                    f.writeText(html)
+                    java.awt.Desktop.getDesktop().browse(f.toURI())
+                }
+            }) { androidx.compose.material3.Text(app.maket.ui.tr("Open in browser", "Открыть в браузере")) }
+        }
+    }
+}

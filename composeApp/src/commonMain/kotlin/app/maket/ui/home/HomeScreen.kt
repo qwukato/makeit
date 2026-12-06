@@ -59,6 +59,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import app.maket.ui.components.slideTarget
+import app.maket.ui.components.slideToMenu
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -537,12 +539,25 @@ private fun DocCard(meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRe
                 Text(ago(meta.updatedAt), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
             }
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом"), Modifier.size(20.dp)) }
+                val slide = app.maket.ui.components.rememberDragMenuState()
+                IconButton(
+                    onClick = { menu = true },
+                    modifier = Modifier.size(40.dp).slideToMenu(slide, { menu = true }, { menu = false }),
+                ) { Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом"), Modifier.size(20.dp)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
-                    DropdownMenuItem(text = { Text(tr("Open", "Открыть")) }, onClick = { menu = false; onOpen() })
-                    DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text(tr("Duplicate", "Дублировать")) }, onClick = { menu = false; onDuplicate() })
-                    DropdownMenuItem(text = { Text(tr("Delete", "Удалить")) }, onClick = { menu = false; onDelete() })
+                    app.maket.ui.components.DragMenuScope(slide) {
+                        androidx.compose.foundation.layout.Column {
+                            listOf(
+                                tr("Open", "Открыть") to onOpen, tr("Rename", "Переименовать") to onRename,
+                                tr("Duplicate", "Дублировать") to onDuplicate, tr("Delete", "Удалить") to onDelete,
+                            ).forEach { (label, go) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) }, onClick = { menu = false; go() },
+                                    modifier = Modifier.slideTarget(label) { go() },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

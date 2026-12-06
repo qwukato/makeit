@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -359,7 +360,9 @@ private fun PointToolsRow(state: EditorState) {
     fun step(d: Int) {
         if (count == 0) return
         Haptics.play(Haptic.TICK)
-        state.editingPoint = ((i ?: if (d > 0) -1 else 0) + d + count) % count
+        val next = ((i ?: if (d > 0) -1 else 0) + d + count) % count
+        state.editingPoint = next
+        state.editingPoints = setOf(next)
     }
     Row(Modifier.fillMaxHeight().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         app.maket.ui.components.ConnectedIcons(listOf(
@@ -367,7 +370,8 @@ private fun PointToolsRow(state: EditorState) {
             app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, tr("Next point", "Следующая точка"), enabled = count > 0, onClick = { step(1) }),
         ), height = 48.dp, fill = false, itemWidth = 46.dp)
         app.maket.ui.components.ConnectedIcons(listOf(
-            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Delete, tr("Delete point", "Удалить точку"), danger = true, enabled = i != null && count > 2, onClick = { i?.let { state.deletePathPoint(it) } }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.SelectAll, tr("Pick all points", "Выбрать все точки"), enabled = count > 0, onClick = { state.pickAllPoints() }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Delete, tr("Delete points", "Удалить точки"), danger = true, enabled = state.pickedPoints().isNotEmpty() && count > 2, onClick = { state.deletePickedPoints() }),
             app.maket.ui.components.ConnectedIcon(
                 if (n.closed) Icons.Outlined.LinkOff else Icons.Outlined.Link,
                 if (n.closed) tr("Open the path", "Разомкнуть") else tr("Close the path", "Замкнуть"),

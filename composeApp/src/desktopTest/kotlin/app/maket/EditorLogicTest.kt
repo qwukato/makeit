@@ -468,7 +468,7 @@ class EditorLogicTest {
     fun flattenMakesOneVector() {
         val s = state()
         val a = app.maket.model.Node("a", NodeType.RECT, "A", null, 9000f, 9000f, 100f, 50f, fills = listOf(app.maket.model.Fill(0xFF6750A4)))
-        val b = app.maket.model.Node("b", NodeType.ELLIPSE, "B", null, 9050f, 9020f, 60f, 60f, fills = listOf(app.maket.model.Fill(0xFFFF0000)))
+        val b = app.maket.model.Node("b", NodeType.ELLIPSE, "B", null, 9050f, 9020f, 60f, 60f, fills = listOf(app.maket.model.Fill(0xFF6750A4)))
         s.commit(s.nodes + a + b)
         s.selection = setOf("a", "b")
         s.flatten()

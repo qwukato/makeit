@@ -414,3 +414,21 @@ actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
     paint.getFillPath(path.asAndroidPath(), out)
     out.asComposePath()
 }.getOrNull()
+
+@androidx.compose.runtime.Composable
+actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                settings.javaScriptEnabled = false
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+        },
+        update = { it.loadDataWithBaseURL(null, html, "text/html", "utf-8", null) },
+        modifier = modifier,
+    )
+}

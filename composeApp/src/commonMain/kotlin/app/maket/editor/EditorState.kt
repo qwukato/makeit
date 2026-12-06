@@ -61,6 +61,8 @@ import app.maket.ui.Haptics
 import app.maket.ui.tr
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.io.encoding.Base64
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -198,6 +200,14 @@ class EditorState(initial: Document) {
     var editingPathId by mutableStateOf<String?>(null)
     /** Selected point while editing a vector. */
     var editingPoint by mutableStateOf<Int?>(null)
+    /** Points picked together while editing a vector (Figma: several points or sides at once). */
+    var editingPoints by mutableStateOf<Set<Int>>(emptySet())
+    /** Skew / perspective session for the current selection (rebuilt from its starting shapes). */
+    var distort: DistortSession? = null
+    /** Dev mode: code (CSS / HTML) in the properties instead of design controls. */
+    var devMode by mutableStateOf(false)
+    var devAdaptive by mutableStateOf(true)
+    var htmlPreviewId by mutableStateOf<String?>(null)
     /** Corner highlighted in the Corners section (per-corner radius). */
     var cornerFocus by mutableStateOf<Int?>(null)
     /** W/H fields keep proportions (the chain between them). */
@@ -542,6 +552,8 @@ class EditorState(initial: Document) {
 
     /** Colour under [world] for the eyedropper: top-most visible fill, text included. */
     fun colorAt(world: Offset): Long {
+        // The real pixel: draw the page into a 1×1 picture at that spot (images, gradients, effects, blending — all of it)
+        renderedColorAt(world)?.let { return it }
         val t = tree
         fun visit(children: List<Node>): Long? {
             for (n in children.asReversed()) {
@@ -558,6 +570,29 @@ class EditorState(initial: Document) {
         }
         return visit(t[null].orEmpty()) ?: page.background.takeIf { it != 0L } ?: if (canvasIsDark) 0xFF1E1E1E else 0xFFF0F0F0
     }
+
+    private fun renderedColorAt(world: Offset): Long? = runCatching {
+        val m = measurer ?: return null
+        val bmp = androidx.compose.ui.graphics.ImageBitmap(1, 1)
+        val canvas = androidx.compose.ui.graphics.Canvas(bmp)
+        val bg = (page.background.takeIf { it != 0L } ?: if (canvasIsDark) 0xFF1E1E1E else 0xFFF0F0F0).toColor()
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+            androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, canvas, androidx.compose.ui.geometry.Size(1f, 1f),
+        ) {
+            drawRect(bg)
+            // Sample a little zoomed in, so thin lines and edges read correctly
+            val k = scale.coerceAtLeast(1f)
+            translate(-world.x * k + 0.5f, -world.y * k + 0.5f) {
+                scale(k, k, Offset.Zero) {
+                    val env = RenderEnv(m, document.images, imageCache, background = bg, pixelScale = k)
+                    drawNodes(tree[null].orEmpty(), tree, env)
+                }
+            }
+        }
+        val px = IntArray(1)
+        bmp.readPixels(px, 0, 0, 1, 1)
+        px[0].toLong() and 0xFFFFFFFFL
+    }.getOrNull()
 
     fun isDarkAt(world: Offset): Boolean {
         val c = backgroundAt(world)
@@ -1546,6 +1581,7 @@ class EditorState(initial: Document) {
         finishTextEditing()
         editingPathId = null
         editingPoint = null
+        editingPoints = emptySet()
         selection = emptySet()
         dockOpen = false
     }

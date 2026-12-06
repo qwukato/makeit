@@ -413,12 +413,14 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                 if (!movedE) {
                     val other = state.hitTest(startWorld, touch)
                     if (other?.id != state.editingPathId) state.finishPen()
-                    else state.editingPoint = null
+                    else { state.editingPoint = null; state.editingPoints = emptySet() }
                 }
                 return@awaitEachGesture
             } else {
                 val slop0 = if (touch) viewConfiguration.touchSlop else 3f
-                val canDelete = touch && hit is VHit.Point && !penMode
+                // Holding a point or a side adds it to the picked set (several points / sides, like Figma's Shift)
+                val canDelete = touch && (hit is VHit.Point || hit is VHit.Edge) && !penMode
+                val shiftHeld = currentEvent.keyboardModifiers.isShiftPressed
                 // Wait to see whether this is a tap, a drag or (for points) a long press
                 var dragging = false
                 var longPressed = false
@@ -442,8 +444,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                     transformLoop(state, down.uptimeMillis)
                     return@awaitEachGesture
                 }
-                if (longPressed && hit is VHit.Point) {
-                    state.deletePathPoint(hit.i)
+                if (longPressed && (hit is VHit.Point || hit is VHit.Edge)) {
+                    val n = state.editingPathId?.let { state.nodeMap[it] }
+                    if (n != null) state.togglePicked(n, hit)
+                    Haptics.play(Haptic.LONG_PRESS)
                     while (true) { val ev = awaitPointerEvent(); ev.changes.forEach { it.consume() }; if (ev.changes.none { it.pressed }) break }
                     return@awaitEachGesture
                 }
@@ -457,9 +461,21 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                             } else if (state.editingPoint == hit.i && taps.isDouble(startPos, down.uptimeMillis)) {
                                 val p = n?.points?.getOrNull(hit.i)
                                 if (p != null) state.setPointMode(hit.i, if (p.m == 0) 1 else 0)
+                            } else if (shiftHeld && n != null) {
+                                state.togglePicked(n, hit)
                             } else {
                                 state.editingPoint = hit.i
+                                state.editingPoints = setOf(hit.i)
                                 taps.isDouble(startPos, down.uptimeMillis)
+                                Haptics.play(Haptic.TICK)
+                            }
+                        }
+                        is VHit.Edge -> {
+                            val n = state.editingPathId?.let { state.nodeMap[it] }
+                            if (n != null) {
+                                val j = (hit.after + 1) % n.points.size
+                                if (shiftHeld) state.togglePicked(n, hit)
+                                else { state.editingPoints = setOf(hit.after, j); state.editingPoint = hit.after }
                                 Haptics.play(Haptic.TICK)
                             }
                         }
@@ -481,15 +497,40 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                         val i = state.penAddPoint(startWorld)
                         target = VHit.Handle(i, true)
                     }
-                    is VHit.Point -> state.editingPoint = hit.i
+                    is VHit.Point -> {
+                        state.editingPoint = hit.i
+                        if (hit.i !in state.editingPoints) state.editingPoints = setOf(hit.i)
+                    }
+                    is VHit.Edge -> {
+                        val n = state.editingPathId?.let { state.nodeMap[it] }
+                        if (n != null) {
+                            val j = (hit.after + 1) % n.points.size
+                            if (!(hit.after in state.editingPoints && j in state.editingPoints)) state.editingPoints = setOf(hit.after, j)
+                            state.editingPoint = hit.after
+                        }
+                    }
                     else -> {}
                 }
+                // Several points (or a side) move together, from where they were when the drag began
+                val base = state.editingPathId?.let { state.nodeMap[it] }
+                val group = state.pickedPoints()
+                val lead = when (val t = target) { is VHit.Point -> t.i; is VHit.Edge -> t.after; else -> -1 }
+                val together = base != null && lead >= 0 && group.size > 1 && lead in group
                 state.interacting = true
                 try {
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         val w = state.toWorld(ch.position)
+                        if (together && base != null) {
+                            // The lead point snaps; the rest follow by the same amount
+                            val leadStart = base.worldPoints()[lead]
+                            val snapped = state.snapEditPoint(leadStart + (w - startWorld), lead)
+                            state.movePointsFrom(base, group, leadStart, snapped)
+                            if (!ch.pressed) break
+                            ch.consume()
+                            continue
+                        }
                         when (val t = target) {
                             is VHit.Point -> state.movePathPoint(t.i, if (t.i >= 0) state.snapEditPoint(w, t.i) else w, record = false)
                             is VHit.Handle -> state.movePathHandle(t.i, t.out, state.snapHandle(t.i, t.out, w), record = false)
@@ -1012,8 +1053,26 @@ private fun DrawScope.drawOverlays(
                 }
             }
         }
+        // Picked sides: both ends picked and next to each other
+        val picked = state.pickedPoints()
+        if (picked.size > 1) {
+            val segs = if (n.closed) pts.size else pts.size - 1
+            for (i in 0 until segs) {
+                val j = (i + 1) % pts.size
+                if (i in picked && j in picked) {
+                    val p0 = n.worldPoints()[i]; val p3 = n.worldPoints()[j]
+                    val c1 = n.worldHandle(i, true); val c2 = n.worldHandle(j, false)
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        val a = state.toScreen(p0); moveTo(a.x, a.y)
+                        val b1 = state.toScreen(c1); val b2 = state.toScreen(c2); val e = state.toScreen(p3)
+                        cubicTo(b1.x, b1.y, b2.x, b2.y, e.x, e.y)
+                    }
+                    drawPath(path, primary, style = Stroke(3f * d, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+            }
+        }
         pts.forEachIndexed { i, p ->
-            val sel = i == state.editingPoint
+            val sel = i == state.editingPoint || i in picked
             val first = i == 0 && state.tool == Tool.PEN && !n.closed && pts.size >= 3
             val s2 = (if (sel || first) 6f else 5f) * d
             if (n.points[i].m != 0) {

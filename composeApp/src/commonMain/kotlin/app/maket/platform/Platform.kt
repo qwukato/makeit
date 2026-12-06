@@ -108,3 +108,7 @@ expect fun textRunPath(
 
 /** The filled outline of a stroke along [path] (Figma "Outline stroke"). cap: 0 butt, 1 round, 2 square; join: 0 miter, 1 round, 2 bevel. */
 expect fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, cap: Int, join: Int): androidx.compose.ui.graphics.Path?
+
+/** Shows an HTML page (WebView on Android; a hand-off to the browser on desktop). */
+@androidx.compose.runtime.Composable
+expect fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier)

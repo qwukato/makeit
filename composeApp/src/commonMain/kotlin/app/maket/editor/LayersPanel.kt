@@ -320,6 +320,11 @@ private fun LayersList(
     var settling by remember { mutableStateOf(false) }
     LaunchedEffect(settling) { if (settling) { kotlinx.coroutines.delay(350); settling = false } }
     var dragDy by remember { mutableFloatStateOf(0f) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dropVisual by remember { mutableStateOf<Triple<String, DropZone, Int>?>(null) }
+    val indentBasePx = with(LocalDensity.current) { 16.dp.toPx() }
+    val indentStepPx = with(LocalDensity.current) { 24.dp.toPx() }
+    var dragStartX by remember { mutableFloatStateOf(0f) }
     var dragStart by remember { mutableFloatStateOf(0f) }
     var dropTarget by remember { mutableStateOf<Pair<String, DropZone>?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -350,22 +355,48 @@ private fun LayersList(
     fun updateTarget() {
         val id = dragId ?: return
         val centerY = dragStart + dragDy + rowPx / 2f
-        val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { centerY >= it.offset && centerY < it.offset + it.size }
-        val target = if (hit == null || hit.key == id) null else {
-            val row = rows.firstOrNull { it.node.id == hit.key }
+        val items = listState.layoutInfo.visibleItemsInfo
+        var forcedBelow = false
+        var forcedSelf = false
+        var hit = items.firstOrNull { centerY >= it.offset && centerY < it.offset + it.size }
+        // Own row: treat as "below it", so pulling left lifts it out
+        if (hit?.key == id) forcedSelf = true
+        // Past the last row: drop after it (and, moving left, out of every frame)
+        if (hit == null && items.isNotEmpty() && centerY >= items.last().offset + items.last().size) { hit = items.last(); forcedBelow = true }
+        var visual: Triple<String, DropZone, Int>? = null
+        // Over its own row only one move makes sense: out of its frame (finger moved left)
+        val self = hit?.key == id
+        val target = if (hit == null) null else {
+            val rowIndex = rows.indexOfFirst { it.node.id == hit.key }
+            val row = rows.getOrNull(rowIndex)
             if (row == null) null else {
                 val r = (centerY - hit.offset) / hit.size
                 val zone = when {
+                    forcedBelow || forcedSelf -> DropZone.BELOW
                     row.node.isContainer && r > 0.25f && r < 0.75f -> DropZone.INSIDE
                     r < 0.5f -> DropZone.ABOVE
                     else -> DropZone.BELOW
                 }
-                row.node.id to zone
+                visual = Triple(row.node.id, zone, row.depth)
+                // Like Figma: below the last row of a frame, moving the finger left lifts the layer out a level or more
+                val nextDepth = rows.getOrNull(rowIndex + 1)?.depth ?: 0
+                if (zone == DropZone.BELOW && row.depth > 0 && nextDepth < row.depth) {
+                    // Every ~24 dp the finger travels left lifts it one level
+                    val lift = ((dragStartX - dragX) / indentStepPx).toInt().coerceAtLeast(0)
+                    val want = (row.depth - lift).coerceIn(nextDepth, row.depth)
+                    if (want < row.depth) {
+                        var anc = row.node
+                        repeat(row.depth - want) { anc = state.nodeMap[anc.parentId ?: return@repeat] ?: anc }
+                        visual = Triple(row.node.id, zone, want)
+                        if (anc.id == id) null else anc.id to DropZone.BELOW
+                    } else if (self) null else row.node.id to zone
+                } else if (self) null else row.node.id to zone
             }
         }
-        if (target != dropTarget) {
-            if (target != null) app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
+        if (target != dropTarget || visual != dropVisual) {
+            if (target != null && target != dropTarget) app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK)
             dropTarget = target
+            dropVisual = if (target == null) null else visual
         }
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (state.multiSelect) 84.dp else 8.dp)) {
@@ -374,8 +405,9 @@ private fun LayersList(
             val selected = n.id in state.selection
             val dragging = dragId == n.id
             val colors = MaterialTheme.colorScheme
-            val zone = dropTarget?.takeIf { it.first == n.id }?.second
-            val indent = with(LocalDensity.current) { (16 + row.depth * 16).dp.toPx() }
+            val vis = dropVisual?.takeIf { it.first == n.id }
+            val zone = vis?.second
+            val indent = with(LocalDensity.current) { (16 + (vis?.third ?: row.depth) * 16).dp.toPx() }
             val lineColor = colors.primary
             val guide = colors.outlineVariant.copy(alpha = 0.6f)
             Row(
@@ -464,6 +496,8 @@ private fun LayersList(
                             }
                             dragId = n.id
                             dragDy = 0f
+                            dragStartX = down.position.x
+                            dragX = down.position.x
                             dragStart = (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset ?: 0).toFloat()
                             var dragged = false
                             while (true) {
@@ -473,6 +507,7 @@ private fun LayersList(
                                 val dy = ch.position.y - ch.previousPosition.y
                                 ch.consume()
                                 dragDy += dy
+                                dragX = ch.position.x
                                 if (!dragged && kotlin.math.abs(dragDy) > slopPx) dragged = true
                                 if (dragged) updateTarget()
                             }
@@ -491,6 +526,7 @@ private fun LayersList(
                             dragId = null
                             dragDy = 0f
                             dropTarget = null
+                            dropVisual = null
                         }
                     }
                     .then(if (isDesktopPlatform) Modifier.pointerInput(n.id) {

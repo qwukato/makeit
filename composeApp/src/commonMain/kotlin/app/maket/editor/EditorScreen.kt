@@ -1,6 +1,8 @@
 package app.maket.editor
 
 import androidx.compose.runtime.SideEffect
+import app.maket.ui.components.slideTarget
+import app.maket.ui.components.slideToMenu
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.BorderOuter
@@ -512,6 +514,7 @@ fun EditorScreen(
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
     if (state.stylesOpen) StylesSheet(state) { state.stylesOpen = false }
+    state.htmlPreviewId?.let { id -> HtmlPreviewSheet(state, id) { state.htmlPreviewId = null } }
     if (inserting) InsertSheet(state, onInsertImage = ::insertImage, onImportSvg = ::importSvgFile, onPasteSvg = ::pasteSvg) { inserting = false }
     if (actionSheet) ActionSheet(state, onDismiss = { actionSheet = false }, onInsertImage = ::insertImage)
 }
@@ -577,8 +580,9 @@ private fun FloatingTopBar(
             Spacer(Modifier.width(2.dp))
             Box {
                 val moreInteraction = remember { MutableInteractionSource() }
+                val slide = app.maket.ui.components.rememberDragMenuState()
                 Box(
-                    Modifier.size(44.dp).pressScale(moreInteraction, 0.9f).clip(CircleShape)
+                    Modifier.size(44.dp).slideToMenu(slide, open = { more = true }, close = { more = false }).pressScale(moreInteraction, 0.9f).clip(CircleShape)
                         .background(if (more) colors.secondaryContainer else Color.Transparent)
                         .clickable(interactionSource = moreInteraction, indication = ripple(), onClick = { Haptics.play(Haptic.CLICK); more = true })
                         .semantics { contentDescription = tr("More", "Ещё") },
@@ -589,6 +593,7 @@ private fun FloatingTopBar(
                     shape = RoundedCornerShape(24.dp), containerColor = colors.surfaceContainerHigh,
                 ) {
                     fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); more = false; a() }
+                    app.maket.ui.components.DragMenuScope(slide) {
                     Column(Modifier.width(272.dp)) {
                         app.maket.ui.components.ConnectedIcons(listOf(
                             app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = act { state.finishTextEditing(); state.presenting = true }),
@@ -601,11 +606,17 @@ private fun FloatingTopBar(
                         CheckItem(tr("Snap to pixels", "Привязка к пикселям"), settings.snapToPixels) { onSettingsChange(settings.copy(snapToPixels = it)) }
                         CheckItem(tr("Magnet (snapping)", "Магнит"), settings.smartGuides) { onSettingsChange(settings.copy(smartGuides = it)) }
                         CheckItem(tr("Frame names", "Названия фреймов"), settings.showFrameNames) { onSettingsChange(settings.copy(showFrameNames = it)) }
+                        // Figma's Dev Mode: CSS of any layer, a frame as a responsive HTML page
+                        CheckItem(tr("Dev mode", "Режим разработчика"), state.devMode) { v ->
+                            state.devMode = v
+                            if (v) { state.dockSection = Section.CODE; if (state.selection.isNotEmpty()) state.dockOpen = true }
+                        }
                         CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
                         if (isDesktopPlatform) {
                             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
                             MenuRow(Icons.Outlined.Keyboard, tr("Keyboard shortcuts", "Горячие клавиши"), onClick = act { onShortcuts() })
                         }
+                    }
                     }
                 }
             }
@@ -652,7 +663,7 @@ private fun FrameStrip(state: EditorState) {
 @Composable
 private fun CheckItem(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clickable { Haptics.play(Haptic.TICK); onChange(!checked) }.padding(start = 20.dp, end = 12.dp),
+        Modifier.fillMaxWidth().height(48.dp).slideTarget(label) { onChange(!checked) }.clickable { Haptics.play(Haptic.TICK); onChange(!checked) }.padding(start = 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -735,7 +746,7 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
                     if (sel.any { n -> n.strokes.any { it.visible && it.width > 0f } }) {
                         MenuRow(Icons.Outlined.BorderOuter, tr("Outline stroke", "Обводку в контур"), onClick = act { state.outlineStroke() })
                     }
-                    if (sel.any { it.type == NodeType.TEXT }) {
+                    if (sel.any { it.type == NodeType.TEXT } && !sel.all { it.type == NodeType.TEXT }) {
                         MenuRow(Icons.Outlined.TextFields, tr("Text to vector", "Текст в вектор"), onClick = act { state.textToVector() })
                     }
                 }
@@ -777,7 +788,9 @@ internal fun MenuRow(
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().height(44.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(start = 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().height(44.dp)
+            .then(if (onClick != null) Modifier.slideTarget(label, onClick).clickable(onClick = onClick) else Modifier)
+            .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -841,9 +854,10 @@ private fun PointEditBar(state: EditorState) {
                     when {
                         pen && n.points.size < 2 -> tr("Tap to place points, drag to pull out a curve", "Ставьте точки; потяните — получится кривая")
                         pen && !n.closed -> tr("Tap the first point to close the shape", "Нажмите на первую точку, чтобы замкнуть")
+                        state.pickedPoints().size > 1 -> tr("${state.pickedPoints().size} points picked — drag any of them", "Выбрано точек: ${state.pickedPoints().size} — тяните любую")
                         i != null -> tr("Point ${i + 1} of ${n.points.size}", "Точка ${i + 1} из ${n.points.size}")
                         !app.maket.ui.Tips.enabled -> tr("Points", "Точки")
-                        else -> tr("Tap a point · drag a midpoint to add one · move the canvas freely", "Тап — точка · тяните середину — новая точка · холст двигается")
+                        else -> tr("Tap a point or a side · hold to pick several · drag a midpoint to add one", "Тап — точка или сторона · удерживайте — выбрать несколько · середина — новая точка")
                     },
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
@@ -854,7 +868,7 @@ private fun PointEditBar(state: EditorState) {
                 val p = n.points[i]
                 app.maket.ui.components.ConnectedToggle(
                     listOf(tr("Corner", "Угол"), tr("Smooth", "Плавная"), tr("Free", "Свободная")), p.m.coerceIn(0, 2),
-                    { state.setPointMode(i, it) }, Modifier.padding(horizontal = 16.dp), height = 40.dp,
+                    { state.setPickedPointsMode(it) }, Modifier.padding(horizontal = 16.dp), height = 40.dp,
                 )
                 val wp = n.worldPoints()[i]
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1180,9 +1194,10 @@ private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: B
                     if (state.libraryOpen) state.dockOpen = false
                 }),
             ), height = 44.dp, fill = false, itemWidth = 50.dp)
+            val zoomSlide = app.maket.ui.components.rememberDragMenuState()
             Box {
                 Box(
-                    Modifier.padding(start = 2.dp).height(44.dp).widthIn(min = 64.dp).clip(CircleShape)
+                    Modifier.padding(start = 2.dp).height(44.dp).widthIn(min = 64.dp).slideToMenu(zoomSlide, open = { zoomMenu = true }, close = { zoomMenu = false }).clip(CircleShape)
                         .background(if (zoomMenu) colors.secondaryContainer else Color.Transparent)
                         .clickable { Haptics.play(Haptic.TICK); zoomMenu = true }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
@@ -1190,6 +1205,7 @@ private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: B
                     Text("${(state.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
                 }
                 DropdownMenu(expanded = zoomMenu, onDismissRequest = { zoomMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                  app.maket.ui.components.DragMenuScope(zoomSlide) { Column {
                     app.maket.ui.components.ConnectedIcons(listOf(
                         app.maket.ui.components.ConnectedIcon(Icons.Outlined.Remove, tr("Zoom out", "Уменьшить"), onClick = { state.zoomByAnimated(1 / 1.5f) }),
                         app.maket.ui.components.ConnectedIcon(Icons.Outlined.Add, tr("Zoom in", "Увеличить"), onClick = { state.zoomByAnimated(1.5f) }),
@@ -1197,6 +1213,7 @@ private fun CanvasControls(state: EditorState, onLayers: () -> Unit, layersOn: B
                     MenuRow(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = { zoomMenu = false; state.zoomToFit() })
                     MenuRow(Icons.Outlined.CenterFocusStrong, tr("Zoom to selection", "К выделенному"), onClick = { zoomMenu = false; state.zoomToSelection() })
                     MenuRow(Icons.Outlined.FitScreen, "100%", onClick = { zoomMenu = false; state.zoomTo100() })
+                  } }
                 }
             }
         }
