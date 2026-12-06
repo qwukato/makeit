@@ -361,7 +361,14 @@ fun List<Node>.applyAutoLayout(): List<Node> {
     val frames = list.filter { it.type == NodeType.FRAME && it.layout != null && it.layout.direction != LayoutDirection.NONE }
         .sortedByDescending { depthMap.depth(it) }
     frames.forEach { f0 ->
-        val f = list.firstOrNull { it.id == f0.id } ?: return@forEach
+        val fWorld = list.firstOrNull { it.id == f0.id } ?: return@forEach
+        // A rotated frame lays out in its own space: turn its contents upright, stack them, turn them back.
+        // (Stacking rotated children along the page axes is what scrambled rotated components.)
+        val rot = fWorld.rotation
+        val pivot = fWorld.center()
+        val inside = if (rot != 0f) list.descendantIds(fWorld.id) else emptySet()
+        if (rot != 0f) list = list.rotateSubtree(inside, pivot, -rot)
+        val f = fWorld.copy(rotation = 0f)
         val lay = f.layout ?: return@forEach
         val kids = list.filter { it.parentId == f.id && it.visible }
         val horizontal = lay.direction == LayoutDirection.HORIZONTAL
@@ -407,8 +414,54 @@ fun List<Node>.applyAutoLayout(): List<Node> {
         }
         moves.forEach { (id, dx, dy) -> list = list.translateSubtrees(listOf(id), dx, dy) }
         if (fw != f.w || fh != f.h) list = list.map { if (it.id == f.id) it.copy(w = fw, h = fh) else it }
+        if (rot != 0f) {
+            list = list.rotateSubtree(inside, pivot, rot)
+            // The frame's own box: its (possibly new) centre turns with the content
+            val c1 = Offset(f.x + fw / 2f, f.y + fh / 2f)
+            val wc = rotatePoint(c1, pivot, rot)
+            list = list.map { if (it.id == f.id) it.copy(x = wc.x - fw / 2f, y = wc.y - fh / 2f) else it }
+        }
     }
     return list
+}
+
+/** Turns layers (with their own rotation) around [pivot]. */
+fun List<Node>.rotateSubtree(ids: Set<String>, pivot: Offset, deg: Float): List<Node> {
+    if (ids.isEmpty() || deg == 0f) return this
+    return map { n ->
+        if (n.id !in ids) n
+        else {
+            val nc = rotatePoint(n.center(), pivot, deg)
+            n.copy(x = nc.x - n.w / 2f, y = nc.y - n.h / 2f, rotation = normalizeAngle(n.rotation + deg))
+        }
+    }
+}
+
+/**
+ * Figma's scale tool for one layer: geometry per axis, and what has a thickness or a size of its own
+ * (type, strokes, corners, shadows, auto-layout spacing) by the smaller factor, so nothing gets fat or squashed.
+ */
+fun Node.scaledContent(old: Rect, new: Rect): Node {
+    val sx = if (old.width > 0.0001f) abs(new.width / old.width) else 1f
+    val sy = if (old.height > 0.0001f) abs(new.height / old.height) else 1f
+    val k = min(sx, sy)
+    val base = scaledInto(old, new)
+    return base.copy(
+        cornerRadius = cornerRadius * k,
+        cornerRadii = cornerRadii.map { if (it >= 0f) it * k else it },
+        innerCorner = if (innerCorner >= 0f) innerCorner * k else innerCorner,
+        strokes = strokes.map { it.copy(width = it.width * k, dash = it.dash * k, gap = it.gap * k) },
+        effects = effects.map { it.copy(x = it.x * k, y = it.y * k, blur = it.blur * k, spread = it.spread * k, size = it.size * k) },
+        shadow = shadow?.let { it.copy(x = it.x * k, y = it.y * k, blur = it.blur * k) },
+        fontSize = fontSize * k,
+        letterSpacing = letterSpacing * k,
+        lineHeight = lineHeight * k,
+        // Text keeps hugging its words when the scale is even
+        autoWidth = if (type == NodeType.TEXT && abs(sx - sy) < 0.001f) autoWidth else base.autoWidth,
+        layout = layout?.let { l ->
+            l.copy(gap = l.gap * (if (l.direction == LayoutDirection.HORIZONTAL) sx else sy), paddingH = l.paddingH * sx, paddingV = l.paddingV * sy)
+        },
+    )
 }
 
 /** Index a dropped child should take inside an auto-layout parent based on its position. */

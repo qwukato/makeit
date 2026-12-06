@@ -1,5 +1,8 @@
 package app.maket
 
+import app.maket.model.rotateSubtree
+import app.maket.model.applyAutoLayout
+
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import app.maket.editor.EditorState
@@ -488,5 +491,18 @@ class EditorLogicTest {
         assertEquals(NodeType.PATH, v.type)
         assertEquals(10f, v.h, 0.5f)
         assertEquals(0xFF000000L, v.fills.single().color)
+    }
+
+    @Test
+    fun rotatedAutoLayoutKeepsItsShape() {
+        val f = app.maket.model.Node("f", NodeType.FRAME, "F", null, 0f, 0f, 120f, 100f,
+            layout = app.maket.model.AutoLayout(app.maket.model.LayoutDirection.VERTICAL, gap = 10f, paddingH = 10f, paddingV = 10f))
+        val a = app.maket.model.Node("a", NodeType.RECT, "A", "f", 10f, 10f, 100f, 35f)
+        val b = app.maket.model.Node("b", NodeType.RECT, "B", "f", 10f, 55f, 100f, 35f)
+        val turned = listOf(f, a, b).rotateSubtree(setOf("f", "a", "b"), androidx.compose.ui.geometry.Offset(60f, 50f), 37f)
+        val again = turned.applyAutoLayout()
+        turned.zip(again).forEach { (x, y) ->
+            assertEquals(x.x, y.x, 0.05f); assertEquals(x.y, y.y, 0.05f); assertEquals(x.rotation, y.rotation, 0.05f)
+        }
     }
 }

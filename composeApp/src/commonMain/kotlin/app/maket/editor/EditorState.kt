@@ -31,6 +31,8 @@ import app.maket.model.copySubtrees
 import app.maket.model.corners
 import app.maket.model.depth
 import app.maket.model.descendantIds
+import app.maket.model.rotateSubtree
+import app.maket.model.scaledContent
 import app.maket.model.displayName
 import app.maket.model.flipped
 import app.maket.model.hitSelf
@@ -1020,7 +1022,9 @@ class EditorState(initial: Document) {
             if (hy == -1) b -= dl.y
             if (hy == 1) t -= dl.y
         }
-        val keepAspect = shift
+        // Components scale like a picture from the corners (Shift frees the proportions), like Figma's scale tool
+        val component = single?.libKey != null
+        val keepAspect = if (component && hx != 0 && hy != 0) !shift else shift
         if (keepAspect && w0 > 0.01f && h0 > 0.01f) {
             val aspect = w0 / h0
             val nw = abs(r - l)
@@ -1100,6 +1104,23 @@ class EditorState(initial: Document) {
                 nn = nn.copy(imgX = single.imgX - d.x, imgY = single.imgY - d.y)
             }
             if (single.type == NodeType.TEXT && hx != 0) nn = nn.copy(autoWidth = false)
+            if (component) {
+                // A component scales as a whole: its parts, type, strokes and spacing grow with it
+                val ids = setOf(single.id) + dragStartNodes.descendantIds(single.id)
+                val oldBox = Rect(single.x, single.y, single.x + single.w, single.y + single.h)
+                val newBox = Rect(nn.x, nn.y, nn.x + nw, nn.y + nh)
+                var list = dragStartNodes.rotateSubtree(ids, single.center(), -rot)
+                list = list.map { if (it.id in ids) it.scaledContent(oldBox, newBox) else it }
+                list = list.rotateSubtree(ids, newBox.center, rot)
+                // Remember the scale, so changing the component's settings later keeps its size
+                val sx0 = single.libProps["_sx"]?.toFloatOrNull() ?: 1f
+                val sy0 = single.libProps["_sy"]?.toFloatOrNull() ?: 1f
+                val fx = if (single.w > 0.0001f) nw / single.w else 1f
+                val fy = if (single.h > 0.0001f) nh / single.h else 1f
+                list = list.map { if (it.id == single.id) it.copy(libProps = it.libProps + ("_sx" to "${sx0 * fx}") + ("_sy" to "${sy0 * fy}")) else it }
+                setNodes(fitTexts(list).normalizeGroups())
+                return
+            }
             var list = dragStartNodes.map { if (it.id == single.id) nn else it }
             if (single.type == NodeType.TEXT) list = fitTexts(list)
             setNodes(list.normalizeGroups())

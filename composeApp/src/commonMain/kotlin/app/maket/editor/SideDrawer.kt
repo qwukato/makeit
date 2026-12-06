@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 @Stable
 class SideDrawerState(private val scope: CoroutineScope) {
     val progress = Animatable(0f)
-    internal var widthPx by mutableFloatStateOf(1f)
+    internal var widthPx by mutableFloatStateOf(900f)
     private var dragValue = 0f
     private var dragging by mutableStateOf(false)
 
@@ -143,6 +143,10 @@ fun SideDrawer(
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         content()
+        // Known before the first pull: with a placeholder width the very first swipe jumped straight to open
+        val sheetW = min(320.dp, maxWidth - 56.dp)
+        val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { (sheetW + 8.dp).toPx() }
+        androidx.compose.runtime.SideEffect { state.widthPx = widthPx }
         if (state.isVisible) {
             val dragState = rememberDraggableState { delta -> state.drag(delta) }
             // Scrim: tap or swipe left to close
@@ -154,12 +158,10 @@ fun SideDrawer(
                     .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } }
                     .draggable(dragState, Orientation.Horizontal, onDragStopped = { v -> state.settle(v) }),
             )
-            val sheetW = min(320.dp, maxWidth - 56.dp)
             Box(
                 Modifier
                     .width(sheetW + 8.dp)
                     .fillMaxHeight()
-                    .onSizeChanged { state.widthPx = it.width.toFloat() }
                     .graphicsLayer { translationX = -size.width * (1f - state.progress.value.coerceIn(0f, 1f)) }
                     .draggable(dragState, Orientation.Horizontal, onDragStopped = { v -> state.settle(v) }),
             ) {

@@ -10,6 +10,9 @@ import app.maket.model.NodeType
 import app.maket.model.descendantIds
 import app.maket.model.newId
 import app.maket.model.normalized
+import app.maket.model.rotateSubtree
+import app.maket.model.scaledContent
+import app.maket.model.center
 import app.maket.model.topLevelOf
 import app.maket.model.unionBounds
 import app.maket.ui.Haptic
@@ -130,15 +133,30 @@ fun EditorState.swapIcon(iconId: String) {
 fun EditorState.setComponentProps(rootId: String, comp: ParamComponent, props: Map<String, String>, coalesceKey: String?) {
     val root = nodeMap[rootId] ?: return
     val ids = setOf(rootId) + nodes.descendantIds(rootId)
-    val built = comp.build(Offset(root.x, root.y), props)
+    val built = comp.build(Offset(root.x, root.y), props.filterKeys { !it.startsWith("_") })
     val rootNew = built.first { r -> built.none { it.id == r.parentId } }
-    val adjusted = built.map {
+    var adjusted = built.map {
         if (it.id == rootNew.id) it.copy(
             id = rootId, parentId = root.parentId, libKey = comp.id, libProps = props,
-            rotation = root.rotation, opacity = root.opacity, name = root.name, visible = root.visible, locked = root.locked,
+            rotation = 0f, opacity = root.opacity, name = root.name, visible = root.visible, locked = root.locked,
         ) else if (it.parentId == rootNew.id) it.copy(parentId = rootId) else it
     }
-    val prepared = fitTexts(adjusted).normalized()
+    // Keep the size the user scaled it to…
+    val sx = props["_sx"]?.toFloatOrNull() ?: 1f
+    val sy = props["_sy"]?.toFloatOrNull() ?: 1f
+    if (sx != 1f || sy != 1f) {
+        val r0 = adjusted.first { it.id == rootId }
+        val old = androidx.compose.ui.geometry.Rect(r0.x, r0.y, r0.x + r0.w, r0.y + r0.h)
+        val new = androidx.compose.ui.geometry.Rect(r0.x, r0.y, r0.x + r0.w * sx, r0.y + r0.h * sy)
+        adjusted = adjusted.map { it.scaledContent(old, new) }
+    }
+    // …and its turn: the parts are built upright, so the whole thing is rotated afterwards
+    var prepared = fitTexts(adjusted).normalized()
+    if (root.rotation != 0f) {
+        val ids2 = prepared.map { it.id }.toSet()
+        val c = prepared.first { it.id == rootId }.center()
+        prepared = prepared.rotateSubtree(ids2, c, root.rotation)
+    }
     val idx = nodes.indexOfFirst { it.id == rootId }
     val rest = nodes.filter { it.id !in ids }.toMutableList()
     val at = nodes.take(idx).count { it.id !in ids }

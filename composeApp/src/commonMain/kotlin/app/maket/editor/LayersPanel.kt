@@ -2,6 +2,7 @@ package app.maket.editor
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -375,6 +376,12 @@ private fun LayersList(
             val guide = colors.outlineVariant.copy(alpha = 0.6f)
             Row(
                 Modifier
+                    // Rows of an opened layer fade in while the ones below slide down, like any M3 expanding list
+                    .animateItem(
+                        fadeInSpec = androidx.compose.animation.core.tween(220, delayMillis = 40),
+                        placementSpec = if (dragId != null) null else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold),
+                        fadeOutSpec = androidx.compose.animation.core.tween(120),
+                    )
                     .zIndex(if (dragging) 1f else 0f)
                     .drawWithContent {
                         drawContent()
@@ -496,8 +503,9 @@ private fun LayersList(
                 ) { SelectCheck(selected) }
                 if (row.hasChildren) {
                     val open = expanded[n.id] ?: (row.depth == 0 && n.type == NodeType.FRAME)
-                    IconButton(onClick = { expanded[n.id] = !open }, modifier = Modifier.size(28.dp)) {
-                        Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (open) tr("Collapse", "Свернуть") else tr("Expand", "Развернуть"), Modifier.size(18.dp))
+                    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f), label = "chev")
+                    IconButton(onClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); expanded[n.id] = !open }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Outlined.ChevronRight, if (open) tr("Collapse", "Свернуть") else tr("Expand", "Развернуть"), Modifier.size(18.dp).graphicsLayer { rotationZ = turn })
                     }
                 } else Spacer(Modifier.width(28.dp))
                 val top = n.type == NodeType.FRAME && row.depth == 0
