@@ -3,6 +3,9 @@ package app.maket
 import app.maket.model.rotateSubtree
 import app.maket.model.descendantIds
 import app.maket.editor.insertLibraryItem
+import app.maket.editor.distortSession
+import app.maket.editor.applyDistort
+import app.maket.editor.htmlFor
 import app.maket.model.applyAutoLayout
 
 import androidx.compose.ui.geometry.Offset
@@ -583,5 +586,37 @@ class EditorLogicTest {
             // Still inside the component
             assertTrue(t1.x >= r.x - 0.5f && t1.x + t1.w <= r.x + r.w + 0.5f, "text ${t1.x}..${t1.x + t1.w} in ${r.x}..${r.x + r.w}")
         }
+    }
+
+    @Test
+    fun skewTurnsShapesIntoSkewedVectors() {
+        val s = state()
+        val r = app.maket.model.Node("r", NodeType.RECT, "R", null, 9000f, 9000f, 100f, 100f, fills = listOf(app.maket.model.Fill(0xFF6750A4)))
+        s.commit(s.nodes + r)
+        s.selection = setOf("r")
+        val ses = s.distortSession()
+        ses.skewX = 45f
+        s.applyDistort(ses)
+        val v = s.nodeMap.getValue("r")
+        assertEquals(NodeType.PATH, v.type)
+        assertEquals(200f, v.w, 1f)
+        // Back to zero restores the box
+        ses.skewX = 0f
+        s.applyDistort(ses)
+        assertEquals(100f, s.nodeMap.getValue("r").w, 1f)
+    }
+
+    @Test
+    fun devModeWritesResponsiveHtml() {
+        val s = state()
+        val f = app.maket.model.Node("f", NodeType.FRAME, "Screen", null, 9000f, 9000f, 400f, 300f, fills = listOf(app.maket.model.Fill(0xFFFFFFFF)))
+        val col = app.maket.model.Node("c", NodeType.FRAME, "Col", "f", 9010f, 9010f, 200f, 100f,
+            layout = app.maket.model.AutoLayout(app.maket.model.LayoutDirection.VERTICAL, gap = 12f))
+        val t = app.maket.model.Node("t", NodeType.TEXT, "T", "c", 9020f, 9020f, 50f, 20f, text = "Hi <b>")
+        s.commit(s.nodes + f + col + t)
+        val html = s.htmlFor("f", adaptive = true)
+        assertTrue("display: flex" in html && "gap: 12px" in html, html)
+        assertTrue("Hi &lt;b&gt;" in html)
+        assertTrue("left: 2.5%" in html, html)
     }
 }
