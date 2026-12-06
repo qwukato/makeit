@@ -570,3 +570,16 @@ fun ConnectedIcons(
         }
     }
 }
+
+
+/**
+ * Keeps the last non-null [value] around after it becomes null, so whatever shows it (a menu, a popup)
+ * can still play its exit animation instead of disappearing at once.
+ */
+@Composable
+fun <T : Any> lingering(value: T?): T? {
+    val box = androidx.compose.runtime.remember { arrayOfNulls<Any?>(1) }
+    if (value != null) box[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return box[0] as T?
+}

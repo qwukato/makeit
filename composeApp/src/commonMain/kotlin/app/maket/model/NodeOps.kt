@@ -480,6 +480,131 @@ fun List<Node>.rotateSubtree(ids: Set<String>, pivot: Offset, deg: Float): List<
 }
 
 /**
+ * Scales one layer of a component (or anything scaled "as a picture") from [old] to [new], in any direction:
+ * - containers and backgrounds (frames, rectangles, long bars) stretch along each axis;
+ * - things that must keep their shape (icons, circles, stars, images) scale evenly and stay centred in their slot;
+ * - text gets an even size and keeps its alignment inside its slot, so it never wraps away or drifts;
+ * - corners, strokes, shadows and spacing use the smaller factor, so pills stay pills.
+ */
+fun Node.scaledContent(old: Rect, new: Rect): Node {
+    val sx = if (old.width > 0.0001f) abs(new.width / old.width) else 1f
+    val sy = if (old.height > 0.0001f) abs(new.height / old.height) else 1f
+    val k = min(sx, sy)
+    val even = abs(sx - sy) < 0.001f
+    val slot = scaledInto(old, new)
+    val looks = copy(
+        cornerRadius = cornerRadius * k,
+        cornerRadii = cornerRadii.map { if (it >= 0f) it * k else it },
+        innerCorner = if (innerCorner >= 0f) innerCorner * k else innerCorner,
+        strokes = strokes.map { it.copy(width = it.width * k, dash = it.dash * k, gap = it.gap * k) },
+        effects = effects.map { it.copy(x = it.x * k, y = it.y * k, blur = it.blur * k, spread = it.spread * k, size = it.size * k) },
+        shadow = shadow?.let { it.copy(x = it.x * k, y = it.y * k, blur = it.blur * k) },
+    )
+    fun centredIn(nw: Float, nh: Float) = Offset(slot.x + (slot.w - nw) / 2f, slot.y + (slot.h - nh) / 2f)
+    return when {
+        type == NodeType.TEXT -> {
+            val nw = if (autoWidth) w * k else slot.w
+            val nh = h * k
+            val nx = if (!autoWidth) slot.x else when (textAlign) {
+                TextAlignment.CENTER -> slot.x + (slot.w - nw) / 2f
+                TextAlignment.RIGHT -> slot.x + slot.w - nw
+                else -> slot.x
+            }
+            looks.copy(
+                x = nx, y = slot.y + (slot.h - nh) / 2f, w = nw, h = nh,
+                fontSize = fontSize * k, letterSpacing = letterSpacing * k, lineHeight = lineHeight * k,
+            )
+        }
+        !even && keepsShape() -> {
+            val nw = w * k
+            val nh = h * k
+            val o = centredIn(nw, nh)
+            looks.copy(
+                x = o.x, y = o.y, w = nw, h = nh,
+                points = points.map { it.scaled(k, k) }, segs = segs.scaled(k, k),
+                imgX = imgX * k, imgY = imgY * k, imgW = imgW * k, imgH = imgH * k,
+            )
+        }
+        else -> looks.copy(
+            x = slot.x, y = slot.y, w = slot.w, h = slot.h,
+            points = slot.points, segs = slot.segs,
+            imgX = slot.imgX, imgY = slot.imgY, imgW = slot.imgW, imgH = slot.imgH,
+            layout = layout?.let { l ->
+                l.copy(
+                    gap = l.gap * (if (l.direction == LayoutDirection.HORIZONTAL) sx else sy),
+                    paddingH = l.paddingH * sx, paddingV = l.paddingV * sy,
+                    // A stretched frame keeps the size it was stretched to (Figma turns "hug" into "fixed")
+                    hug = if (even) l.hug else false,
+                )
+            },
+        )
+    }
+}
+
+/** Shapes that would look broken if squashed: icons, circles, regular polygons, stars, pictures. */
+private fun Node.keepsShape(): Boolean = when (type) {
+    NodeType.POLYGON, NodeType.STAR, NodeType.IMAGE -> true
+    NodeType.ELLIPSE -> abs(w - h) < 0.5f
+    // Long bars (progress tracks, dividers, waves) may stretch; compact vectors (icons) may not
+    NodeType.PATH, NodeType.LINE -> w > 0.01f && h > 0.01f && max(w, h) / min(w, h) < 3f
+    else -> false
+}
+
+/** Moves / resizes [old]'s direct children for its new box [new] by their constraints (left, right, both, centre, scale). */
+fun List<Node>.applyConstraints(old: Node, new: Node): List<Node> {
+    val kids = filter { it.parentId == old.id }
+    if (kids.none { it.constraintH != 0 || it.constraintV != 0 }) return this
+    val sx = if (old.w > 0.0001f) new.w / old.w else 1f
+    val sy = if (old.h > 0.0001f) new.h / old.h else 1f
+    var list = this
+    for (k in kids) {
+        // Default (left / top) still moves with the frame's own top-left
+        fun axis(mode: Int, pos: Float, size: Float, o0: Float, oSize: Float, n0: Float, nSize: Float, s: Float): Pair<Float, Float> {
+            val before = pos - o0
+            val after = o0 + oSize - (pos + size)
+            return when (mode) {
+                1 -> (n0 + nSize - after - size) to size
+                2 -> (n0 + before) to max(1f, nSize - before - after)
+                3 -> (n0 + nSize / 2f + (pos + size / 2f - (o0 + oSize / 2f)) - size / 2f) to size
+                4 -> (n0 + before * s) to size * s
+                else -> (n0 + before) to size
+            }
+        }
+        val (nx, nw) = axis(k.constraintH, k.x, k.w, old.x, old.w, new.x, new.w, sx)
+        val (ny, nh) = axis(k.constraintV, k.y, k.h, old.y, old.h, new.y, new.h, sy)
+        val dx = nx - k.x
+        val dy = ny - k.y
+        list = list.translateSubtrees(listOf(k.id), dx, dy)
+        if (nw != k.w || nh != k.h) {
+            val moved = Rect(nx, ny, nx + k.w, ny + k.h)
+            val target = Rect(nx, ny, nx + nw, ny + nh)
+            val inner = list.descendantIds(k.id)
+            list = list.map {
+                when {
+                    it.id == k.id -> it.withSize(nw, nh)
+                    // Scaled layers bring their contents along
+                    it.id in inner && (k.constraintH == 4 || k.constraintV == 4) -> it.scaledInto(moved, target)
+                    else -> it
+                }
+            }
+        }
+    }
+    return list
+}
+
+/** Turns layers (with their own rotation) around [pivot]. */
+fun List<Node>.rotateSubtree(ids: Set<String>, pivot: Offset, deg: Float): List<Node> {
+    if (ids.isEmpty() || deg == 0f) return this
+    return map { n ->
+        if (n.id !in ids) n
+        else {
+            val nc = rotatePoint(n.center(), pivot, deg)
+            n.copy(x = nc.x - n.w / 2f, y = nc.y - n.h / 2f, rotation = normalizeAngle(n.rotation + deg))
+        }
+    }
+}
+
+/**
  * Figma's scale tool for one layer: geometry per axis, and what has a thickness or a size of its own
  * (type, strokes, corners, shadows, auto-layout spacing) by the smaller factor, so nothing gets fat or squashed.
  */

@@ -336,3 +336,22 @@ fun EditorState.vectorHitAt(screen: Offset): VHit? {
     }
     return null
 }
+
+
+/** Gives every point real, even handles (Figma's "smooth" on the whole path). */
+fun EditorState.smoothAllPoints() {
+    val id = editingPathId ?: return
+    val n = nodeMap[id] ?: return
+    if (n.points.size < 3) return
+    val flat = n.points.map { it.copy(ix = 0f, iy = 0f, ox = 0f, oy = 0f) }
+    val pts = flat.indices.map { autoHandles(flat, n.closed, it).copy(m = 1, r = n.points[it].r) }
+    commit(nodes.map { if (it.id == id) it.copy(points = pts, smooth = false) else it })
+    Haptics.play(Haptic.CONFIRM)
+}
+
+/** Places a point at exact world coordinates (the X / Y fields). */
+fun EditorState.setPointPosition(index: Int, x: Float?, y: Float?) {
+    val n = editingPathId?.let { nodeMap[it] } ?: return
+    val cur = n.worldPoints().getOrNull(index) ?: return
+    movePathPoint(index, Offset(x ?: cur.x, y ?: cur.y), record = true)
+}

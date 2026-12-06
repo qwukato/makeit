@@ -193,7 +193,8 @@ fun EditorCanvas(
             InlineTextEditor(state, editing)
         }
 
-        state.contextMenuAt?.let { contextMenu(it) }
+        // Kept after closing so the menu fades out the way it came in
+        app.maket.ui.components.lingering(state.contextMenuAt)?.let { contextMenu(it) }
     }
 }
 
@@ -378,13 +379,30 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         if (penMode || (state.editingPathId != null && state.tool == Tool.SELECT)) {
             val hit = state.vectorHitAt(startPos)
             if (!penMode && hit == null) {
-                val other = state.hitTest(startWorld, touch)
-                if (other?.id != state.editingPathId) state.finishPen()
-                else {
-                    state.editingPoint = null
-                    while (true) { val ev = awaitPointerEvent(); if (ev.changes.none { it.pressed }) break }
-                    return@awaitEachGesture
+                // Off the points: a drag moves the canvas, two fingers zoom — editing stays on.
+                // Only a plain tap decides: on the shape it drops the point, elsewhere it finishes editing.
+                val slopE = if (touch) viewConfiguration.touchSlop else 3f
+                var movedE = false
+                var lastE = startPos
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    if (ev.changes.count { it.pressed } >= 2) {
+                        transformLoop(state, if (movedE) -1L else down.uptimeMillis)
+                        return@awaitEachGesture
+                    }
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    if ((ch.position - startPos).getDistance() > slopE) movedE = true
+                    if (movedE) state.panBy(ch.position - lastE)
+                    lastE = ch.position
+                    ch.consume()
                 }
+                if (!movedE) {
+                    val other = state.hitTest(startWorld, touch)
+                    if (other?.id != state.editingPathId) state.finishPen()
+                    else state.editingPoint = null
+                }
+                return@awaitEachGesture
             } else {
                 val slop0 = if (touch) viewConfiguration.touchSlop else 3f
                 val canDelete = touch && hit is VHit.Point && !penMode

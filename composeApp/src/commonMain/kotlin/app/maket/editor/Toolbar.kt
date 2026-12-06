@@ -32,6 +32,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
@@ -298,27 +304,37 @@ fun BottomBar(
                             }
                             .nestedScroll(edgeSwipe.toolbarConnection)
                     )) {
+                    // Tools ↔ selection actions ↔ point tools: one bar that morphs between its shapes
+                    val pointMode = state.editingPathId != null
                     AnimatedContent(
-                        targetState = showSelection,
+                        targetState = if (pointMode) 2 else if (showSelection) 1 else 0,
                         transitionSpec = { fadeIn(Motion.effects()).togetherWith(fadeOut(Motion.effects())).using(SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth }) },
                         label = "bar",
-                    ) { sel ->
-                        if (sel) SelectionActions(state, moreMenu, selectionList) else ToolsRow(state, expanded, onInsertImage, toolsList)
+                    ) { mode ->
+                        when (mode) {
+                            2 -> PointToolsRow(state)
+                            1 -> SelectionActions(state, moreMenu, selectionList)
+                            else -> ToolsRow(state, expanded, onInsertImage, toolsList)
+                        }
                     }
                 }
                 val fabInteraction = remember { MutableInteractionSource() }
                 FloatingActionButton(
                     onClick = {
                         Haptics.play(Haptic.CLICK)
-                        if (showSelection) state.clearSelection() else onInsert()
+                        when {
+                            state.editingPathId != null -> state.finishPen()
+                            showSelection -> state.clearSelection()
+                            else -> onInsert()
+                        }
                     },
-                    containerColor = if (showSelection) colors.primary else colors.primaryContainer,
-                    contentColor = if (showSelection) colors.onPrimary else colors.onPrimaryContainer,
+                    containerColor = if (showSelection || state.editingPathId != null) colors.primary else colors.primaryContainer,
+                    contentColor = if (showSelection || state.editingPathId != null) colors.onPrimary else colors.onPrimaryContainer,
                     interactionSource = fabInteraction,
                     modifier = Modifier.pressScale(fabInteraction, 0.9f),
                 ) {
                     AnimatedContent(
-                        targetState = showSelection,
+                        targetState = showSelection || state.editingPathId != null,
                         transitionSpec = {
                             (fadeIn(Motion.effects()) + scaleIn(Motion.fastSpatial(), initialScale = 0.6f))
                                 .togetherWith(fadeOut(Motion.effects()) + scaleOut(targetScale = 0.6f))
@@ -331,6 +347,35 @@ fun BottomBar(
                 }
             }
         }
+    }
+}
+
+/** Point editing tools in the bottom bar: step through points, delete, open / close, smooth everything. */
+@Composable
+private fun PointToolsRow(state: EditorState) {
+    val n = state.editingPathId?.let { state.nodeMap[it] } ?: return
+    val count = n.points.size
+    val i = state.editingPoint?.takeIf { it in n.points.indices }
+    fun step(d: Int) {
+        if (count == 0) return
+        Haptics.play(Haptic.TICK)
+        state.editingPoint = ((i ?: if (d > 0) -1 else 0) + d + count) % count
+    }
+    Row(Modifier.fillMaxHeight().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        app.maket.ui.components.ConnectedIcons(listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, tr("Previous point", "Предыдущая точка"), enabled = count > 0, onClick = { step(-1) }),
+            app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, tr("Next point", "Следующая точка"), enabled = count > 0, onClick = { step(1) }),
+        ), height = 48.dp, fill = false, itemWidth = 46.dp)
+        app.maket.ui.components.ConnectedIcons(listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Delete, tr("Delete point", "Удалить точку"), danger = true, enabled = i != null && count > 2, onClick = { i?.let { state.deletePathPoint(it) } }),
+            app.maket.ui.components.ConnectedIcon(
+                if (n.closed) Icons.Outlined.LinkOff else Icons.Outlined.Link,
+                if (n.closed) tr("Open the path", "Разомкнуть") else tr("Close the path", "Замкнуть"),
+                selected = n.closed, enabled = count >= 3,
+                onClick = { Haptics.play(Haptic.TICK); if (n.closed) state.updateSelected { it.copy(closed = false) } else state.closeEditedPath() },
+            ),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.AutoFixHigh, tr("Smooth all points", "Сгладить все"), enabled = count >= 3, onClick = { state.smoothAllPoints() }),
+        ), height = 48.dp, fill = false, itemWidth = 46.dp)
     }
 }
 

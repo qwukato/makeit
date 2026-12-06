@@ -547,9 +547,8 @@ private fun LayersList(
                         tint = colors.onSurfaceVariant,
                     )
                 }
-                if (menuFor == n.id) {
-                    LayerMenu(state, n, onDismiss = { menuFor = null })
-                }
+                // Always composed: the menu can play its closing animation instead of vanishing
+                LayerMenu(state, n, expanded = menuFor == n.id, onDismiss = { menuFor = null })
             }
         }
     }
@@ -597,12 +596,12 @@ private fun SelectCheck(on: Boolean) {
 
 /** Long-press menu of a layer: one row of quick buttons and the few actions a layer needs. */
 @Composable
-private fun LayerMenu(state: EditorState, n: Node, onDismiss: () -> Unit) {
+private fun LayerMenu(state: EditorState, n: Node, expanded: Boolean, onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     fun act(a: () -> Unit): () -> Unit = { onDismiss(); app.maket.ui.Haptics.play(app.maket.ui.Haptic.CLICK); a() }
     fun only(a: () -> Unit): () -> Unit = act { state.selection = setOf(n.id); a() }
     DropdownMenu(
-        expanded = true,
+        expanded = expanded,
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
         containerColor = colors.surfaceContainerHigh,

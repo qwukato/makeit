@@ -557,4 +557,32 @@ class EditorLogicTest {
         assertEquals(9250f, s.nodeMap.getValue("a").x, 0.01f)
         assertEquals(280f, s.nodeMap.getValue("b").w, 0.01f)
     }
+
+    @Test
+    fun componentStretchesWithoutBreaking() {
+        val s = state()
+        s.insertLibraryItem(app.maket.editor.M3Library.first { it.key == "m3e-fab-menu" })
+        val rootId = s.selection.single()
+        val before = s.nodeMap
+        val root = before.getValue(rootId)
+        val ids = s.nodes.descendantIds(rootId)
+        val shapes0 = ids.mapNotNull { before[it] }.filter { it.type == NodeType.RECT || it.type == NodeType.FRAME }
+        val texts0 = ids.mapNotNull { before[it] }.filter { it.type == NodeType.TEXT }
+        // Twice as wide, same height
+        s.beginResize(app.maket.editor.Handle(false, 1, 0), Offset(root.x + root.w, root.y + root.h / 2f))
+        s.updateResize(Offset(root.x + root.w * 2f, root.y + root.h / 2f), shift = false, alt = false)
+        s.endResize()
+        val after = s.nodeMap
+        val r = after.getValue(rootId)
+        assertEquals(root.w * 2f, r.w, root.w * 0.05f)
+        assertEquals(root.h, r.h, root.h * 0.05f)
+        shapes0.forEach { a -> assertEquals(a.cornerRadius, after.getValue(a.id).cornerRadius, 0.01f) }
+        texts0.forEach { t ->
+            val t1 = after.getValue(t.id)
+            assertEquals(t.fontSize, t1.fontSize, 0.01f)
+            assertEquals(t.h, t1.h, 1f)
+            // Still inside the component
+            assertTrue(t1.x >= r.x - 0.5f && t1.x + t1.w <= r.x + r.w + 0.5f, "text ${t1.x}..${t1.x + t1.w} in ${r.x}..${r.x + r.w}")
+        }
+    }
 }

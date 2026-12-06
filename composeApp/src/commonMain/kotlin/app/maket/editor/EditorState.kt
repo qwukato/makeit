@@ -1025,8 +1025,8 @@ class EditorState(initial: Document) {
         }
         // Components scale like a picture from the corners (Shift frees the proportions), like Figma's scale tool
         val component = single?.libKey != null
-        // Components always scale evenly, like a picture: stretching one axis squashed their parts
-        val keepAspect = component || shift
+        // Components scale in any direction; Shift keeps the proportions
+        val keepAspect = shift
         if (keepAspect && w0 > 0.01f && h0 > 0.01f) {
             val aspect = w0 / h0
             val nw = abs(r - l)

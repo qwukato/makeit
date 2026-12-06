@@ -151,6 +151,7 @@ import app.maket.platform.PlatformBackHandler
 import app.maket.platform.isDesktopPlatform
 import app.maket.platform.pickImageBytes
 import app.maket.ui.Motion
+import androidx.compose.animation.animateContentSize
 import app.maket.ui.components.RenameDialog
 import app.maket.ui.components.ConnectedActions
 import app.maket.ui.components.GroupLabel
@@ -288,7 +289,7 @@ fun EditorScreen(
         }
         val menu: @Composable (Offset) -> Unit = { pos ->
             Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
-                DropdownMenu(expanded = true, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.extraLarge, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                DropdownMenu(expanded = state.contextMenuAt != null, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.extraLarge, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     ActionMenu(state, compact = !expanded, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
                 }
             }
@@ -820,7 +821,10 @@ private fun ShapeBuilderBar(state: EditorState) {
     }
 }
 
-/** Floating bar while drawing with the pen or editing vector points. */
+/**
+ * Card above the bar while editing points: what to do next, and for the chosen point its type,
+ * exact position and corner radius. It grows and shrinks smoothly as a point is picked or dropped.
+ */
 @Composable
 private fun PointEditBar(state: EditorState) {
     val colors = MaterialTheme.colorScheme
@@ -828,28 +832,23 @@ private fun PointEditBar(state: EditorState) {
     val i = state.editingPoint?.takeIf { it in n.points.indices }
     val pen = state.tool == Tool.PEN
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh, shadowElevation = 4.dp) {
-        Column(Modifier.widthIn(max = 520.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.widthIn(max = 520.dp).animateContentSize(Motion.intSizeSmooth).padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
-                        !app.maket.ui.Tips.enabled && i == null -> if (pen) tr("Pen", "Перо") else tr("Points", "Точки")
                         pen && n.points.size < 2 -> tr("Tap to place points, drag to pull out a curve", "Ставьте точки; потяните — получится кривая")
-                        pen -> tr("Tap the first point to close the shape", "Нажмите на первую точку, чтобы замкнуть")
+                        pen && !n.closed -> tr("Tap the first point to close the shape", "Нажмите на первую точку, чтобы замкнуть")
                         i != null -> tr("Point ${i + 1} of ${n.points.size}", "Точка ${i + 1} из ${n.points.size}")
-                        else -> tr("Tap a point to tune it", "Нажмите на точку, чтобы настроить")
+                        !app.maket.ui.Tips.enabled -> tr("Points", "Точки")
+                        else -> tr("Tap a point · drag a midpoint to add one · move the canvas freely", "Тап — точка · тяните середину — новая точка · холст двигается")
                     },
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )
-                if (pen && n.points.size >= 3 && !n.closed) {
-                    TextButton(onClick = { state.closeEditedPath() }) { Text(tr("Close", "Замкнуть")) }
-                }
-                androidx.compose.material3.FilledTonalButton(onClick = { state.finishPen() }) {
-                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(tr("Done", "Готово"))
-                }
             }
             if (i != null) {
                 val p = n.points[i]
@@ -857,18 +856,14 @@ private fun PointEditBar(state: EditorState) {
                     listOf(tr("Corner", "Угол"), tr("Smooth", "Плавная"), tr("Free", "Свободная")), p.m.coerceIn(0, 2),
                     { state.setPointMode(i, it) }, Modifier.padding(horizontal = 16.dp), height = 40.dp,
                 )
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val wp = n.worldPoints()[i]
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.maket.ui.components.NumberField("X", wp.x, { v -> state.setPointPosition(i, v, null) }, Modifier.weight(1f))
+                    app.maket.ui.components.NumberField("Y", wp.y, { v -> state.setPointPosition(i, null, v) }, Modifier.weight(1f))
                     app.maket.ui.components.NumberField(
-                        tr("Radius", "Радиус"),
-                        if (p.r >= 0f) p.r else n.cornerRadius,
-                        { v -> state.setPointRadius(i, v, "pt-r$i") },
-                        Modifier.weight(1f),
-                        min = 0f,
-                        enabled = p.m == 0,
+                        "R", if (p.r >= 0f) p.r else n.cornerRadius, { v -> state.setPointRadius(i, v, "pt-r$i") },
+                        Modifier.weight(1f), min = 0f, enabled = p.m == 0,
                     )
-                    androidx.compose.material3.FilledTonalIconButton(onClick = { state.deletePathPoint(i) }, enabled = n.points.size > 2) {
-                        Icon(Icons.Outlined.Delete, tr("Delete point", "Удалить точку"))
-                    }
                 }
             }
         }
@@ -1107,13 +1102,13 @@ private fun setOpacityKey(state: EditorState, tenths: Int): Boolean {
 /** Dropdown on desktop; a bottom sheet you can swipe down on phones. */
 @Composable
 private fun AdaptiveMenu(expanded: Boolean, compact: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    if (!expanded) return
     if (compact) {
+        if (!expanded) return
         app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp), content = content)
         }
     } else {
-        DropdownMenu(expanded = true, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.large, content = content)
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.large, content = content)
     }
 }
 
