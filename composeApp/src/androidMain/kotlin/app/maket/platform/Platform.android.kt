@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -379,3 +380,37 @@ actual fun deviceCornerRadius(): androidx.compose.ui.unit.Dp {
     // Our UI may be scaled; convert through the scaled density so the curve matches the glass exactly
     return if (px != null && px > 0) with(density) { px.toDp() } else 28.dp
 }
+
+private val glyphResolver by lazy { androidx.compose.ui.text.font.createFontFamilyResolver(AndroidBridge.appContext) }
+
+actual fun textRunPath(
+    text: String, family: FontFamily?, weight: Int, italic: Boolean, size: Float, letterSpacing: Float,
+): androidx.compose.ui.graphics.Path? = runCatching {
+    val tf = glyphResolver.resolve(
+        family ?: FontFamily.Default,
+        androidx.compose.ui.text.font.FontWeight(weight.coerceIn(1, 1000)),
+        if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+    ).value as? android.graphics.Typeface
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        textSize = size
+        typeface = tf ?: android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        if (size > 0f) this.letterSpacing = letterSpacing / size
+    }
+    val out = android.graphics.Path()
+    paint.getTextPath(text, 0, text.length, 0f, 0f, out)
+    out.asComposePath()
+}.getOrNull()
+
+@Suppress("DEPRECATION")
+actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, cap: Int, join: Int): androidx.compose.ui.graphics.Path? = runCatching {
+    val paint = android.graphics.Paint().apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = width
+        strokeCap = when (cap) { 1 -> android.graphics.Paint.Cap.ROUND; 2 -> android.graphics.Paint.Cap.SQUARE; else -> android.graphics.Paint.Cap.BUTT }
+        strokeJoin = when (join) { 1 -> android.graphics.Paint.Join.ROUND; 2 -> android.graphics.Paint.Join.BEVEL; else -> android.graphics.Paint.Join.MITER }
+    }
+    val out = android.graphics.Path()
+    paint.getFillPath(path.asAndroidPath(), out)
+    out.asComposePath()
+}.getOrNull()

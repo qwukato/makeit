@@ -428,11 +428,14 @@ private fun LayersList(
                             pressedId = n.id
                             val slop = viewConfiguration.touchSlop
                             var moved = false
+                            var handled = false
                             val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
-                                    if (!ch.pressed) return@withTimeoutOrNull true
+                                    // A button inside the row (expand arrow, eye) already took this tap:
+                                    // don't also select the layer and close the drawer
+                                    if (!ch.pressed) { handled = ch.isConsumed; return@withTimeoutOrNull true }
                                     if (ch.isConsumed || (ch.position - down.position).getDistance() > slop) { moved = true; return@withTimeoutOrNull true }
                                 }
                                 @Suppress("UNREACHABLE_CODE") true
@@ -440,7 +443,7 @@ private fun LayersList(
                             pressedId = null
                             if (released != null) {
                                 // Ended before the hold: a tap (or the list scrolled)
-                                if (!moved) onTapLatest(n, mods.isCtrlPressed || mods.isMetaPressed, mods.isShiftPressed)
+                                if (!moved && !handled) onTapLatest(n, mods.isCtrlPressed || mods.isMetaPressed, mods.isShiftPressed)
                                 return@awaitEachGesture
                             }
                             // Held: pick the layer up

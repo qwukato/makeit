@@ -97,3 +97,14 @@ expect fun DialogNoDim()
 /** Radius of the screen's own rounded corners (Android 12+ reports it), so floating panels can match the device. */
 @androidx.compose.runtime.Composable
 expect fun deviceCornerRadius(): androidx.compose.ui.unit.Dp
+
+/**
+ * Glyph outlines of one line of text (origin at the baseline start), for "Text to vector" / Flatten.
+ * Null when the platform can't produce outlines for this font.
+ */
+expect fun textRunPath(
+    text: String, family: FontFamily?, weight: Int, italic: Boolean, size: Float, letterSpacing: Float,
+): androidx.compose.ui.graphics.Path?
+
+/** The filled outline of a stroke along [path] (Figma "Outline stroke"). cap: 0 butt, 1 round, 2 square; join: 0 miter, 1 round, 2 bevel. */
+expect fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, cap: Int, join: Int): androidx.compose.ui.graphics.Path?

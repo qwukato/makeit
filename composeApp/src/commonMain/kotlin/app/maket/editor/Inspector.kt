@@ -194,7 +194,7 @@ fun sectionsFor(sel: List<Node>): List<Section> {
     if (n.libKey != null && (componentFor(n.libKey) != null || M3Library.any { it.key == n.libKey })) out += Section.COMPONENT
     if (n.type == NodeType.TEXT) out += Section.TEXT
     if (n.type == NodeType.IMAGE) out += Section.IMAGE
-    if (n.type == NodeType.POLYGON || n.type == NodeType.STAR) out += Section.SHAPE
+    if (n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.ELLIPSE) out += Section.SHAPE
     if (n.type != NodeType.GROUP && n.type != NodeType.IMAGE) out += Section.FILL
     if (n.type != NodeType.GROUP) out += Section.STROKE
     if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.segs.isEmpty()) out += Section.VECTOR
@@ -215,7 +215,7 @@ fun Section.title(n: Node?): String = when (this) {
     Section.TEXT -> tr("Text", "Текст")
     Section.IMAGE -> tr("Image", "Изображение")
     Section.VECTOR -> tr("Points", "Точки")
-    Section.SHAPE -> tr("Shape", "Форма")
+    Section.SHAPE -> if (n?.type == NodeType.ELLIPSE) tr("Arc", "Дуга") else tr("Shape", "Форма")
     Section.FILL -> if (n?.type == NodeType.TEXT) tr("Color", "Цвет") else tr("Fill", "Заливка")
     Section.STROKE -> tr("Stroke", "Обводка")
     Section.LAYOUT -> tr("Size", "Размер")
@@ -1372,6 +1372,14 @@ private fun TextBody(state: EditorState, n: Node) {
         NumberField(tr("Letter", "Буквы"), n.letterSpacing, { v -> state.updateSelected("letter") { it.copy(letterSpacing = v) } }, Modifier.weight(1f), min = -50f, max = 100f, step = 0.1f)
     }
     SwitchRow(tr("Auto width", "Автоширина"), n.autoWidth) { v -> state.updateSelected { it.copy(autoWidth = v) } }
+    // Figma's "Outline text": glyphs become an editable vector (for logos, lettering, print)
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { state.textToVector() }) {
+            Icon(MaketIcons.Vector, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Convert to vector", "Перевести в вектор"))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- layout
@@ -1423,6 +1431,23 @@ private fun LayoutBody(state: EditorState, n: Node, count: Int) {
             state.setGeometry(w = p.w, h = p.h)
         }
         SwitchRow(tr("Clip content", "Обрезать содержимое"), n.clip) { v -> state.updateSelected { it.copy(clip = v) } }
+    }
+}
+
+/** Figma's arc controls for ellipses: pies, rings, gauges and ring segments. */
+@Composable
+private fun ArcBody(state: EditorState, n: Node) {
+    SliderRow(tr("Start", "Начало"), n.arcStart, 0f..360f, "°") { v -> state.updateSelected("arc-start") { it.copy(arcStart = v) } }
+    SliderRow(tr("Sweep", "Дуга"), n.arcSweep / 3.6f, 0f..100f, "%") { v -> state.updateSelected("arc-sweep") { it.copy(arcSweep = v * 3.6f) } }
+    SliderRow(tr("Ratio", "Отверстие"), n.arcRatio * 100f, 0f..95f, "%") { v -> state.updateSelected("arc-ratio") { it.copy(arcRatio = v / 100f) } }
+    // Quick shapes people actually make with arcs
+    val presets = listOf(
+        Triple(tr("Circle", "Круг"), 360f, 0f), Triple(tr("Ring", "Кольцо"), 360f, 0.7f),
+        Triple(tr("Half", "Половина"), 180f, 0f), Triple(tr("Gauge", "Шкала"), 270f, 0.8f),
+    )
+    ChipRow(presets.mapIndexed { i, p -> i.toFloat() to p.first }, presets.indexOfFirst { it.second == n.arcSweep && it.third == n.arcRatio }.toFloat()) { v ->
+        val p = presets[v.toInt()]
+        state.updateSelected { it.copy(arcSweep = p.second, arcRatio = p.third, arcStart = if (p.second == 270f) 135f else if (p.second == 180f) 180f else 0f) }
     }
 }
 
@@ -1569,6 +1594,7 @@ private fun CornerPresetIcon(k: List<Float>): androidx.compose.ui.graphics.vecto
 
 @Composable
 private fun ShapeBody(state: EditorState, n: Node) {
+    if (n.type == NodeType.ELLIPSE) { ArcBody(state, n); return }
     val star = n.type == NodeType.STAR
     FieldRow {
         Text(if (star) tr("Points", "Лучи") else tr("Corners", "Углы"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

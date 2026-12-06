@@ -996,8 +996,7 @@ private fun DrawScope.drawOverlays(
 
     // Gradient handles
     state.gradientHandlesOnScreen()?.let { hs ->
-        val (n, fi) = state.gradientTarget()!!
-        val f = n.fills[fi]
+        val f = state.gradientTarget()!!.paint
         val stops = f.stops.sortedBy { it.pos }
         drawLine(Color.White, hs[0], hs[1], 3f * d)
         drawLine(primary, hs[0], hs[1], 1.5f * d)

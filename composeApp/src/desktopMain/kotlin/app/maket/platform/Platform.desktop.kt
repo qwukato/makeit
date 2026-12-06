@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.asSkiaPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -240,3 +242,52 @@ actual fun DialogNoDim() {}
 
 @androidx.compose.runtime.Composable
 actual fun deviceCornerRadius(): androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(28f)
+
+private val glyphResolver by lazy { androidx.compose.ui.text.font.createFontFamilyResolver() }
+
+/** Finds the Skia typeface behind whatever the font resolver hands back. */
+private fun skiaTypeface(v: Any?): org.jetbrains.skia.Typeface? {
+    if (v is org.jetbrains.skia.Typeface) return v
+    if (v == null) return null
+    return runCatching {
+        v.javaClass.methods.firstOrNull { it.parameterCount == 0 && org.jetbrains.skia.Typeface::class.java.isAssignableFrom(it.returnType) }
+            ?.invoke(v) as? org.jetbrains.skia.Typeface
+    }.getOrNull()
+}
+
+actual fun textRunPath(
+    text: String, family: FontFamily?, weight: Int, italic: Boolean, size: Float, letterSpacing: Float,
+): androidx.compose.ui.graphics.Path? = runCatching {
+    val style = org.jetbrains.skia.FontStyle(weight.coerceIn(100, 900), 5, if (italic) org.jetbrains.skia.FontSlant.ITALIC else org.jetbrains.skia.FontSlant.UPRIGHT)
+    val resolved = runCatching {
+        glyphResolver.resolve(
+            family ?: FontFamily.Default, FontWeight(weight.coerceIn(1, 1000)),
+            if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+        ).value
+    }.getOrNull()
+    val tf = skiaTypeface(resolved)
+        ?: org.jetbrains.skia.FontMgr.default.matchFamilyStyle("Roboto", style)
+        ?: org.jetbrains.skia.FontMgr.default.matchFamilyStyle(null, style)
+        ?: return@runCatching null
+    val font = org.jetbrains.skia.Font(tf, size)
+    val glyphs = font.getStringGlyphs(text)
+    val widths = font.getWidths(glyphs)
+    val paths = font.getPaths(glyphs)
+    val out = org.jetbrains.skia.Path()
+    var x = 0f
+    glyphs.indices.forEach { i ->
+        paths.getOrNull(i)?.let { out.addPath(it, x, 0f, false) }
+        x += widths[i] + letterSpacing
+    }
+    out.asComposePath()
+}.getOrNull()
+
+actual fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, cap: Int, join: Int): androidx.compose.ui.graphics.Path? = runCatching {
+    val paint = org.jetbrains.skia.Paint().apply {
+        mode = org.jetbrains.skia.PaintMode.STROKE
+        strokeWidth = width
+        strokeCap = when (cap) { 1 -> org.jetbrains.skia.PaintStrokeCap.ROUND; 2 -> org.jetbrains.skia.PaintStrokeCap.SQUARE; else -> org.jetbrains.skia.PaintStrokeCap.BUTT }
+        strokeJoin = when (join) { 1 -> org.jetbrains.skia.PaintStrokeJoin.ROUND; 2 -> org.jetbrains.skia.PaintStrokeJoin.BEVEL; else -> org.jetbrains.skia.PaintStrokeJoin.MITER }
+    }
+    paint.getFillPath(path.asSkiaPath())?.asComposePath()
+}.getOrNull()

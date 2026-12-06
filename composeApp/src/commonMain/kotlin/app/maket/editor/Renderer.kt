@@ -160,12 +160,33 @@ class RenderEnv(
 }
 
 /** Outline path of a node in world coordinates (rotation not applied). */
+/** An ellipse, or Figma's arc: a pie slice, a ring, or a ring segment. */
+private fun Node.ellipseArc(p: Path, l: Float, t: Float) {
+    val box = Rect(l, t, l + w, t + h)
+    val sweep = arcSweep.coerceIn(0f, 360f)
+    val ratio = arcRatio.coerceIn(0f, 0.999f)
+    if (sweep >= 359.99f && ratio <= 0f) { p.addOval(box); return }
+    val inner = Rect(box.center.x - w * ratio / 2f, box.center.y - h * ratio / 2f, box.center.x + w * ratio / 2f, box.center.y + h * ratio / 2f)
+    if (sweep >= 359.99f) {
+        // Full ring: outer oval minus the inner one
+        p.addOval(box)
+        p.addOval(inner)
+        p.fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+        return
+    }
+    if (sweep <= 0.01f) return
+    p.arcTo(box, arcStart, sweep, forceMoveTo = true)
+    if (ratio > 0f) p.arcTo(inner, arcStart + sweep, -sweep, forceMoveTo = false)
+    else p.lineTo(box.center.x, box.center.y)
+    p.close()
+}
+
 fun Node.outline(dx: Float = 0f, dy: Float = 0f): Path {
     val p = Path()
     val l = x + dx
     val t = y + dy
     when (type) {
-        NodeType.ELLIPSE -> p.addOval(Rect(l, t, l + w, t + h))
+        NodeType.ELLIPSE -> ellipseArc(p, l, t)
         NodeType.POLYGON, NodeType.STAR -> {
             p.addContours(listOf(polylineContour(polygonPoints(l, t), closed = true))) { radiusAt(it) }
         }

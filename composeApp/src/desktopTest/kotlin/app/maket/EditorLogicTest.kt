@@ -458,4 +458,35 @@ class EditorLogicTest {
         val rotated = nodes.first { it.type == NodeType.RECT && kotlin.math.abs(it.w - 20f) < 0.1f }
         assertEquals(45f, rotated.rotation, 0.01f)
     }
+
+    @Test
+    fun flattenMakesOneVector() {
+        val s = state()
+        val a = app.maket.model.Node("a", NodeType.RECT, "A", null, 9000f, 9000f, 100f, 50f, fills = listOf(app.maket.model.Fill(0xFF6750A4)))
+        val b = app.maket.model.Node("b", NodeType.ELLIPSE, "B", null, 9050f, 9020f, 60f, 60f, fills = listOf(app.maket.model.Fill(0xFFFF0000)))
+        s.commit(s.nodes + a + b)
+        s.selection = setOf("a", "b")
+        s.flatten()
+        val v = s.nodeMap.getValue(s.selection.single())
+        assertEquals(NodeType.PATH, v.type)
+        assertTrue(v.segs.isNotEmpty())
+        assertTrue("a" !in s.nodeMap && "b" !in s.nodeMap)
+        assertEquals(9000f, v.x, 0.5f)
+        assertEquals(80f, v.h, 0.5f)
+    }
+
+    @Test
+    fun outlineStrokeOnLine() {
+        val s = state()
+        val l = app.maket.model.Node("l", NodeType.PATH, "L", null, 9000f, 9000f, 100f, 0.01f,
+            points = listOf(app.maket.model.Pt(0f, 0f), app.maket.model.Pt(100f, 0f)),
+            strokes = listOf(app.maket.model.StrokeStyle(0xFF000000, 10f, cap = 0)))
+        s.commit(s.nodes + l)
+        s.selection = setOf("l")
+        s.outlineStroke()
+        val v = s.nodeMap.getValue(s.selection.single())
+        assertEquals(NodeType.PATH, v.type)
+        assertEquals(10f, v.h, 0.5f)
+        assertEquals(0xFF000000L, v.fills.single().color)
+    }
 }

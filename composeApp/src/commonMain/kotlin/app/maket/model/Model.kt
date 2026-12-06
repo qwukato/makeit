@@ -202,6 +202,10 @@ data class Node(
     // Polygon / star
     val sides: Int = 5,
     val innerRatio: Float = 0.45f,
+    // Ellipse arc (Figma): start angle and sweep in degrees (360 = full), inner radius 0..1 (donut)
+    val arcStart: Float = 0f,
+    val arcSweep: Float = 360f,
+    val arcRatio: Float = 0f,
     // Image
     val imageId: String? = null,
     val imageScale: ImageScale = ImageScale.FILL,

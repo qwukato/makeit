@@ -1,6 +1,9 @@
 package app.maket.editor
 
 import androidx.compose.runtime.SideEffect
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.BorderOuter
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.ui.graphics.Color
@@ -700,14 +703,37 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         if (single != null && (single.type == NodeType.PATH || single.type == NodeType.LINE) && single.segs.isEmpty()) {
             MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
         }
-        // Booleans fit on one line; order and masks live in the properties (Arrange / Layer)
-        if (sel.size >= 2) MenuRow(MaketIcons.BoolUnion, tr("Combine", "Объединить")) {
-            app.maket.ui.components.ConnectedIcons(listOf(
-                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolUnion, tr("Union", "Объединение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.UNION) }),
-                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), onClick = act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) }),
-                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) }),
-                app.maket.ui.components.ConnectedIcon(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) }),
-            ), height = 34.dp, fill = false, itemWidth = 30.dp)
+        // Booleans, Flatten and outlines fold into one expandable row, so the menu stays short
+        val shapes = sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE } || sel.any { it.isContainer }
+        if (shapes) {
+            var open by remember { mutableStateOf(false) }
+            val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chev")
+            MenuRow(MaketIcons.BoolUnion, tr("Combine & vector", "Объединение и вектор"), onClick = { Haptics.play(Haptic.TICK); open = !open }) {
+                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp).graphicsLayer { rotationZ = rot }, tint = colors.onSurfaceVariant)
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                open,
+                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest.copy(alpha = 0.6f)).padding(vertical = 4.dp),
+                ) {
+                    if (sel.size >= 2) {
+                        MenuRow(MaketIcons.BoolUnion, tr("Union", "Объединение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.UNION) })
+                        MenuRow(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), onClick = act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) })
+                        MenuRow(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) })
+                        MenuRow(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) })
+                    }
+                    MenuRow(MaketIcons.Vector, tr("Flatten", "Сделать вектором"), onClick = act { state.flatten() }) { Shortcut("Ctrl+E") }
+                    if (sel.any { n -> n.strokes.any { it.visible && it.width > 0f } }) {
+                        MenuRow(Icons.Outlined.BorderOuter, tr("Outline stroke", "Обводку в контур"), onClick = act { state.outlineStroke() })
+                    }
+                    if (sel.any { it.type == NodeType.TEXT }) {
+                        MenuRow(Icons.Outlined.TextFields, tr("Text to vector", "Текст в вектор"), onClick = act { state.textToVector() })
+                    }
+                }
+            }
         }
         // Figma's copy / paste properties
         MenuRow(Icons.Outlined.FormatPaint, tr("Style", "Стиль")) {
@@ -999,6 +1025,8 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.V -> if (alt) state.pasteStyle() else state.paste()
             Key.D -> state.duplicate()
             Key.T -> if (alt) state.tidyUp() else return false
+            Key.E -> state.flatten()
+            Key.O -> if (shift) state.outlineStroke() else return false
             Key.K -> if (alt) state.saveSelectionAsComponent() else return false
             Key.M -> if (alt) state.useAsMask() else return false
             Key.A -> state.selectAll()
