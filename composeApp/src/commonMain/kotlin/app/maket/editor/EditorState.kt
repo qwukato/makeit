@@ -34,6 +34,7 @@ import app.maket.model.descendantIds
 import app.maket.model.rotateSubtree
 import app.maket.model.applyConstraints
 import app.maket.model.scaledContent
+import app.maket.model.scaleKeepingFixed
 import app.maket.model.resizeComponent
 import app.maket.model.normalized
 import app.maket.model.displayName

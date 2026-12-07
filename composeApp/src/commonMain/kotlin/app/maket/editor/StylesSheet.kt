@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -160,7 +161,7 @@ fun StylesSheet(state: EditorState, onDismiss: () -> Unit) {
                             DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; renaming = st })
                             DropdownMenuItem(
                                 text = { Text(tr("Add to library (all files)", "В библиотеку (для всех файлов)")) },
-                                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.LibraryAdd, null) },
+                                leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
                                 onClick = {
                                     menu = false
                                     state.toast(if (StyleLibrary.addAll(listOf(st)) > 0) tr("Added to the library", "Добавлено в библиотеку") else tr("Already in the library", "Уже в библиотеке"))
@@ -185,7 +186,7 @@ fun StylesSheet(state: EditorState, onDismiss: () -> Unit) {
                         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
                             DropdownMenuItem(
                                 text = { Text(tr("Copy into this file", "Скопировать в этот файл")) },
-                                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.LibraryAdd, null) },
+                                leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
                                 onClick = {
                                     menu = false
                                     if (state.document.styles.none { it.name == st.name && it.look == st.look })
