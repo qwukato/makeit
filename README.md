@@ -1,77 +1,80 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="112" alt="Makeit logo">
+<img src="docs/logo.svg" width="120" alt="noderaft logo">
 
-# Makeit
+# noderaft
 
 **Design interfaces on your phone. Finish them on your desktop.**
 
-A Figma-style design editor for Android and desktop, built with Material 3.
+A free design editor for Android and Windows, in the spirit of Figma, built with Material 3.
 
-[![Latest release](https://img.shields.io/github/v/release/qwukato/makeit?label=download&color=6750A4&style=flat-square)](https://github.com/qwukato/makeit/releases/latest)
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-B69DF8?style=flat-square&logo=android&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-10%2B-9A82DB?style=flat-square&logo=windows&logoColor=white)
-![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-Compose%20Multiplatform-4F378B?style=flat-square&logo=kotlin&logoColor=white)
+[![Download](https://img.shields.io/github/v/release/qwukato/makeit?label=download&color=684DAB&style=for-the-badge)](https://github.com/qwukato/makeit/releases/latest)
+[![Telegram](https://img.shields.io/badge/telegram-@noderaft-9A82DB?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/noderaft)
 
-[Download](https://github.com/qwukato/makeit/releases/latest) · [What's new](CHANGELOG.md) · [Build from source](#build-from-source)
+**[Download](https://github.com/qwukato/makeit/releases/latest)** &nbsp;·&nbsp; **[Telegram channel](https://t.me/noderaft)** &nbsp;·&nbsp; **[What’s new](CHANGELOG.md)**
 
 <br>
 
-<img src="docs/images/desktop-light.png" width="860" alt="Makeit on desktop">
+<img src="docs/images/hero.png" width="100%" alt="noderaft on desktop and phone">
 
 </div>
 
 <br>
 
-## What it is
+<table>
+<tr>
+<td width="33%" valign="top">
 
-Makeit is a vector design tool for screens, mockups and graphics. It is made for touch first, so it feels at
-home on a phone: pinch to zoom, long-press for actions, slide a finger through menus. It is just as fast with
-a mouse and keyboard and uses the shortcuts you already know from Figma.
+### Made for touch
 
-It runs fully offline. Your files stay on your device, and nobody needs an account.
+Pinch, pan and long-press work the way you expect on a phone. Hold a layer to see every action, and swipe up on the toolbar to open its properties.
+
+</td>
+<td width="33%" valign="top">
+
+### Feels like Figma
+
+You get frames, auto layout, components, constraints, boolean operations and point editing. The keyboard shortcuts are the ones you already know.
+
+</td>
+<td width="33%" valign="top">
+
+### Ready for hand-off
+
+Export PNG and SVG, or copy a layer as CSS. Dev mode turns any frame into a responsive web page that you can edit.
+
+</td>
+</tr>
+</table>
 
 <div align="center">
-<img src="docs/images/phone-editor.png" width="200" alt="Editor on a phone">&nbsp;
-<img src="docs/images/phone-properties.png" width="200" alt="Properties panel">&nbsp;
-<img src="docs/images/phone-layers.png" width="200" alt="Layers panel">&nbsp;
-<img src="docs/images/phone-home.png" width="200" alt="Your files">
+<img src="docs/images/phones.png" width="100%" alt="Files, editor, properties and layers on a phone">
 </div>
 
-## Highlights
+## What’s inside
 
-**Draw and edit**
-- Frames, shapes, text, pen and pencil, images, plus a library of ready-made shapes and icons
-- Point editing with handles, smart snapping and soft magnets, plus booleans, flatten and outline stroke
-- Skew and perspective, text on a path, text to vector, gradients on text and strokes
+| | |
+|---|---|
+| **Draw** | Frames, shapes, text, pen and pencil, images and photo fills, plus a library of shapes and icons |
+| **Edit vectors** | Points and handles, snapping magnets, booleans, flatten, outline stroke, text to vector |
+| **Lay out** | Auto layout, constraints, Figma-style alignment, smart guides, tidy up, fixed-size layers in groups |
+| **Style** | Solid and gradient fills, stacked effects, blend modes, reusable styles and a style library |
+| **Share** | Preset packs that send your styles and palettes to a friend as one file or a short code |
+| **Hand off** | PNG (1×–4×) and SVG export, SVG import and paste, CSS for any layer, HTML pages with a live preview |
+| **Stay current** | The app tells you when a new version is out and installs it in one tap |
 
-**Lay out**
-- Auto layout, constraints and Figma-style resizing of components
-- Smart guides with equal spacing, tidy up, align and distribute
-- Pages, a layer tree with drag and drop, multi-select, groups and masks
-
-**Style**
-- Solid, linear, radial and angular fills, stacked effects and blend modes
-- Saved styles, copy and paste style, recolouring of every colour in a selection
-- An eyedropper that picks real pixels
-
-**Hand off**
-- Export to PNG (1×–4×) and SVG; SVG import and paste
-- **Dev mode:** CSS for any layer, and any frame turned into a responsive HTML page you can edit in a
-  built-in code editor with a live preview
+Your designs stay on your device. noderaft needs no account and works offline.
 
 ## Download
 
-| Platform | File | |
-|---|---|---|
-| Android 8.0 and newer | `Makeit.apk` | [Latest release](https://github.com/qwukato/makeit/releases/latest) |
-| Windows 10 and newer | `Makeit-windows.msi` | [Latest release](https://github.com/qwukato/makeit/releases/latest) |
+| Platform | File |
+|---|---|
+| **Android** 8.0 and newer | [`noderaft.apk`](https://github.com/qwukato/makeit/releases/latest) |
+| **Windows** 10 and newer | [`noderaft-windows.msi`](https://github.com/qwukato/makeit/releases/latest) |
 
-Every push to `main` produces a new build. The release notes keep a short list of what changed.
+Once you have it installed, updates come to you inside the app: look under **Settings → Update**.
 
 ## Keyboard
-
-Shortcuts follow Figma, so most of them will already be in your hands:
 
 | | | | |
 |---|---|---|---|
@@ -82,17 +85,21 @@ Shortcuts follow Figma, so most of them will already be in your hands:
 
 The full list is under **⋮ → Keyboard shortcuts** in the app.
 
+## Community
+
+- News and previews: [**@noderaft**](https://t.me/noderaft) on Telegram
+- Author: [**@qwukato**](https://t.me/qwukato)
+- Found a bug? [Open an issue](https://github.com/qwukato/makeit/issues/new)
+
 ## Build from source
 
-Makeit is a single Kotlin codebase built with [Compose Multiplatform](https://www.jetbrains.com/compose-multiplatform/).
-Almost everything lives in `composeApp/src/commonMain`. The Android and desktop folders hold only a thin
-platform layer.
+noderaft is one Kotlin codebase built with [Compose Multiplatform](https://www.jetbrains.com/compose-multiplatform/). Almost all of it lives in `composeApp/src/commonMain`.
 
 ```bash
-./gradlew :composeApp:run                    # run on desktop
-./gradlew :composeApp:assembleRelease        # build the Android APK
-./gradlew :composeApp:packageDistributionForCurrentOS
-./gradlew :composeApp:desktopTest            # logic tests and screenshots
+./gradlew :composeApp:run                  # run on desktop
+./gradlew :composeApp:assembleRelease      # Android APK
+./gradlew :composeApp:packageMsi           # Windows installer
+./gradlew :composeApp:desktopTest          # tests and screenshots
 ```
 
 You need JDK 17 and the Android SDK (API 35).
@@ -100,7 +107,7 @@ You need JDK 17 and the Android SDK (API 35).
 <br>
 
 <div align="center">
-<img src="docs/images/desktop-dark.png" width="860" alt="Makeit in dark theme">
-<br><br>
-<sub>Made with care in Kotlin · Material 3 · Lavender</sub>
+<img src="docs/mark.svg" width="28" alt="">
+<br>
+<sub>noderaft · made with Kotlin and Material 3</sub>
 </div>
