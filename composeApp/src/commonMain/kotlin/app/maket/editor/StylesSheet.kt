@@ -123,7 +123,18 @@ fun StylesSheet(state: EditorState, onDismiss: () -> Unit) {
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        // Share this file's and the library's styles (with palettes) as one pack, or bring one in
+        var packMsg by remember { mutableStateOf<String?>(null) }
+        androidx.compose.runtime.LaunchedEffect(Unit) { StyleLibrary.ensure() }
+        PresetShareRow(
+            pack = { PaletteStore.ensure(); PresetPack(name = state.document.name + tr(" presets", " — пресеты"), styles = (state.document.styles + StyleLibrary.styles).distinctBy { it.name to it.look }, palettes = PaletteStore.palettes.filter { it.colors.isNotEmpty() }) },
+            onDone = { packMsg = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        androidx.compose.animation.AnimatedVisibility(packMsg != null) {
+            Text(packMsg ?: "", style = MaterialTheme.typography.bodySmall, color = colors.primary, modifier = Modifier.padding(horizontal = 24.dp))
+        }
+        Spacer(Modifier.height(8.dp))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(100.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -148,9 +159,43 @@ fun StylesSheet(state: EditorState, onDismiss: () -> Unit) {
                         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
                             DropdownMenuItem(text = { Text(tr("Rename", "Переименовать")) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; renaming = st })
                             DropdownMenuItem(
+                                text = { Text(tr("Add to library (all files)", "В библиотеку (для всех файлов)")) },
+                                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.LibraryAdd, null) },
+                                onClick = {
+                                    menu = false
+                                    state.toast(if (StyleLibrary.addAll(listOf(st)) > 0) tr("Added to the library", "Добавлено в библиотеку") else tr("Already in the library", "Уже в библиотеке"))
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(tr("Delete", "Удалить"), color = colors.error) },
                                 leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = colors.error) },
                                 onClick = { menu = false; state.deleteStyle(st.id) },
+                            )
+                        }
+                    }
+                }
+            }
+            val lib = StyleLibrary.styles.toList()
+            if (lib.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "libTitle") { SheetLabel(tr("Library · all files", "Библиотека · все файлы")) }
+                items(lib, key = { "lib" + it.id }) { st ->
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        StyleTile(st.name, st.look, enabled = hasSelection, onLongClick = { menu = true }) { state.applyLook(st.look) }
+                        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                            DropdownMenuItem(
+                                text = { Text(tr("Copy into this file", "Скопировать в этот файл")) },
+                                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.LibraryAdd, null) },
+                                onClick = {
+                                    menu = false
+                                    if (state.document.styles.none { it.name == st.name && it.look == st.look })
+                                        state.document = state.document.copy(styles = state.document.styles + st.copy(id = app.maket.model.newId()))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr("Remove from library", "Убрать из библиотеки"), color = colors.error) },
+                                leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = colors.error) },
+                                onClick = { menu = false; StyleLibrary.remove(st.id) },
                             )
                         }
                     }
@@ -187,7 +232,7 @@ private fun SheetLabel(text: String) {
 /** A look shown on a sample: a rounded square, or "Aa" for type styles. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StyleTile(title: String, look: Node, enabled: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun StyleTile(title: String, look: Node, enabled: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
     val cache = remember { ImageCache() }

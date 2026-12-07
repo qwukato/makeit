@@ -161,6 +161,8 @@ data class Node(
     val opacity: Float = 1f,
     val visible: Boolean = true,
     val locked: Boolean = false,
+    /** Keeps its size when the group or frame around it is resized; only its place follows. */
+    val fixedSize: Boolean = false,
     val fills: List<Fill> = emptyList(),
     val strokes: List<StrokeStyle> = emptyList(),
     val cornerRadius: Float = 0f,

@@ -39,6 +39,12 @@ expect suspend fun pickImageBytes(): ByteArray?
 /** Saves an exported file somewhere the user can find it. Returns a human readable location or null on failure. */
 expect fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
 
+/** Hands a file to the system share sheet (Telegram, mail…). False where there is none (desktop). */
+expect fun shareFile(fileName: String, bytes: ByteArray, mime: String): Boolean
+
+/** Opens the file saved by the last [exportFile] (its folder on desktop). False if there's nothing to open. */
+expect fun openLastExport(): Boolean
+
 /** Adds a gaussian blur to the paint (used for drop shadows). Returns false if the platform canvas can't blur. */
 expect fun applyBlur(paint: Paint, radius: Float): Boolean
 

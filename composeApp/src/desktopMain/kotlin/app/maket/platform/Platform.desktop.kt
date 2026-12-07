@@ -108,13 +108,28 @@ actual suspend fun pickImageBytes(): ByteArray? {
     }
 }
 
+private var lastExportFile: File? = null
+
+actual fun shareFile(fileName: String, bytes: ByteArray, mime: String): Boolean = false
+
+actual fun openLastExport(): Boolean {
+    val f = lastExportFile ?: return false
+    return runCatching {
+        val d = java.awt.Desktop.getDesktop()
+        // Show the file in its folder where the system can; otherwise open the folder
+        if (d.isSupported(java.awt.Desktop.Action.BROWSE_FILE_DIR)) d.browseFileDirectory(f) else d.open(f.parentFile)
+        true
+    }.getOrDefault(false)
+}
+
 actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String? = try {
     val home = File(System.getProperty("user.home"))
     val pictures = File(home, "Pictures")
     val dir = File(if (pictures.exists()) pictures else home, "Makeit").apply { mkdirs() }
     val f = File(dir, fileName)
     f.writeBytes(bytes)
-    f.absolutePath
+    lastExportFile = f
+    f.absolutePath.replace(home.absolutePath, "~")
 } catch (e: Throwable) {
     null
 }

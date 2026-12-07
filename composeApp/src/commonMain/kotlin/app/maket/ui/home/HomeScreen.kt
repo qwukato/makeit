@@ -1,5 +1,10 @@
 package app.maket.ui.home
 
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.NavigationBarItem
@@ -155,6 +160,13 @@ fun HomeScreen(
     var sort by remember { mutableStateOf(SortMode.RECENT) }
     var renaming by remember { mutableStateOf<DocumentMeta?>(null) }
     var deleting by remember { mutableStateOf<DocumentMeta?>(null) }
+    // Multi-select: long-press a file (or ⋮ → Select), then tap to add more
+    var selecting by remember { mutableStateOf(false) }
+    val picked = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var deletingMany by remember { mutableStateOf(false) }
+    fun endSelect() { selecting = false; picked.clear() }
+    app.maket.platform.PlatformBackHandler(selecting) { endSelect() }
+    LaunchedEffect(docs) { picked.retainAll(docs.map { it.id }.toSet()) }
     val thumbs = remember { mutableStateMapOf<String, Document?>() }
     val grid = rememberLazyGridState()
     val sorted = when (sort) {
@@ -162,7 +174,22 @@ fun HomeScreen(
         SortMode.NAME -> docs.sortedBy { it.name.lowercase() }
     }
 
-    val fabExpanded by remember { androidx.compose.runtime.derivedStateOf { grid.firstVisibleItemIndex < 2 } }
+    // The FAB folds when you scroll down and opens when you scroll back up (or reach the top) —
+    // by direction, so it never flickers at a threshold
+    var fabExpanded by remember { mutableStateOf(true) }
+    val fabScroll = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y < -6f) fabExpanded = false
+                else if (available.y > 6f) fabExpanded = true
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(grid) {
+        androidx.compose.runtime.snapshotFlow { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < 24 }
+            .collect { if (it) fabExpanded = true }
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth >= 600.dp
     Row(Modifier.fillMaxSize()) {
@@ -171,7 +198,7 @@ fun HomeScreen(
         modifier = Modifier.weight(1f),
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         bottomBar = { if (!wide) HomeNavBar(tab) { tab = it } },
-        floatingActionButton = { HomeFab(tab == 0 && !wide, fabExpanded) { Haptics.play(Haptic.CLICK); creating = true } },
+        floatingActionButton = { HomeFab(tab == 0 && !wide && !selecting, fabExpanded) { Haptics.play(Haptic.CLICK); creating = true } },
     ) { outer ->
     androidx.compose.animation.AnimatedContent(
         targetState = tab,
@@ -184,17 +211,20 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
     ) { t ->
     when (t) {
-    1 -> ResourcesTab(bottom = outer.calculateBottomPadding())
+    1 -> ResourcesTab(bottom = outer.calculateBottomPadding(), onCreate = onCreate)
     2 -> app.maket.ui.settings.SettingsScreen(settings, onSettingsChange, onBack = null, bottomPadding = outer.calculateBottomPadding())
     else ->
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+            modifier = Modifier.nestedScroll(fabScroll).nestedScroll(scroll.nestedScrollConnection),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             // Same Pixel header as Settings: the big title slides up into the bar as you scroll
             topBar = {
                 app.maket.ui.components.PixelTopBar("Makeit", null, scroll) {
                     IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
+                    if (docs.isNotEmpty()) IconButton(onClick = { Haptics.play(Haptic.TICK); selecting = true }) {
+                        Icon(Icons.Outlined.Checklist, tr("Select files", "Выбрать файлы"))
+                    }
                 }
             },
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
@@ -242,7 +272,67 @@ fun HomeScreen(
                             onRename = { renaming = meta },
                             onDuplicate = { onDuplicate(meta.id) },
                             onDelete = { deleting = meta },
+                            selecting = selecting,
+                            picked = meta.id in picked,
+                            onToggle = { if (meta.id in picked) picked.remove(meta.id) else picked.add(meta.id) },
+                            onStartSelect = { selecting = true; if (meta.id !in picked) picked.add(meta.id) },
                         )
+                    }
+                }
+            }
+        }
+
+        // Selection bar over the header
+        androidx.compose.animation.AnimatedVisibility(
+            selecting, Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(Motion.effects()) + androidx.compose.animation.slideInVertically(Motion.smooth()) { -it / 2 },
+            exit = fadeOut(Motion.effects()) + androidx.compose.animation.slideOutVertically(Motion.smooth()) { -it / 2 },
+        ) {
+            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { endSelect() }) { Icon(Icons.Outlined.Close, tr("Done", "Готово")) }
+                    androidx.compose.animation.AnimatedContent(picked.size, label = "picked") { n ->
+                        Text(
+                            if (n == 0) tr("Select files", "Выберите файлы") else tr("$n selected", "Выбрано: $n"),
+                            style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    val all = picked.size == docs.size && docs.isNotEmpty()
+                    androidx.compose.material3.TextButton(onClick = {
+                        Haptics.play(Haptic.TICK)
+                        if (all) picked.clear() else { picked.clear(); picked.addAll(sorted.map { it.id }) }
+                    }) { Text(if (all) tr("Clear", "Снять всё") else tr("Select all", "Выбрать все")) }
+                }
+            }
+        }
+        // Actions for the selection, floating at the bottom
+        androidx.compose.animation.AnimatedVisibility(
+            selecting, Modifier.align(Alignment.BottomCenter).padding(bottom = outer.calculateBottomPadding() + 16.dp),
+            enter = fadeIn(Motion.effects()) + androidx.compose.animation.slideInVertically(Motion.smooth()) { it },
+            exit = fadeOut(Motion.effects()) + androidx.compose.animation.slideOutVertically(Motion.smooth()) { it },
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 6.dp,
+            ) {
+                Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = { Haptics.play(Haptic.CONFIRM); picked.toList().forEach(onDuplicate); endSelect() },
+                        enabled = picked.isNotEmpty(), modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Duplicate", "Дублировать"))
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = { Haptics.play(Haptic.CLICK); deletingMany = true },
+                        enabled = picked.isNotEmpty(), modifier = Modifier.height(48.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                    ) {
+                        Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Delete", "Удалить"))
                     }
                 }
             }
@@ -260,6 +350,16 @@ fun HomeScreen(
     if (creating) NewDesignChooser(onDismiss = { creating = false }, onExample = { creating = false; onOpenExample() }) { creating = false; onCreate(it) }
     renaming?.let { m ->
         RenameDialog(tr("Rename file", "Переименовать файл"), m.name, onConfirm = { onRename(m.id, it); renaming = null }, onDismiss = { renaming = null })
+    }
+    if (deletingMany) {
+        val n = picked.size
+        ConfirmDialog(
+            tr("Delete $n files?", "Удалить файлы ($n)?"),
+            tr("They will be deleted permanently.", "Они будут удалены без возможности восстановления."),
+            tr("Delete", "Удалить"),
+            onConfirm = { picked.toList().forEach(onDelete); deletingMany = false; endSelect() },
+            onDismiss = { deletingMany = false },
+        )
     }
     deleting?.let { m ->
         ConfirmDialog(
@@ -509,57 +609,70 @@ private fun TemplatePreview(kind: TemplateKind) {
 
 /** File card with concentric corners: outer 24dp, 8dp inset, inner 16dp. */
 @Composable
-private fun DocCard(meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun DocCard(
+    meta: DocumentMeta, doc: Document?, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
+    selecting: Boolean = false, picked: Boolean = false, onToggle: () -> Unit = {}, onStartSelect: () -> Unit = {},
+) {
     var menu by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
+    // Picked: the preview shrinks a little inside a tinted card, like the system gallery
+    val inset by androidx.compose.animation.core.animateDpAsState(if (picked) 10.dp else 0.dp, Motion.smooth(), label = "pick")
+    val cardBg by androidx.compose.animation.animateColorAsState(if (picked) colors.secondaryContainer else colors.surfaceBright, label = "pickbg")
     Column(
         Modifier
             .fillMaxWidth()
             .pressScale(interaction, 0.97f)
             .clip(RoundedCornerShape(24.dp))
-            .background(colors.surfaceBright)
+            .background(cardBg)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),
-                onClick = onOpen,
-                onLongClick = { Haptics.play(Haptic.LONG_PRESS); menu = true },
+                onClick = { if (selecting) { Haptics.play(Haptic.TICK); onToggle() } else onOpen() },
+                onLongClick = { Haptics.play(Haptic.LONG_PRESS); if (selecting) onToggle() else onStartSelect() },
             )
             .padding(8.dp),
     ) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1.1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (doc != null) Thumbnail(doc) else MaketMark(28.dp, colors.outlineVariant)
+        Box(Modifier.fillMaxWidth().aspectRatio(1.1f)) {
+            Box(
+                Modifier.fillMaxSize().padding(inset).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (doc != null) Thumbnail(doc) else MaketMark(28.dp, colors.outlineVariant)
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                selecting, Modifier.align(Alignment.TopStart).padding(6.dp),
+                enter = androidx.compose.animation.scaleIn(Motion.smooth()) + fadeIn(), exit = androidx.compose.animation.scaleOut(Motion.smooth()) + fadeOut(),
+            ) {
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape)
+                        .background(if (picked) colors.primary else colors.surface.copy(alpha = 0.85f))
+                        .then(if (picked) Modifier else Modifier.border(2.dp, colors.outline, CircleShape)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (picked) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = colors.onPrimary)
+                }
+            }
         }
         Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(meta.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(ago(meta.updatedAt), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
             }
-            Box {
-                val slide = app.maket.ui.components.rememberDragMenuState()
-                IconButton(
-                    onClick = { menu = true },
-                    modifier = Modifier.size(40.dp).slideToMenu(slide, { menu = true }, { menu = false }, holdOnly = true),
-                ) { Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом"), Modifier.size(20.dp)) }
+            if (!selecting) Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.MoreVert, tr("File actions", "Действия с файлом"), Modifier.size(20.dp))
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
-                    app.maket.ui.components.DragMenuScope(slide) {
-                        androidx.compose.foundation.layout.Column {
-                            listOf(
-                                tr("Open", "Открыть") to onOpen, tr("Rename", "Переименовать") to onRename,
-                                tr("Duplicate", "Дублировать") to onDuplicate, tr("Delete", "Удалить") to onDelete,
-                            ).forEach { (label, go) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) }, onClick = { menu = false; go() },
-                                    modifier = Modifier.slideTarget(label) { go() },
-                                )
-                            }
-                        }
+                    listOf(
+                        tr("Open", "Открыть") to onOpen, tr("Rename", "Переименовать") to onRename,
+                        tr("Duplicate", "Дублировать") to onDuplicate, tr("Select", "Выбрать") to onStartSelect,
+                        tr("Delete", "Удалить") to onDelete,
+                    ).forEach { (label, go) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() })
                     }
                 }
-            }
+            } else Spacer(Modifier.size(40.dp))
         }
     }
 }
@@ -765,14 +878,27 @@ private fun HomeFab(visible: Boolean, expanded: Boolean, onClick: () -> Unit) {
         enter = androidx.compose.animation.scaleIn(Motion.smooth()) + fadeIn(Motion.effects()),
         exit = androidx.compose.animation.scaleOut(Motion.smooth()) + fadeOut(Motion.effects()),
     ) {
-        ExtendedFloatingActionButton(
-            onClick = onClick,
-            icon = { Icon(Icons.Outlined.Add, null) },
-            text = { Text(tr("New design", "Новый дизайн")) },
-            expanded = expanded,
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+        // Own extended FAB: the label folds with one critically damped spring (no overshoot, no jump in height)
+        val colors = MaterialTheme.colorScheme
+        val fold = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 1f, stiffness = 500f)
+        androidx.compose.material3.Surface(
+            onClick = onClick, shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
+            shadowElevation = 6.dp,
+        ) {
+            Row(Modifier.height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Add, tr("New design", "Новый дизайн"))
+                AnimatedVisibility(
+                    expanded,
+                    enter = androidx.compose.animation.expandHorizontally(fold, expandFrom = Alignment.Start) + fadeIn(androidx.compose.animation.core.tween(160, delayMillis = 60)),
+                    exit = androidx.compose.animation.shrinkHorizontally(fold, shrinkTowards = Alignment.Start) + fadeOut(androidx.compose.animation.core.tween(90)),
+                ) {
+                    Text(
+                        tr("New design", "Новый дизайн"), style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

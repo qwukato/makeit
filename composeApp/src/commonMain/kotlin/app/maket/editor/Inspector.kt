@@ -2232,6 +2232,7 @@ private fun ExportBody(state: EditorState) {
                     val groups = if (single) listOf(targets) else targets.map { listOf(it) }
                     var saved = 0
                     var where: String? = null
+                    var lastName = ""
                     groups.forEach { group ->
                         val bytes = when (format) {
                             ExportFormat.PNG -> renderPng(group, doc, pageNodes, measurer, state.imageCache, scale)
@@ -2240,10 +2241,12 @@ private fun ExportBody(state: EditorState) {
                         val base = (if (group.size == 1) group[0].name else doc.name).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "Makeit" }
                         val suffix = if (format == ExportFormat.PNG && scale != 1f) " @${scale.toInt()}x" else ""
                         val loc = withContext(ioDispatcher) { exportFile("$base$suffix.${format.ext}", bytes, format.mime) }
-                        if (loc != null) { saved++; where = loc }
+                        if (loc != null) { saved++; where = loc; lastName = "$base$suffix.${format.ext}" }
                     }
-                    if (saved > 0) Haptics.play(Haptic.CONFIRM)
-                    state.toast(if (saved > 0) tr("Saved to $where", "Сохранено: $where") else tr("Export failed", "Не удалось экспортировать"))
+                    if (saved > 0) {
+                        Haptics.play(Haptic.CONFIRM)
+                        state.exportDone = (if (saved == 1) lastName else tr("$saved files", "Файлов: $saved")) to (where ?: "")
+                    } else state.toast(tr("Export failed", "Не удалось экспортировать"))
                 }
             },
         ) {

@@ -441,7 +441,7 @@ fun List<Node>.applyConstraints(old: Node, new: Node): List<Node> {
                 1 -> (n0 + nSize - after - size) to size
                 2 -> (n0 + before) to max(1f, nSize - before - after)
                 3 -> (n0 + nSize / 2f + (pos + size / 2f - (o0 + oSize / 2f)) - size / 2f) to size
-                4 -> (n0 + before * s) to size * s
+                4 -> if (k.fixedSize) (n0 + (before + size / 2f) * s - size / 2f) to size else (n0 + before * s) to size * s
                 else -> (n0 + before) to size
             }
         }
@@ -465,6 +465,38 @@ fun List<Node>.applyConstraints(old: Node, new: Node): List<Node> {
         }
     }
     return list
+}
+
+/**
+ * Scales the layers [ids] from [old] to [new] as a group would, except layers marked [Node.fixedSize]:
+ * they (with everything inside them) keep their size and only move, their centre following the group.
+ */
+fun List<Node>.scaleKeepingFixed(ids: Set<String>, old: Rect, new: Rect): List<Node> {
+    val byId = associateBy { it.id }
+    fun underFixed(n: Node): Node? {
+        var cur: Node? = n
+        var top: Node? = null
+        while (cur != null && cur.id in ids) {
+            if (cur.fixedSize) top = cur
+            cur = cur.parentId?.let { byId[it] }
+        }
+        return top
+    }
+    val sx = if (old.width > 0.0001f) new.width / old.width else 1f
+    val sy = if (old.height > 0.0001f) new.height / old.height else 1f
+    val shift = HashMap<String, Offset>()
+    return map { n ->
+        if (n.id !in ids || n.type == NodeType.GROUP) return@map n
+        val f = underFixed(n)
+        if (f == null) n.scaledInto(old, new)
+        else {
+            val d = shift.getOrPut(f.id) {
+                val c = f.center()
+                Offset(new.left + (c.x - old.left) * sx - c.x, new.top + (c.y - old.top) * sy - c.y)
+            }
+            n.copy(x = n.x + d.x, y = n.y + d.y)
+        }
+    }
 }
 
 /** Turns layers (with their own rotation) around [pivot]. */

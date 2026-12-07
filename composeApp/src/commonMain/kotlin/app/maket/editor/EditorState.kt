@@ -210,6 +210,8 @@ class EditorState(initial: Document) {
     var htmlPreviewId by mutableStateOf<String?>(null)
     /** Dev mode code editor: layer id, and whether it edits the frame's HTML page (else the layer's CSS). */
     var codeEditor by mutableStateOf<Pair<String, Boolean>?>(null)
+    /** The "exported" card: what was saved and where. */
+    var exportDone by mutableStateOf<Pair<String, String>?>(null)
     /** Bulk rename of the selection is open. */
     var renamingMany by mutableStateOf(false)
     /** Corner highlighted in the Corners section (per-corner radius). */
@@ -1258,8 +1260,7 @@ class EditorState(initial: Document) {
             val newBox = Rect(origin.x + nl, origin.y + nt, origin.x + nl + nw, origin.y + nt + nh)
             val all = mutableSetOf<String>()
             dragIds.forEach { all += it; all += dragStartNodes.descendantIds(it) }
-            val list = dragStartNodes.map { if (it.id in all && it.type != NodeType.GROUP) it.scaledInto(resizeBox, newBox) else it }
-            setNodes(list.normalizeGroups())
+            setNodes(dragStartNodes.scaleKeepingFixed(all, resizeBox, newBox).normalizeGroups())
         }
     }
 
@@ -2027,6 +2028,14 @@ class EditorState(initial: Document) {
         val names = ordered.mapIndexed { i, n -> n.id to (if ('#' in p) p.replace("#", "${i + 1}") else if (ordered.size == 1) p else "$p ${i + 1}") }.toMap()
         commit(nodes.map { n -> names[n.id]?.let { n.copy(name = it) } ?: n })
         toast(tr("Renamed ${ordered.size}", "Переименовано: ${ordered.size}"))
+    }
+
+    /** Turns "fixed size inside groups and frames" on or off for the selection. */
+    fun toggleFixedSize() {
+        val on = selectedNodes.any { !it.fixedSize }
+        updateSelected { it.copy(fixedSize = on) }
+        toast(if (on) tr("Size locked: resizing the group only moves it", "Размер закреплён: при растягивании группы слой только двигается")
+        else tr("Size follows the group again", "Размер снова меняется вместе с группой"))
     }
 
     /** Figma's Shift+X: the fill becomes the stroke and the stroke the fill. */

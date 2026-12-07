@@ -1,5 +1,8 @@
 package app.maket
 
+import app.maket.model.scaleKeepingFixed
+import app.maket.editor.toCode
+import app.maket.editor.toJson
 import app.maket.model.rotateSubtree
 import app.maket.model.descendantIds
 import app.maket.editor.insertLibraryItem
@@ -689,5 +692,28 @@ class EditorLogicTest {
         val nb = s.nodeMap.getValue("b")
         assertTrue(na.fills.isEmpty()); assertEquals(0xFFFF0000, na.strokes.single().color)
         assertEquals(0xFF00FF00, nb.fills.single().color); assertTrue(nb.strokes.isEmpty())
+    }
+
+    @Test
+    fun fixedSizeLayersOnlyMoveWhenGroupScales() {
+        val g = app.maket.model.Node("g", NodeType.GROUP, "G", null, 0f, 0f, 200f, 100f)
+        val bar = app.maket.model.Node("bar", NodeType.RECT, "Bar", "g", 0f, 40f, 200f, 20f)
+        val dot = app.maket.model.Node("dot", NodeType.ELLIPSE, "Dot", "g", 90f, 40f, 20f, 20f, fixedSize = true)
+        val list = listOf(g, bar, dot).scaleKeepingFixed(setOf("g", "bar", "dot"), androidx.compose.ui.geometry.Rect(0f, 0f, 200f, 100f), androidx.compose.ui.geometry.Rect(0f, 0f, 400f, 100f))
+        val b = list.first { it.id == "bar" }
+        val d = list.first { it.id == "dot" }
+        assertEquals(400f, b.w, 0.01f)
+        assertEquals(20f, d.w, 0.01f)
+        assertEquals(200f, d.x + d.w / 2f, 0.01f) // centre follows the group
+    }
+
+    @Test
+    fun presetPackRoundTrip() {
+        val look = app.maket.model.Node("look", NodeType.RECT, "L", null, 0f, 0f, 10f, 10f, fills = listOf(app.maket.model.Fill(0xFF6750A4)), cornerRadius = 12f)
+        val pack = app.maket.editor.PresetPack(name = "Mine", styles = listOf(app.maket.model.SavedStyle("1", "Card", look)), palettes = listOf(app.maket.editor.UserPalette("P", listOf(0xFF000000, 0xFFFFFFFF))))
+        val fromCode = app.maket.editor.parsePresetPack("Hey, take this: " + pack.toCode() + " enjoy")
+        assertEquals(pack, fromCode)
+        assertEquals(pack, app.maket.editor.parsePresetPack(pack.toJson()))
+        assertEquals(null, app.maket.editor.parsePresetPack("hello"))
     }
 }

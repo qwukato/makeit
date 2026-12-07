@@ -138,6 +138,35 @@ actual suspend fun pickImageBytes(): ByteArray? {
     }
 }
 
+private var lastExport: Pair<android.net.Uri, String>? = null
+
+actual fun shareFile(fileName: String, bytes: ByteArray, mime: String): Boolean = runCatching {
+    val ctx = AndroidBridge.appContext
+    val dir = File(ctx.cacheDir, "shared").apply { mkdirs() }
+    val f = File(dir, fileName)
+    f.writeBytes(bytes)
+    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    true
+}.getOrDefault(false)
+
+actual fun openLastExport(): Boolean {
+    val (uri, mime) = lastExport ?: return false
+    return runCatching {
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        AndroidBridge.appContext.startActivity(android.content.Intent.createChooser(i, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+}
+
 actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String? {
     val ctx = AndroidBridge.appContext
     val isImage = mime.startsWith("image/png")
@@ -153,7 +182,9 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
             }
             val uri = ctx.contentResolver.insert(collection, values) ?: return null
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
-            if (isImage) "Галерея › Pictures/Makeit" else "Загрузки › Makeit"
+            lastExport = uri to mime
+            if (isImage) app.maket.ui.tr("Gallery › Pictures/Makeit", "Галерея › Pictures/Makeit")
+            else app.maket.ui.tr("Downloads › Makeit", "Загрузки › Makeit")
         } else {
             val dir = File(ctx.getExternalFilesDir(null), "Makeit").apply { mkdirs() }
             val f = File(dir, fileName)

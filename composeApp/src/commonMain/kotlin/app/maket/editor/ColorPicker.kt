@@ -154,6 +154,12 @@ object PaletteStore {
         save()
     }
 
+    fun addPalette(p: UserPalette) {
+        ensure()
+        palettes += p
+        save()
+    }
+
     fun rename(index: Int, name: String) {
         val p = palettes.getOrNull(index) ?: return
         if (name.isBlank()) return

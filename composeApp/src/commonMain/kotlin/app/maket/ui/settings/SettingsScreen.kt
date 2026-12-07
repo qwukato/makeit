@@ -171,7 +171,7 @@ fun SettingsScreen(
                 SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("About", "О приложении")) {
                     item {
                         SegmentedItem(
-                            "Makeit 1.3",
+                            "Makeit 1.4",
                             supporting = tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК."),
                             leading = { MaketLogo(40.dp) },
                         )

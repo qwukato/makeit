@@ -2,6 +2,18 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.4.0
+
+- **Share presets with friends:** pack your styles and palettes into one file or a short code, and import a
+  friend's pack in one tap
+- **Style library:** styles you keep in the library work in every file
+- **Select several files** on the home screen to delete or duplicate them together
+- **Fixed size in group:** a layer can keep its size while the group around it stretches
+- **Export card:** shows what was saved and where, with an Open button
+- **Resources tab:** font pairings, ready-made palettes, frame sizes you can start from, and a quick guide
+- The "New design" button folds smoothly as you scroll
+- Menus on the home screen open with a tap only
+
 ## 1.3.0
 
 - **New look:** a new logo and app icon
