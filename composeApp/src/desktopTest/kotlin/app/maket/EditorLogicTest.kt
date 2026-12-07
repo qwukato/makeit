@@ -711,9 +711,14 @@ class EditorLogicTest {
     fun presetPackRoundTrip() {
         val look = app.maket.model.Node("look", NodeType.RECT, "L", null, 0f, 0f, 10f, 10f, fills = listOf(app.maket.model.Fill(0xFF6750A4)), cornerRadius = 12f)
         val pack = app.maket.editor.PresetPack(name = "Mine", styles = listOf(app.maket.model.SavedStyle("1", "Card", look)), palettes = listOf(app.maket.editor.UserPalette("P", listOf(0xFF000000, 0xFFFFFFFF))))
-        val fromCode = app.maket.editor.parsePresetPack("Hey, take this: " + pack.toCode() + " enjoy")
-        assertEquals(pack, fromCode)
-        assertEquals(pack, app.maket.editor.parsePresetPack(pack.toJson()))
+        val code = pack.toCode()
+        assertTrue(code.length < 160, "code is short: ${code.length}")
+        val fromCode = app.maket.editor.parsePresetPack("Hey, take this: " + code + " enjoy")!!
+        assertEquals("Card", fromCode.styles.single().name)
+        assertEquals(look.fills, fromCode.styles.single().look.fills)
+        assertEquals(12f, fromCode.styles.single().look.cornerRadius)
+        assertEquals(pack.palettes, fromCode.palettes)
+        assertEquals(fromCode, app.maket.editor.parsePresetPack(pack.toJson()))
         assertEquals(null, app.maket.editor.parsePresetPack("hello"))
     }
 

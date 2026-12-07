@@ -182,6 +182,7 @@ import app.maket.ui.components.NumberField
 import app.maket.ui.components.TipIconButton
 import app.maket.ui.components.TipToggleButton
 import app.maket.ui.icons.MaketIcons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import app.maket.ui.pressScale
 import app.maket.ui.tr
 import kotlinx.coroutines.launch
@@ -231,7 +232,7 @@ fun Section.title(n: Node?): String = when (this) {
     Section.CODE -> tr("Code", "Код")
     Section.DISTORT -> tr("Skew", "Наклон")
     Section.STROKE -> tr("Stroke", "Обводка")
-    Section.LAYOUT -> tr("Size", "Размер")
+    Section.LAYOUT -> tr("Position", "Позиция")
     Section.CORNERS -> tr("Corners", "Углы")
     Section.OPACITY -> tr("Layer", "Слой")
     Section.EFFECTS -> tr("Effects", "Эффекты")
@@ -1437,6 +1438,24 @@ private fun TextBody(state: EditorState, n: Node) {
 private fun LayoutBody(state: EditorState, n: Node, count: Int) {
     val b = state.selectionBounds
     val single = count == 1 && n.type != NodeType.GROUP
+    // Figma's alignment row: one layer lines up inside its frame or group, several line up with each other
+    val canAlign = count >= 2 || n.parentId != null
+    Text(
+        if (count >= 2) tr("Align selection", "Выровнять выделенное") else tr("Align in parent", "Выровнять в родителе"),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = H),
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = H), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        app.maket.ui.components.ConnectedIcons(listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.AlignHorizontalLeft, tr("Align left", "По левому краю"), enabled = canAlign, onClick = { state.align(AlignOp.LEFT) }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.AlignHorizontalCenter, tr("Align horizontal centers", "По центру по горизонтали"), enabled = canAlign, onClick = { state.align(AlignOp.HCENTER) }),
+            app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.AlignHorizontalRight, tr("Align right", "По правому краю"), enabled = canAlign, onClick = { state.align(AlignOp.RIGHT) }),
+        ), Modifier.weight(1f), height = 40.dp)
+        app.maket.ui.components.ConnectedIcons(listOf(
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.AlignVerticalTop, tr("Align top", "По верхнему краю"), enabled = canAlign, onClick = { state.align(AlignOp.TOP) }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.AlignVerticalCenter, tr("Align vertical centers", "По центру по вертикали"), enabled = canAlign, onClick = { state.align(AlignOp.VCENTER) }),
+            app.maket.ui.components.ConnectedIcon(Icons.Outlined.AlignVerticalBottom, tr("Align bottom", "По нижнему краю"), enabled = canAlign, onClick = { state.align(AlignOp.BOTTOM) }),
+        ), Modifier.weight(1f), height = 40.dp)
+    }
     FieldRow {
         NumberField("X", if (single) n.x else b?.left ?: 0f, { state.setGeometry(x = it) }, Modifier.weight(1f))
         NumberField("Y", if (single) n.y else b?.top ?: 0f, { state.setGeometry(y = it) }, Modifier.weight(1f))
@@ -1871,6 +1890,24 @@ private fun Effect.summary(): String = when (type) {
 /** Figma-style effect stack: add any number of shadows, blurs and noise, each in its own collapsible card. */
 @Composable
 private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
+    // Styles live next to effects: a saved look brings fill, stroke, effects and corners together
+    Surface(
+        onClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.CLICK); state.stylesOpen = true },
+        shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(tr("Styles", "Стили"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(
+                    tr("Fill, stroke, effects and corners in one tap", "Заливка, обводка, эффекты и углы — одним нажатием"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                )
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
     val list = n.allEffects()
     var open by remember(n.id) { mutableStateOf(if (list.isEmpty()) -1 else list.lastIndex) }
     fun update(key: String?, f: (List<Effect>) -> List<Effect>) {

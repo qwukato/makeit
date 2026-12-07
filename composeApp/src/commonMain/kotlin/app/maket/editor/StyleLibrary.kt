@@ -1,6 +1,7 @@
 package app.maket.editor
 
 import app.maket.model.SavedStyle
+import app.maket.model.Node
 import app.maket.ui.tr
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
@@ -74,23 +75,38 @@ object StyleLibrary {
     }
 }
 
-private const val CODE_PREFIX = "makeit-presets:"
+private const val CODE_PREFIX = "nr:"
+private const val OLD_PREFIX = "makeit-presets:"
+
+/** Only what a style carries (paint, strokes, effects, corners, type) — no position, points or names. */
+fun Node.styleOnly(): Node = Node(
+    id = "s", type = type, name = "",
+    fills = fills, strokes = strokes, effects = effects, shadow = shadow, opacity = opacity, blend = blend,
+    cornerRadius = cornerRadius, cornerRadii = cornerRadii,
+    fontSize = fontSize, fontWeight = fontWeight, italic = italic, font = font, fontFamily = fontFamily,
+    letterSpacing = letterSpacing, lineHeight = lineHeight, textDecoration = textDecoration, textCase = textCase, textAlign = textAlign,
+)
+
+/** The pack trimmed to what matters, so files and codes stay small. */
+private fun PresetPack.trimmed() = copy(styles = styles.map { it.copy(id = "", look = it.look.styleOnly()) })
 
 /** The pack as JSON — what the shared file holds. */
-fun PresetPack.toJson(): String = app.maket.data.Repository.json.encodeToString(PresetPack.serializer(), this)
+fun PresetPack.toJson(): String = app.maket.data.Repository.json.encodeToString(PresetPack.serializer(), trimmed())
 
-/** The pack as one line of text, safe to paste into any chat. */
+/** The pack as one short line of text (compressed), safe to paste into any chat. */
 @OptIn(ExperimentalEncodingApi::class)
-fun PresetPack.toCode(): String = CODE_PREFIX + Base64.UrlSafe.encode(toJson().encodeToByteArray()).trimEnd('=')
+fun PresetPack.toCode(): String =
+    CODE_PREFIX + Base64.UrlSafe.encode(app.maket.platform.deflateBytes(toJson().encodeToByteArray())).trimEnd('=')
 
 /** Reads a pack from a shared file or pasted text (a code, or the JSON itself); null if it isn't one. */
 @OptIn(ExperimentalEncodingApi::class)
 fun parsePresetPack(text: String): PresetPack? {
     val t = text.trim()
-    val json = Regex("${Regex.escape(CODE_PREFIX)}([A-Za-z0-9_-]+)").find(t)?.groupValues?.get(1)?.let { code ->
-        val padded = code + "=".repeat((4 - code.length % 4) % 4)
-        runCatching { Base64.UrlSafe.decode(padded).decodeToString() }.getOrNull()
-    } ?: t.takeIf { it.startsWith("{") }
+    fun b64(code: String) = runCatching { Base64.UrlSafe.decode(code + "=".repeat((4 - code.length % 4) % 4)) }.getOrNull()
+    val json = Regex("(?<![A-Za-z0-9])${Regex.escape(CODE_PREFIX)}([A-Za-z0-9_-]+)").find(t)?.groupValues?.get(1)
+        ?.let { b64(it) }?.let { app.maket.platform.inflateBytes(it) }?.decodeToString()
+        ?: Regex("${Regex.escape(OLD_PREFIX)}([A-Za-z0-9_-]+)").find(t)?.groupValues?.get(1)?.let { b64(it) }?.decodeToString()
+        ?: t.takeIf { it.startsWith("{") }
     return json?.let { runCatching { app.maket.data.Repository.json.decodeFromString(PresetPack.serializer(), it) }.getOrNull() }
         ?.takeIf { it.format == "makeit-presets" }
 }
@@ -107,7 +123,7 @@ fun importPresetPack(p: PresetPack): PackImport {
 }
 
 /** File name for sharing: "Makeit presets.json". */
-fun presetFileName(name: String) = (name.ifBlank { "Makeit presets" }).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim() + ".json"
+fun presetFileName(name: String) = (name.ifBlank { "noderaft presets" }).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim() + ".json"
 
 /**
  * Share / import controls for preset packs: a connected row — Share (system share sheet, or a saved file on
@@ -119,7 +135,7 @@ fun PresetShareRow(pack: () -> PresetPack, onDone: (String) -> Unit, modifier: a
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     fun take(text: String?) {
         val p = text?.let { parsePresetPack(it) }
-        if (p == null) { onDone(tr("This isn’t a Makeit preset pack", "Это не набор пресетов Makeit")); return }
+        if (p == null) { onDone(tr("This isn’t a noderaft preset pack", "Это не набор пресетов noderaft")); return }
         val r = importPresetPack(p)
         app.maket.ui.Haptics.play(if (r.empty) app.maket.ui.Haptic.TICK else app.maket.ui.Haptic.CONFIRM)
         onDone(r.describe())

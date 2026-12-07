@@ -127,3 +127,9 @@ expect suspend fun httpGetText(url: String): String?
  * on desktop opens the installer's download in the browser.
  */
 expect suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit): Boolean
+
+/** Raw DEFLATE (for short share codes). */
+expect fun deflateBytes(data: ByteArray): ByteArray
+
+/** Undoes [deflateBytes]; null if the data is broken. */
+expect fun inflateBytes(data: ByteArray): ByteArray?

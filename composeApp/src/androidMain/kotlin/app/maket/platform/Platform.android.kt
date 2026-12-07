@@ -540,3 +540,29 @@ actual suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit):
         true
     }.getOrDefault(false)
 }
+
+actual fun deflateBytes(data: ByteArray): ByteArray {
+    val d = java.util.zip.Deflater(9, true)
+    d.setInput(data)
+    d.finish()
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(4096)
+    while (!d.finished()) out.write(buf, 0, d.deflate(buf))
+    d.end()
+    return out.toByteArray()
+}
+
+actual fun inflateBytes(data: ByteArray): ByteArray? = runCatching {
+    val i = java.util.zip.Inflater(true)
+    i.setInput(data)
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(4096)
+    var guard = 0
+    while (!i.finished() && guard++ < 100_000) {
+        val n = i.inflate(buf)
+        if (n == 0 && (i.needsInput() || i.needsDictionary())) break
+        out.write(buf, 0, n)
+    }
+    i.end()
+    out.toByteArray()
+}.getOrNull()

@@ -73,32 +73,56 @@ private fun Long.svgColor(): String {
     val r = (this shr 16) and 0xFF
     val g = (this shr 8) and 0xFF
     val b = this and 0xFF
-    return "#" + listOf(r, g, b).joinToString("") { it.toString(16).padStart(2, '0') }
+    val hex = listOf(r, g, b).map { it.toString(16).padStart(2, '0') }
+    // #aabbcc → #abc: same colour, shorter file
+    return if (hex.all { it[0] == it[1] }) "#" + hex.joinToString("") { it.substring(0, 1) } else "#" + hex.joinToString("")
 }
 
 private fun Long.svgAlpha(): Float = ((this shr 24) and 0xFF) / 255f
 
-private fun Float.s(): String = fmt(this)
+/** Shortest exact form: 0.5 → .5, -0.25 → -.25, 12 → 12. */
+private fun Float.s(): String = fmt(this).let { t ->
+    when {
+        t.startsWith("0.") -> t.substring(1)
+        t.startsWith("-0.") -> "-" + t.substring(2)
+        t == "-0" -> "0"
+        else -> t
+    }
+}
 
 private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
 private fun pathData(n: Node): String {
+    // Compact path syntax: no spaces around commands, none before a minus sign
     val sb = StringBuilder()
+    var lastCmd = ' '
+    fun cmd(c: Char, vararg v: Float) {
+        if (c != lastCmd || c == 'M') sb.append(c) else sb.append(' ')
+        lastCmd = c
+        v.forEachIndexed { i, f ->
+            val t = f.s()
+            if (i > 0 && !t.startsWith("-")) sb.append(' ')
+            sb.append(t)
+        }
+    }
     val it = n.outline().iterator(androidx.compose.ui.graphics.PathIterator.ConicEvaluation.AsQuadratics, 0.25f)
     while (it.hasNext()) {
         val seg = it.next()
         val q = seg.points
         when (seg.type) {
-            androidx.compose.ui.graphics.PathSegment.Type.Move -> sb.append("M${q[0].s()} ${q[1].s()} ")
-            androidx.compose.ui.graphics.PathSegment.Type.Line -> sb.append("L${q[2].s()} ${q[3].s()} ")
-            androidx.compose.ui.graphics.PathSegment.Type.Quadratic -> sb.append("Q${q[2].s()} ${q[3].s()} ${q[4].s()} ${q[5].s()} ")
-            androidx.compose.ui.graphics.PathSegment.Type.Cubic -> sb.append("C${q[2].s()} ${q[3].s()} ${q[4].s()} ${q[5].s()} ${q[6].s()} ${q[7].s()} ")
-            androidx.compose.ui.graphics.PathSegment.Type.Close -> sb.append("Z ")
+            androidx.compose.ui.graphics.PathSegment.Type.Move -> cmd('M', q[0], q[1])
+            androidx.compose.ui.graphics.PathSegment.Type.Line -> cmd('L', q[2], q[3])
+            androidx.compose.ui.graphics.PathSegment.Type.Quadratic -> cmd('Q', q[2], q[3], q[4], q[5])
+            androidx.compose.ui.graphics.PathSegment.Type.Cubic -> cmd('C', q[2], q[3], q[4], q[5], q[6], q[7])
+            androidx.compose.ui.graphics.PathSegment.Type.Close -> { sb.append('Z'); lastCmd = 'Z' }
             else -> {}
         }
     }
-    return sb.toString().trim()
+    return sb.toString()
 }
+
+/** Corner radius attribute, left out when there are no corners to round. */
+private fun rx(v: Float) = if (v <= 0f) "" else " rx=\"${v.s()}\""
 
 private var gradientDefs: StringBuilder? = null
 
@@ -125,7 +149,8 @@ private fun paintAttrs(n: Node, open: Boolean): String {
     if (grad != null) {
         sb.append(" fill=\"$grad\"")
     } else if (fill != null) {
-        sb.append(" fill=\"${fill.color.svgColor()}\"")
+        // Black is SVG's default fill: no attribute needed
+        if (fill.color.svgColor() != "#000") sb.append(" fill=\"${fill.color.svgColor()}\"")
         if (fill.color.svgAlpha() < 1f) sb.append(" fill-opacity=\"${fill.color.svgAlpha().s()}\"")
     } else sb.append(" fill=\"none\"")
     if (stroke != null) {
@@ -167,15 +192,16 @@ private fun StringBuilder.svgNode(n: Node, tree: Map<String?, List<Node>>, doc: 
         }
         NodeType.FRAME -> {
             append("<g id=\"${esc(n.name)}\"${if (n.opacity < 1f) " opacity=\"${n.opacity.s()}\"" else ""}>")
-            append("<rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\" rx=\"${n.cornerRadius.s()}\"$t${paintAttrs(n.copy(opacity = 1f), false)}/>")
+            append("<rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\"${rx(n.cornerRadius)}$t${paintAttrs(n.copy(opacity = 1f), false)}/>")
             if (n.clip) {
-                defs.append("<clipPath id=\"clip-${n.id}\"><rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\" rx=\"${n.cornerRadius.s()}\"$t/></clipPath>")
+                defs.append("<clipPath id=\"clip-${n.id}\"><rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\"${rx(n.cornerRadius)}$t/></clipPath>")
                 append("<g clip-path=\"url(#clip-${n.id})\">")
-            } else append("<g>")
-            tree[n.id]?.forEach { svgNode(it, tree, doc, defs) }
-            append("</g></g>")
+                tree[n.id]?.forEach { svgNode(it, tree, doc, defs) }
+                append("</g>")
+            } else tree[n.id]?.forEach { svgNode(it, tree, doc, defs) }
+            append("</g>")
         }
-        NodeType.RECT -> if (n.cornerRadii.any { it >= 0f }) append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, false)}/>") else append("<rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\" rx=\"${min(n.cornerRadius, min(n.w, n.h) / 2f).s()}\"$t${paintAttrs(n, false)}/>")
+        NodeType.RECT -> if (n.cornerRadii.any { it >= 0f }) append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, false)}/>") else append("<rect x=\"${n.x.s()}\" y=\"${n.y.s()}\" width=\"${n.w.s()}\" height=\"${n.h.s()}\"${rx(min(n.cornerRadius, min(n.w, n.h) / 2f))}$t${paintAttrs(n, false)}/>")
         NodeType.ELLIPSE -> if (n.arcSweep < 359.99f || n.arcRatio > 0f) append("<path d=\"${pathData(n)}\" fill-rule=\"evenodd\"$t${paintAttrs(n, false)}/>") else append("<ellipse cx=\"${(n.x + n.w / 2).s()}\" cy=\"${(n.y + n.h / 2).s()}\" rx=\"${(n.w / 2).s()}\" ry=\"${(n.h / 2).s()}\"$t${paintAttrs(n, false)}/>")
         NodeType.POLYGON, NodeType.STAR -> append("<path d=\"${pathData(n)}\"$t${paintAttrs(n, false)}/>")
         NodeType.LINE, NodeType.PATH -> {

@@ -1734,7 +1734,7 @@ class EditorState(initial: Document) {
 
     fun saveStyle(name: String) {
         val n = selectedNodes.firstOrNull() ?: return
-        val look = n.copy(id = "look", parentId = null, x = 0f, y = 0f, points = emptyList(), segs = emptyList(), libKey = null, libProps = emptyMap())
+        val look = n.styleOnly()
         document = document.copy(styles = document.styles + app.maket.model.SavedStyle(newId(), name.ifBlank { tr("Style", "Стиль") }, look))
         toast(tr("Style saved", "Стиль сохранён"))
         Haptics.play(Haptic.CONFIRM)
