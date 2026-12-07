@@ -815,6 +815,17 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
         Hint(tr("Lines and open paths have no fill. Use Stroke to color them.", "У линий и открытых контуров нет заливки — цвет задаётся в «Обводке»."))
         return
     }
+    // Figma's image fill: a photo that covers the layer
+    if (state.selection.size == 1 && state.canTakeImageFill(n)) {
+        androidx.compose.material3.OutlinedButton(
+            onClick = { state.requestImageFill(n.id) },
+            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+        ) {
+            Icon(MaketIcons.Image, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Fill with photo", "Заливка фото"))
+        }
+    }
     if (n.fills.isEmpty()) {
         Hint(tr("This layer has no fill.", "У этого слоя нет заливки."))
         AddButton(tr("Add fill", "Добавить заливку")) {
@@ -2245,7 +2256,7 @@ private fun ExportBody(state: EditorState) {
                     }
                     if (saved > 0) {
                         Haptics.play(Haptic.CONFIRM)
-                        state.exportDone = (if (saved == 1) lastName else tr("$saved files", "Файлов: $saved")) to (where ?: "")
+                        state.notice = Notice(tr("Exported · ", "Готово · ") + (if (saved == 1) lastName else tr("$saved files", "файлов: $saved")), where ?: "", openable = true)
                     } else state.toast(tr("Export failed", "Не удалось экспортировать"))
                 }
             },

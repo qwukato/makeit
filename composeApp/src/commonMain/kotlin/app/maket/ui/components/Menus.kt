@@ -189,3 +189,16 @@ fun DialogCard(
         }
     }
 }
+
+/** Draws [content] above the app and every open sheet (it doesn't take touches unless its content does). */
+@Composable
+fun HostOverlay(content: @Composable () -> Unit) {
+    val host = LocalSheetHost.current
+    if (host == null) { content(); return }
+    val entry = remember { SheetEntry() }
+    SideEffect { entry.content = content }
+    DisposableEffect(host) {
+        host.top += entry
+        onDispose { host.top -= entry }
+    }
+}

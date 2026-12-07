@@ -365,7 +365,7 @@ fun EditorState.savePageFile(frameId: String) {
     val n = nodeMap[frameId] ?: return
     val name = n.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifBlank { "page" } + ".html"
     val where = app.maket.platform.exportFile(name, pageHtml(frameId).encodeToByteArray(), "text/html")
-    if (where != null) exportDone = name to where else toast(tr("Couldn’t save", "Не удалось сохранить"))
+    if (where != null) notice = Notice(tr("Saved · ", "Сохранено · ") + name, where, openable = true) else toast(tr("Couldn’t save", "Не удалось сохранить"))
 }
 
 /** Dock section in dev mode: the layer's CSS, or a frame's HTML page; tap the code (or Edit) to edit it full screen. */

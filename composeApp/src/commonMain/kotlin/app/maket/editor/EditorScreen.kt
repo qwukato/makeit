@@ -236,9 +236,10 @@ fun EditorScreen(
     fun insertImage() {
         scope.launch {
             val bytes = pickImageBytes()
-            if (bytes != null) state.insertImage(bytes)
+            if (bytes != null) state.insertImage(bytes) else state.imageFillTarget = null
         }
     }
+    SideEffect { state.pickImage = ::insertImage }
 
     // System clipboard for SVG paste (Figma's "Copy as SVG", code from icon sites)
     val systemClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -412,7 +413,6 @@ fun EditorScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SwipeableSnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
-                        ExportDoneCard(state, Modifier.align(Alignment.CenterHorizontally))
 
                         AnimatedVisibility(
                             state.shapeBuilder != null,
@@ -529,6 +529,7 @@ fun EditorScreen(
     }
     if (state.stylesOpen) StylesSheet(state) { state.stylesOpen = false }
     state.htmlPreviewId?.let { id -> HtmlPreviewSheet(state, id) { state.htmlPreviewId = null } }
+    NoticeCard(state)
     // Dev mode code editor, full screen; keeps showing its last target while it slides away
     var lastCode by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     state.codeEditor?.let { lastCode = it }
@@ -803,6 +804,9 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
                 MenuRow(Icons.Outlined.PhotoSizeSelectSmall, tr("Fixed size in group", "Фикс. размер в группе"), onClick = { state.toggleFixedSize() }) {
                     androidx.compose.material3.Switch(fixed, { state.toggleFixedSize() }, Modifier.scale(0.8f))
                 }
+            }
+            if (single != null && state.canTakeImageFill(single)) {
+                MenuRow(MaketIcons.Image, tr("Fill with photo", "Заливка фото"), onClick = act { state.requestImageFill(single.id) })
             }
             if (single != null) MenuRow(Icons.Outlined.AutoAwesomeMotion, tr("Select matching", "Выделить похожие"), onClick = act { state.selectMatching() })
             if (single != null) {
@@ -1290,36 +1294,48 @@ private fun ControlToggle(icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 
-/** After an export: what was saved and where, with a way to open it. Goes away by itself. */
+/**
+ * After an export or an import: what happened and where, with a way to open an exported file.
+ * Drawn over every panel — at the top while a sheet is open (so the sheet never hides it), at the bottom otherwise.
+ */
 @Composable
-private fun ExportDoneCard(state: EditorState, modifier: Modifier = Modifier) {
-    val done = state.exportDone
+internal fun NoticeCard(state: EditorState) {
+    val done = state.notice
     var last by remember { mutableStateOf(done) }
     if (done != null) last = done
-    LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(5000); if (state.exportDone === done) state.exportDone = null } }
-    AnimatedVisibility(
-        done != null, modifier,
-        enter = fadeIn(Motion.effects()) + androidx.compose.animation.slideInVertically(Motion.smooth()) { it / 2 } + androidx.compose.animation.scaleIn(Motion.smooth(), initialScale = 0.92f),
-        exit = fadeOut(Motion.effects()) + androidx.compose.animation.slideOutVertically(Motion.smooth()) { it / 2 },
-    ) {
-        val (name, where) = last ?: return@AnimatedVisibility
-        val colors = MaterialTheme.colorScheme
-        androidx.compose.material3.Surface(
-            shape = RoundedCornerShape(24.dp), color = colors.inverseSurface, contentColor = colors.inverseOnSurface, shadowElevation = 6.dp,
-            modifier = Modifier.widthIn(max = 480.dp),
-        ) {
-            Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(colors.inversePrimary), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
+    LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(5000); if (state.notice === done) state.notice = null } }
+    val host = app.maket.ui.components.LocalSheetHost.current
+    app.maket.ui.components.HostOverlay {
+        val top = state.dockOpen || state.stylesOpen || (host?.entries?.isNotEmpty() == true)
+        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+            AnimatedVisibility(
+                done != null,
+                Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).padding(top = 72.dp, bottom = 96.dp),
+                enter = fadeIn(Motion.effects()) + androidx.compose.animation.slideInVertically(Motion.intOffsetSmooth) { if (top) -it / 2 else it / 2 } + androidx.compose.animation.scaleIn(Motion.smooth(), initialScale = 0.92f),
+                exit = fadeOut(Motion.effects()) + androidx.compose.animation.slideOutVertically(Motion.intOffsetSmooth) { if (top) -it / 2 else it / 2 },
+            ) {
+                val n = last ?: return@AnimatedVisibility
+                val colors = MaterialTheme.colorScheme
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(24.dp), color = colors.inverseSurface, contentColor = colors.inverseOnSurface, shadowElevation = 6.dp,
+                    modifier = Modifier.widthIn(max = 480.dp),
+                    onClick = { state.notice = null },
+                ) {
+                    Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(colors.inversePrimary), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
+                        }
+                        Column(Modifier.weight(1f, fill = false).padding(horizontal = 12.dp)) {
+                            Text(n.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (n.detail.isNotEmpty()) Text(n.detail, style = MaterialTheme.typography.bodySmall, color = colors.inverseOnSurface.copy(alpha = 0.75f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        if (n.openable) TextButton(
+                            onClick = { state.notice = null; if (!app.maket.platform.openLastExport()) state.toast(tr("Couldn’t open", "Не удалось открыть")) },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary),
+                        ) { Text(tr("Open", "Открыть")) }
+                        else Spacer(Modifier.width(8.dp))
+                    }
                 }
-                Column(Modifier.weight(1f, fill = false).padding(horizontal = 12.dp)) {
-                    Text(tr("Exported · ", "Готово · ") + name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(where, style = MaterialTheme.typography.bodySmall, color = colors.inverseOnSurface.copy(alpha = 0.75f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-                TextButton(
-                    onClick = { state.exportDone = null; if (!app.maket.platform.openLastExport()) state.toast(tr("Couldn’t open", "Не удалось открыть")) },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary),
-                ) { Text(tr("Open", "Открыть")) }
             }
         }
     }

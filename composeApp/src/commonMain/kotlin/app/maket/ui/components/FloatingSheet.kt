@@ -217,6 +217,8 @@ fun MorphSheetSurface(
 /** Holds the open floating sheets; they are drawn above the app in the same window (no system dialog). */
 class SheetHostState {
     val entries = androidx.compose.runtime.mutableStateListOf<SheetEntry>()
+    /** Always drawn above [entries] (notices). */
+    val top = androidx.compose.runtime.mutableStateListOf<SheetEntry>()
 }
 
 class SheetEntry {
@@ -249,6 +251,7 @@ fun SheetHost(content: @Composable () -> Unit) {
                     }
                 }
             }
+            host.top.toList().forEach { e -> androidx.compose.runtime.key(e) { e.content() } }
         }
     }
 }

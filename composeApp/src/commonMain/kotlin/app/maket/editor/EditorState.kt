@@ -148,6 +148,9 @@ data class ViewTarget(val scale: Float, val offset: Offset)
 const val MIN_SCALE = 0.02f
 const val MAX_SCALE = 64f
 
+/** A short card after exports and imports: what happened, where, and (for exports) a way to open it. */
+class Notice(val title: String, val detail: String = "", val openable: Boolean = false)
+
 class EditorState(initial: Document) {
     var document by mutableStateOf(initial)
     var pageId by mutableStateOf(initial.pages.first().id)
@@ -212,7 +215,7 @@ class EditorState(initial: Document) {
     /** Dev mode code editor: layer id, and whether it edits the frame's HTML page (else the layer's CSS). */
     var codeEditor by mutableStateOf<Pair<String, Boolean>?>(null)
     /** The "exported" card: what was saved and where. */
-    var exportDone by mutableStateOf<Pair<String, String>?>(null)
+    var notice by mutableStateOf<Notice?>(null)
     /** Bulk rename of the selection is open. */
     var renamingMany by mutableStateOf(false)
     /** Corner highlighted in the Corners section (per-corner radius). */
@@ -2200,11 +2203,70 @@ class EditorState(initial: Document) {
         // Bring it into view only when it doesn't fit; small icons keep the current zoom
         if (res.width * scale > canvasSize.width * 0.9f || res.height * scale > canvasSize.height * 0.9f) zoomToSelection()
         Haptics.play(Haptic.CONFIRM)
-        toast(tr("SVG imported · ${moved.size - 1} layers", "SVG импортирован · слоёв: ${moved.size - 1}"))
+        notice = Notice(tr("SVG imported", "SVG импортирован"), tr("${moved.size - 1} layers · ${root.name}", "Слоёв: ${moved.size - 1} · ${root.name}"))
+        return true
+    }
+
+    /** Set before picking a photo: it becomes this layer's fill instead of a new layer. */
+    var imageFillTarget: String? = null
+    /** Opens the photo picker (set by the screen). */
+    var pickImage: (() -> Unit)? = null
+
+    /** Layers a photo can fill, like Figma's image fill. */
+    fun canTakeImageFill(n: Node) = n.libKey == null &&
+        (n.type in setOf(NodeType.RECT, NodeType.ELLIPSE, NodeType.POLYGON, NodeType.STAR, NodeType.FRAME) || (n.type == NodeType.PATH && n.closed))
+
+    /** Picks a photo and puts it inside [id] as its fill. */
+    fun requestImageFill(id: String) {
+        imageFillTarget = id
+        pickImage?.invoke()
+    }
+
+    /**
+     * Figma's image fill: the photo covers the layer. A frame gets it as a background layer (behind its content);
+     * a shape becomes a mask group — the shape cuts the photo to its outline, corners and all.
+     */
+    fun fillWithImage(targetId: String, bytes: ByteArray): Boolean {
+        val t = nodeMap[targetId] ?: return false
+        if (decodeImage(bytes) == null) {
+            toast(tr("Couldn’t open this image", "Не удалось открыть изображение"))
+            return true
+        }
+        val imgId = newId()
+        val img = Node(
+            id = newId(), type = NodeType.IMAGE, name = tr("Photo", "Фото"),
+            parentId = if (t.type == NodeType.FRAME) t.id else null,
+            x = t.x, y = t.y, w = t.w, h = t.h, rotation = t.rotation, imageId = imgId, imageScale = app.maket.model.ImageScale.FILL,
+        )
+        checkpoint()
+        document = document.copy(images = document.images + (imgId to Base64.Default.encode(bytes)))
+        val list = nodes.toMutableList()
+        val i = list.indexOfFirst { it.id == t.id }
+        if (t.type == NodeType.FRAME) {
+            // Right after the frame: under everything inside it
+            list.add(i + 1, img)
+            commit(list, record = false)
+            selection = setOf(t.id)
+            toast(tr("Photo set as the frame’s fill", "Фото стало заливкой фрейма"))
+        } else {
+            val gid = newId()
+            list[i] = t.copy(isMask = true, parentId = gid)
+            list.add(i + 1, img.copy(parentId = gid))
+            list.add(i + 2, Node(id = gid, type = NodeType.GROUP, name = t.name, parentId = t.parentId))
+            commit(list.normalizeGroups(), record = false)
+            selection = setOf(gid)
+            toast(tr("Photo fills “${t.name}”", "Фото заполнило «${t.name}»"))
+        }
+        tool = Tool.SELECT
+        Haptics.play(Haptic.CONFIRM)
         return true
     }
 
     fun insertImage(bytes: ByteArray) {
+        // A photo picked for a layer's fill, or dropped while one shape is selected, fills it
+        val target = imageFillTarget ?: selectedNodes.singleOrNull()?.takeIf { it.type != NodeType.FRAME && canTakeImageFill(it) }?.id
+        imageFillTarget = null
+        if (target != null && fillWithImage(target, bytes)) return
         val bmp = decodeImage(bytes)
         if (bmp == null) {
             toast(tr("Couldn’t open this image", "Не удалось открыть изображение"))
@@ -2234,6 +2296,7 @@ class EditorState(initial: Document) {
         commit(nodes + node, record = false)
         selection = setOf(node.id)
         tool = Tool.SELECT
+        notice = Notice(tr("Image added", "Изображение добавлено"), "${bmp.width} × ${bmp.height} px")
     }
 
     fun insertPresetFrame(w: Float, h: Float, name: String) {

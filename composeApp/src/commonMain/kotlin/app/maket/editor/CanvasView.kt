@@ -763,17 +763,31 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
  * Two (or more) finger gesture: pan + pinch zoom. A quick tap with two fingers undoes, with three fingers redoes.
  * [startTime] < 0 disables the tap shortcuts (gesture started as a one finger drag).
  */
+/** When the last real pan / pinch ended: a "tap" right after one is a finger landing again, not an undo. */
+private var lastTransformEnd = 0L
+
 private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.transformLoop(state: EditorState, startTime: Long) {
     // Count the fingers already down: a quick tap often lifts both in the very next event,
     // which used to leave the count at zero and silently skip the undo
     var maxPointers = currentEvent.changes.count { it.pressed }
+    // Where and when each finger touched down, and how far it wandered
+    val downs = HashMap<androidx.compose.ui.input.pointer.PointerId, Pair<Offset, Long>>()
+    currentEvent.changes.filter { it.pressed }.forEach { downs[it.id] = it.position to it.uptimeMillis }
+    var wander = 0f
     var travel = 0f
     var zoomTotal = 1f
     var endTime = startTime
+    var firstUp = -1L
+    var lastUp = -1L
     while (true) {
         val ev = awaitPointerEvent()
         maxPointers = max(maxPointers, ev.changes.count { it.pressed })
         endTime = ev.changes.maxOfOrNull { it.uptimeMillis } ?: endTime
+        ev.changes.forEach { ch ->
+            if (ch.pressed && ch.id !in downs) downs[ch.id] = ch.position to ch.uptimeMillis
+            downs[ch.id]?.let { (p, _) -> wander = max(wander, (ch.position - p).getDistance()) }
+            if (ch.previousPressed && !ch.pressed) { if (firstUp < 0) firstUp = ch.uptimeMillis; lastUp = ch.uptimeMillis }
+        }
         if (ev.changes.none { it.pressed }) break
         val zoom = ev.calculateZoom()
         val pan = ev.calculatePan()
@@ -784,8 +798,16 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tra
         if (c != Offset.Unspecified && zoom != 1f && zoom.isFinite() && zoom > 0f) state.zoomAt(state.scale * zoom, c)
         ev.changes.forEach { it.consume() }
     }
-    val quick = startTime >= 0 && endTime - startTime < 400
-    if (quick && travel < 24f * state.density && kotlin.math.abs(zoomTotal - 1f) < 0.08f) {
+    val d = state.density
+    val downSpread = downs.values.maxOfOrNull { it.second }?.let { last -> last - (downs.values.minOf { it.second }) } ?: 0L
+    val upSpread = if (firstUp >= 0) lastUp - firstUp else 0L
+    // A real two-finger tap: short, fingers land and lift together, nothing moved, nothing zoomed,
+    // and not a finger landing again right after a pan
+    val tap = startTime >= 0 && endTime - startTime < 260 && downSpread < 120 && upSpread < 120 &&
+        wander < 10f * d && travel < 10f * d && kotlin.math.abs(zoomTotal - 1f) < 0.03f &&
+        startTime - lastTransformEnd > 350
+    if (!tap) lastTransformEnd = endTime
+    if (tap) {
         if (maxPointers == 2 && state.canUndo) {
             state.undo()
             state.toast(tr("Undo", "Отменено"))
