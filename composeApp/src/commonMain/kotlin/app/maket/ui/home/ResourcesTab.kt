@@ -117,7 +117,7 @@ fun ResourcesTab(bottom: Dp, onCreate: (app.maket.model.DocTemplate) -> Unit = {
                             app.maket.editor.PresetShareRow(
                                 pack = {
                                     app.maket.editor.PresetPack(
-                                        name = tr("Makeit presets", "Пресеты Makeit"),
+                                        name = tr("noderaft presets", "Пресеты noderaft"),
                                         styles = app.maket.editor.StyleLibrary.styles.toList(),
                                         palettes = PaletteStore.palettes.filter { it.colors.isNotEmpty() },
                                     )

@@ -174,7 +174,7 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (isImage) MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             else MediaStore.Downloads.EXTERNAL_CONTENT_URI
-            val relative = (if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/Makeit"
+            val relative = (if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/noderaft"
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -183,10 +183,10 @@ actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String?
             val uri = ctx.contentResolver.insert(collection, values) ?: return null
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
             lastExport = uri to mime
-            if (isImage) app.maket.ui.tr("Gallery › Pictures/Makeit", "Галерея › Pictures/Makeit")
-            else app.maket.ui.tr("Downloads › Makeit", "Загрузки › Makeit")
+            if (isImage) app.maket.ui.tr("Gallery › Pictures/noderaft", "Галерея › Pictures/noderaft")
+            else app.maket.ui.tr("Downloads › noderaft", "Загрузки › noderaft")
         } else {
-            val dir = File(ctx.getExternalFilesDir(null), "Makeit").apply { mkdirs() }
+            val dir = File(ctx.getExternalFilesDir(null), "noderaft").apply { mkdirs() }
             val f = File(dir, fileName)
             FileOutputStream(f).use { it.write(bytes) }
             f.absolutePath
@@ -473,7 +473,7 @@ actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
             val last = (w.tag as? Pair<*, *>)?.first as? String
             if (last != html) {
                 w.tag = html to w.scrollY
-                w.loadDataWithBaseURL("https://preview.makeit.local/", html, "text/html", "utf-8", null)
+                w.loadDataWithBaseURL("https://preview.noderaft.local/", html, "text/html", "utf-8", null)
             }
         },
         modifier = modifier,

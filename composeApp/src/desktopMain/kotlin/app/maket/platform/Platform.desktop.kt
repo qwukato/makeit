@@ -125,7 +125,7 @@ actual fun openLastExport(): Boolean {
 actual fun exportFile(fileName: String, bytes: ByteArray, mime: String): String? = try {
     val home = File(System.getProperty("user.home"))
     val pictures = File(home, "Pictures")
-    val dir = File(if (pictures.exists()) pictures else home, "Makeit").apply { mkdirs() }
+    val dir = File(if (pictures.exists()) pictures else home, "noderaft").apply { mkdirs() }
     val f = File(dir, fileName)
     f.writeBytes(bytes)
     lastExportFile = f
@@ -154,7 +154,7 @@ private val roboto: FontFamily by lazy {
         val bytes = Thread.currentThread().contextClassLoader?.getResourceAsStream("fonts/$name")?.use { it.readBytes() }
             ?: object {}.javaClass.getResourceAsStream("/fonts/$name")?.use { it.readBytes() }
             ?: return null
-        return Font(identity = "Makeit-$name", data = bytes, weight = weight)
+        return Font(identity = "noderaft-$name", data = bytes, weight = weight)
     }
     val fonts = listOfNotNull(
         load("GoogleSans-Regular.ttf", FontWeight.Normal),
@@ -360,7 +360,7 @@ actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
                 runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(LivePreviewServer.url())) }
                     .onFailure {
                         runCatching {
-                            val f = java.io.File.createTempFile("makeit-preview", ".html")
+                            val f = java.io.File.createTempFile("noderaft-preview", ".html")
                             f.writeText(html)
                             java.awt.Desktop.getDesktop().browse(f.toURI())
                         }
@@ -386,7 +386,7 @@ private object LivePreviewServer {
                     val c = runCatching { ss.accept() }.getOrNull() ?: continue
                     Thread { runCatching { serve(c) }; runCatching { c.close() } }.apply { isDaemon = true }.start()
                 }
-            }.apply { isDaemon = true; name = "makeit-preview" }.start()
+            }.apply { isDaemon = true; name = "noderaft-preview" }.start()
         }
         return "http://127.0.0.1:${s.localPort}/"
     }

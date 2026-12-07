@@ -2238,7 +2238,7 @@ private fun ExportBody(state: EditorState) {
                             ExportFormat.PNG -> renderPng(group, doc, pageNodes, measurer, state.imageCache, scale)
                             ExportFormat.SVG -> renderSvg(group, doc, pageNodes)
                         } ?: return@forEach
-                        val base = (if (group.size == 1) group[0].name else doc.name).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "Makeit" }
+                        val base = (if (group.size == 1) group[0].name else doc.name).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "noderaft" }
                         val suffix = if (format == ExportFormat.PNG && scale != 1f) " @${scale.toInt()}x" else ""
                         val loc = withContext(ioDispatcher) { exportFile("$base$suffix.${format.ext}", bytes, format.mime) }
                         if (loc != null) { saved++; where = loc; lastName = "$base$suffix.${format.ext}" }

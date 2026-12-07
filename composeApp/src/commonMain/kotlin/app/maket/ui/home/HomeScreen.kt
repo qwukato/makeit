@@ -220,7 +220,7 @@ fun HomeScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             // Same Pixel header as Settings: the big title slides up into the bar as you scroll
             topBar = {
-                app.maket.ui.components.PixelTopBar("Makeit", null, scroll) {
+                app.maket.ui.components.PixelTopBar("noderaft", null, scroll) {
                     IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
                     if (docs.isNotEmpty()) IconButton(onClick = { Haptics.play(Haptic.TICK); selecting = true }) {
                         Icon(Icons.Outlined.Checklist, tr("Select files", "Выбрать файлы"))

@@ -1,5 +1,7 @@
-name: Build Makeit
+name: Build (preview)
 
+# Every push builds and tests a preview (APK and MSI as downloadable artifacts).
+# Nothing is published here: releases come only from the Release workflow.
 on:
   push:
     branches: [ main ]
@@ -34,42 +36,12 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp composeApp/build/outputs/apk/release/composeApp-release.apk out/Makeit.apk
+          cp composeApp/build/outputs/apk/release/composeApp-release.apk out/noderaft.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Makeit-android
-          path: out/Makeit.apk
-
-      - name: Write release notes
-        shell: bash
-        run: |
-          # The newest section of CHANGELOG.md, then the downloads
-          awk '/^## /{n++} n==1' CHANGELOG.md > notes.md
-          VERSION=$(head -n1 notes.md | sed 's/^## *//')
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          sed -i '1d' notes.md
-          {
-            echo ""
-            echo "### Download"
-            echo ""
-            echo "| | |"
-            echo "|---|---|"
-            echo "| **Android** 8.0+ | \`Makeit.apk\` |"
-            echo "| **Windows** 10+ | \`Makeit-windows.msi\` (appears a few minutes after the APK) |"
-            echo ""
-            echo "<sub>Build ${{ github.run_number }} · ${GITHUB_SHA::7}</sub>"
-          } >> notes.md
-          { echo "### What's new"; echo ""; cat notes.md; } > release.md
-
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Makeit ${{ env.VERSION }} · build ${{ github.run_number }}
-          body_path: release.md
-          files: out/Makeit.apk
-          make_latest: true
+          name: noderaft-android
+          path: out/noderaft.apk
 
   checks:
     name: Tests & screenshots
@@ -133,15 +105,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          cp composeApp/build/compose/binaries/main/msi/*.msi out/Makeit-windows.msi
+          cp composeApp/build/compose/binaries/main/msi/*.msi out/noderaft-windows.msi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Makeit-windows
-          path: out/Makeit-windows.msi
-
-      - name: Attach to release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          files: out/Makeit-windows.msi
+          name: noderaft-windows
+          path: out/noderaft-windows.msi

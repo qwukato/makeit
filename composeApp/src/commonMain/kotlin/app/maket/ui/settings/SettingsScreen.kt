@@ -188,7 +188,7 @@ fun SettingsScreen(
                     item {
                         SegmentedItem(
                             tr("Where files are stored", "Где хранятся файлы"),
-                            supporting = tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/Makeit or Downloads/Makeit.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Makeit» или «Загрузки/Makeit»."),
+                            supporting = tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/noderaft or Downloads/noderaft.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Makeit» или «Загрузки/Makeit»."),
                             icon = Icons.Outlined.Info,
                         )
                     }

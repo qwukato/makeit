@@ -15,24 +15,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /*
- * The Makeit mark: an "M" built from soft tiles — two columns of rounded blocks joined by a bridge.
- * Designed in a 160 × 180 box.
+ * The noderaft mark: two columns of soft tiles over tall pills, joined by a bridge — an "H"-like node raft.
+ * Designed in a 356 × 401 box.
  */
 
-private const val MW = 160f
-private const val MH = 180f
+private const val MW = 356f
+private const val MH = 401f
 
 /** One piece of the mark: its box, corner radii (tl, tr, br, bl) and colour. */
 private class Piece(val l: Float, val t: Float, val w: Float, val h: Float, val tl: Float, val tr: Float, val br: Float, val bl: Float, val color: Long)
 
+private const val R = 66.75f
 private val PIECES = listOf(
-    Piece(0f, 0f, 60f, 60f, 30f, 30f, 0f, 30f, 0xFF4F378B),     // top left
-    Piece(0f, 60f, 60f, 60f, 30f, 0f, 30f, 30f, 0xFFB69DF8),    // middle left
-    Piece(0f, 120f, 60f, 60f, 30f, 30f, 30f, 30f, 0xFF6750A4),  // bottom left
-    Piece(100f, 0f, 60f, 60f, 30f, 30f, 30f, 0f, 0xFFB69DF8),   // top right
-    Piece(100f, 60f, 60f, 60f, 0f, 30f, 30f, 30f, 0xFF4F378B),  // middle right
-    Piece(100f, 120f, 60f, 60f, 30f, 30f, 30f, 30f, 0xFF9A82DB),// bottom right
-    Piece(60f, 60.5f, 40.5f, 60f, 20f, 20f, 20f, 20f, 0xFFD0BCFF), // bridge
+    Piece(0f, 133.5f, 133.5f, 267f, R, R, R, R, 0xFF684DAB),        // left pill
+    Piece(222.5f, 133.5f, 133.5f, 267f, R, R, R, R, 0xFF9A82DB),    // right pill
+    Piece(0f, 133.5f, 133.5f, 133.5f, R, 0f, R, R, 0xFFB69DF8),     // left middle
+    Piece(0f, 0f, 133.5f, 133.5f, R, R, 0f, R, 0xFF684DAB),         // left top
+    Piece(222.5f, 0f, 133.5f, 133.5f, R, R, R, 0f, 0xFFB69DF8),     // right top
+    Piece(222.5f, 133.5f, 133.5f, 133.5f, 0f, R, R, R, 0xFF684DAB), // right middle
+    Piece(133.5f, 133.5f, 89f, 133.5f, 44.5f, 44.5f, 44.5f, 44.5f, 0xFFD0BCFF), // bridge
 )
 
 /**
@@ -62,7 +63,7 @@ fun DrawScope.drawMaketMark(color: Color? = null, inset: Float = 0f) {
 fun DrawScope.drawMaketTile() {
     val corner = size.minDimension * 0.28f
     drawRoundRect(Color.Black, cornerRadius = CornerRadius(corner, corner))
-    drawMaketMark(inset = size.minDimension * 0.2f)
+    drawMaketMark(inset = size.minDimension * 0.19f)
 }
 
 /** Logo tile like the app icon. */

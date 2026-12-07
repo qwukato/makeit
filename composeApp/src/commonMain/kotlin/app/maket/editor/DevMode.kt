@@ -314,7 +314,7 @@ $body</body>
 }
 
 /** Stand-in for an image's data in the code editor, so the code stays readable and light. */
-const val IMAGE_REF = "makeit-image:"
+const val IMAGE_REF = "noderaft-image:"
 
 private fun htmlEscape(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 

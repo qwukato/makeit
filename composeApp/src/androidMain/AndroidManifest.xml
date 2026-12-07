@@ -9,7 +9,7 @@
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="Makeit"
+        android:label="noderaft"
         android:supportsRtl="true"
         android:theme="@style/Theme.Makeit">
         <activity
