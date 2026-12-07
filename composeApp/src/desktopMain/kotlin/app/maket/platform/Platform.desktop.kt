@@ -412,3 +412,19 @@ private object LivePreviewServer {
         return if (i >= 0) h.substring(0, i) + js + h.substring(i) else h + js
     }
 }
+
+actual suspend fun httpGetText(url: String): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 10000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("User-Agent", "noderaft-app")
+        try {
+            if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().use { it.readText() }
+        } finally { c.disconnect() }
+    }.getOrNull()
+}
+
+actual suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit): Boolean =
+    runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)); true }.getOrDefault(false)

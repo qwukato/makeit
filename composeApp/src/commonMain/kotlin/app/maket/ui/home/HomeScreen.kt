@@ -1,5 +1,7 @@
 package app.maket.ui.home
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -237,6 +239,13 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "update") {
+                    app.maket.ui.settings.UpdateBanner(
+                        app.maket.data.Updates.available && settings.dismissedUpdate != app.maket.data.Updates.latest?.version,
+                        onOpen = { tab = 2 },
+                        onClose = { onSettingsChange(settings.copy(dismissedUpdate = app.maket.data.Updates.latest?.version ?: "")) },
+                    )
+                }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "createTitle") {
                     SectionTitle(tr("Start a new design", "Новый дизайн"))
                 }
@@ -339,7 +348,7 @@ fun HomeScreen(
         }
 
         // M3 full screen search view
-        SearchOverlay(searching, docs, thumbs, onClose = { searching = false }, onOpen = { searching = false; onOpen(it) })
+        SearchOverlay(searching, docs, thumbs, outer.calculateBottomPadding(), onClose = { searching = false }, onOpen = { searching = false; onOpen(it) })
     }
     }
     }
@@ -422,24 +431,26 @@ private fun TemplateCarousel(onPick: (DocTemplate) -> Unit) {
 // ------------------------------------------------------------------ search view
 
 @Composable
-private fun SearchView(docs: List<DocumentMeta>, thumbs: Map<String, Document?>, onClose: () -> Unit, onOpen: (String) -> Unit) {
+private fun SearchView(docs: List<DocumentMeta>, thumbs: Map<String, Document?>, bottom: androidx.compose.ui.unit.Dp, onClose: () -> Unit, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var byName by remember { mutableStateOf(false) }
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        try {
-            fr.requestFocus()
-        } catch (_: Exception) {
-        }
-    }
+    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     PlatformBackHandler(true, onClose)
     val colors = MaterialTheme.colorScheme
-    val results = docs.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }.sortedByDescending { it.updatedAt }
-    Surface(color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxSize()) {
+    val q = query.trim()
+    val results = docs.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+        .let { if (byName) it.sortedBy { d -> d.name.lowercase() } else it.sortedByDescending { d -> d.updatedAt } }
+    Surface(color = colors.surfaceContainer, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+            // M3 search bar: a full pill with back and clear
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(56.dp).clip(CircleShape).background(colors.surfaceContainerHigh),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose, modifier = Modifier.padding(start = 4.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
                 Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    if (query.isEmpty()) Text(tr("Search files", "Поиск файлов"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    if (query.isEmpty()) Text(tr("Search your files", "Поиск по файлам"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -449,33 +460,74 @@ private fun SearchView(docs: List<DocumentMeta>, thumbs: Map<String, Document?>,
                         modifier = Modifier.fillMaxWidth().focusRequester(fr),
                     )
                 }
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить")) }
-            }
-            androidx.compose.material3.HorizontalDivider(color = colors.outlineVariant)
-            if (results.isEmpty()) {
-                Text(
-                    tr("No files match “$query”", "Нет файлов по запросу «$query»"),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp),
-                )
-            }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(results, key = { it.id }) { m ->
-                    ListItem(
-                        headlineContent = { Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(ago(m.updatedAt)) },
-                        leadingContent = {
-                            Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-                                val d = thumbs[m.id]
-                                if (d != null) Thumbnail(d, pad = 4.dp) else MaketMark(20.dp, colors.outlineVariant)
-                            }
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { onOpen(m.id) },
-                    )
+                AnimatedVisibility(query.isNotEmpty(), enter = fadeIn() + androidx.compose.animation.scaleIn(), exit = fadeOut() + androidx.compose.animation.scaleOut()) {
+                    IconButton(onClick = { query = "" }, modifier = Modifier.padding(end = 4.dp)) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить")) }
                 }
             }
+            // Count + sort, as a small segmented toggle
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        q.isEmpty() -> tr("All files · ${docs.size}", "Все файлы · ${docs.size}")
+                        results.isEmpty() -> tr("Nothing found", "Ничего не найдено")
+                        else -> tr("Found · ${results.size}", "Найдено · ${results.size}")
+                    },
+                    style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.width(168.dp)) {
+                    app.maket.ui.components.ConnectedToggle(listOf(tr("Recent", "Недавние"), tr("A–Z", "А–Я")), if (byName) 1 else 0, { byName = it == 1 }, height = 36.dp)
+                }
+            }
+            if (results.isEmpty() && q.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(48.dp), tint = colors.outline)
+                    Spacer(Modifier.height(12.dp))
+                    Text(tr("No files match “$q”", "Нет файлов по запросу «$q»"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                }
+            }
+            // Results as one segmented list: big corners on the ends, small ones between
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(results, key = { _, m -> m.id }) { i, m ->
+                    val big = 24.dp
+                    val small = 6.dp
+                    val shape = RoundedCornerShape(
+                        topStart = if (i == 0) big else small, topEnd = if (i == 0) big else small,
+                        bottomStart = if (i == results.lastIndex) big else small, bottomEnd = if (i == results.lastIndex) big else small,
+                    )
+                    Row(
+                        Modifier.animateItem().fillMaxWidth().clip(shape).background(colors.surfaceBright)
+                            .clickable { Haptics.play(Haptic.CLICK); onOpen(m.id) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                            val d = thumbs[m.id]
+                            if (d != null) Thumbnail(d, pad = 4.dp) else MaketMark(20.dp, colors.outlineVariant)
+                        }
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text(highlight(m.name, q, colors.primary), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ago(m.updatedAt), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The name with the searched part in bold primary. */
+private fun highlight(name: String, q: String, color: Color): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    append(name)
+    if (q.isNotEmpty()) {
+        var i = name.indexOf(q, ignoreCase = true)
+        while (i >= 0) {
+            addStyle(androidx.compose.ui.text.SpanStyle(color = color, fontWeight = FontWeight.Bold), i, i + q.length)
+            i = name.indexOf(q, i + q.length, ignoreCase = true)
         }
     }
 }
@@ -817,7 +869,12 @@ private fun HomeNavBar(selected: Int, onSelect: (Int) -> Unit) {
             NavigationBarItem(
                 selected = i == selected,
                 onClick = { if (i != selected) { Haptics.play(Haptic.TICK); onSelect(i) } },
-                icon = { Icon(if (i == selected) d.selectedIcon else d.icon, null) },
+                icon = {
+                    // A dot on Settings when an update is waiting there
+                    androidx.compose.material3.BadgedBox(badge = { if (i == 2 && app.maket.data.Updates.available) androidx.compose.material3.Badge() }) {
+                        Icon(if (i == selected) d.selectedIcon else d.icon, null)
+                    }
+                },
                 label = { Text(d.label(), fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium) },
             )
         }
@@ -903,12 +960,12 @@ private fun HomeFab(visible: Boolean, expanded: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchOverlay(visible: Boolean, docs: List<DocumentMeta>, thumbs: Map<String, Document?>, onClose: () -> Unit, onOpen: (String) -> Unit) {
+private fun SearchOverlay(visible: Boolean, docs: List<DocumentMeta>, thumbs: Map<String, Document?>, bottom: androidx.compose.ui.unit.Dp, onClose: () -> Unit, onOpen: (String) -> Unit) {
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(Motion.effects()) + slideInVertically(Motion.intOffsetSmooth) { -it / 12 },
         exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 12 },
     ) {
-        SearchView(docs, thumbs, onClose = onClose, onOpen = onOpen)
+        SearchView(docs, thumbs, bottom, onClose = onClose, onOpen = onOpen)
     }
 }

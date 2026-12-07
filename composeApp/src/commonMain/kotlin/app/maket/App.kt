@@ -75,6 +75,8 @@ fun App() {
             val measurer = rememberTextMeasurer()
             fun createExample(): Document = Example.document(nowMillis()).withFittedTexts(measurer)
 
+            // Look for an update once per launch, quietly
+            LaunchedEffect(Unit) { runCatching { app.maket.data.Updates.check() } }
             LaunchedEffect(Unit) {
                 refresh()
                 if (!settings.seeded) {

@@ -27,6 +27,8 @@ data class AppSettings(
     val haptics: Boolean = true,
     val seeded: Boolean = false,
     val uiScale: Float = 0.92f,
+    /** The update version whose banner on the home screen was closed. */
+    val dismissedUpdate: String = "",
 )
 
 object Repository {

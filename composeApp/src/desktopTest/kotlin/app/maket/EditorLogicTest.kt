@@ -716,4 +716,17 @@ class EditorLogicTest {
         assertEquals(pack, app.maket.editor.parsePresetPack(pack.toJson()))
         assertEquals(null, app.maket.editor.parsePresetPack("hello"))
     }
+
+    @Test
+    fun updatesReadGithubReleases() {
+        assertTrue(app.maket.data.Updates.isNewer("1.10.0", "1.9.3"))
+        assertTrue(!app.maket.data.Updates.isNewer("1.5.0", "1.5.0"))
+        val body = "- **Share presets** with [friends](https://x)\n- Fixed bugs\n\n| Download | |\n|---|---|"
+        val json = """{"tag_name":"v1.6.0","html_url":"https://github.com/x/y/releases/tag/v1.6.0","body":${kotlinx.serialization.json.JsonPrimitive(body)},"assets":[{"name":"noderaft.apk","size":1048576,"browser_download_url":"https://x/noderaft.apk"}]}"""
+        val u = app.maket.data.Updates.parse(json)!!
+        assertEquals("1.6.0", u.version)
+        assertEquals(listOf("Share presets with friends", "Fixed bugs"), u.notes)
+        assertEquals("https://x/noderaft.apk", u.apkUrl)
+        assertEquals(null, app.maket.data.Updates.parse("""{"tag_name":"build-77","assets":[]}"""))
+    }
 }

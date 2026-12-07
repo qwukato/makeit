@@ -118,3 +118,12 @@ expect fun strokeOutline(path: androidx.compose.ui.graphics.Path, width: Float, 
 /** Shows an HTML page (WebView on Android; a hand-off to the browser on desktop). */
 @androidx.compose.runtime.Composable
 expect fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier)
+
+/** GET a URL as text (for the update check); null on any failure. */
+expect suspend fun httpGetText(url: String): String?
+
+/**
+ * Gets an update: on Android downloads the APK (reporting 0..1) and opens the system installer;
+ * on desktop opens the installer's download in the browser.
+ */
+expect suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit): Boolean

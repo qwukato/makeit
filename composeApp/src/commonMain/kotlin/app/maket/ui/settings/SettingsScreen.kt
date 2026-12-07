@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.GridOn
@@ -72,6 +73,8 @@ fun SettingsScreen(
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var uiScaleDraft by remember(settings.uiScale) { mutableStateOf(settings.uiScale) }
+    var about by remember { mutableStateOf(false) }
+    app.maket.editor.FullScreenPage(about, onBack = { about = false }) { AboutScreen { about = false } }
     if (onBack != null) PlatformBackHandler(true, onBack)
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -88,6 +91,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Spacer(Modifier.height(0.dp))
+                UpdateCard()
                 SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("Appearance", "Оформление")) {
                     item {
                         SegmentedItem(tr("Theme", "Тема"), icon = Icons.Outlined.DarkMode, below = {
@@ -171,24 +175,17 @@ fun SettingsScreen(
                 SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("About", "О приложении")) {
                     item {
                         SegmentedItem(
-                            "Makeit 1.4",
-                            supporting = tr("Interface design in Material 3. One codebase for Android and desktop.", "Дизайн интерфейсов в стиле Material 3. Одна кодовая база для Android и ПК."),
+                            tr("About ${app.maket.AppInfo.NAME}", "О ${app.maket.AppInfo.NAME}"),
+                            supporting = tr("Author, Telegram channel, GitHub, reporting a problem", "Автор, Telegram-канал, GitHub, сообщить об ошибке"),
                             leading = { MaketLogo(40.dp) },
-                        )
-                    }
-                    item {
-                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
-                        SegmentedItem(
-                            tr("Source code and updates", "Исходный код и обновления"),
-                            supporting = "github.com/qwukato/makeit",
-                            icon = Icons.Outlined.Code,
-                            onClick = { runCatching { uri.openUri("https://github.com/qwukato/makeit") } },
+                            onClick = { about = true },
+                            trailing = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         )
                     }
                     item {
                         SegmentedItem(
                             tr("Where files are stored", "Где хранятся файлы"),
-                            supporting = tr("Designs save automatically on this device. PNG and SVG exports go to Pictures/noderaft or Downloads/noderaft.", "Макеты сохраняются автоматически на устройстве. Экспорт PNG и SVG — в «Pictures/Makeit» или «Загрузки/Makeit»."),
+                            supporting = tr("Designs save automatically on this device. Exports go to Pictures/noderaft or Downloads/noderaft.", "Макеты сохраняются автоматически на устройстве. Экспорт — в Pictures/noderaft или Загрузки/noderaft."),
                             icon = Icons.Outlined.Info,
                         )
                     }

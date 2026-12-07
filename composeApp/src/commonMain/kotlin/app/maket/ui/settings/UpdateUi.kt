@@ -1,0 +1,155 @@
+package app.maket.ui.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.maket.AppInfo
+import app.maket.data.Updates
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.theme.MaketLogo
+import app.maket.ui.tr
+import kotlinx.coroutines.launch
+
+/**
+ * Settings card for updates: the new version with a short list of what's new and one button that gets it;
+ * when there's nothing new, the current version with a "check" button.
+ */
+@Composable
+fun UpdateCard() {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val u = Updates.latest
+    val available = Updates.available
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = if (available) colors.primaryContainer else colors.surfaceBright,
+        contentColor = if (available) colors.onPrimaryContainer else colors.onSurface,
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MaketLogo(48.dp)
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(
+                        if (available) tr("Update available", "Доступно обновление") else "${AppInfo.NAME} ${AppInfo.VERSION}",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        when {
+                            available -> "${AppInfo.VERSION}  →  ${u!!.version}"
+                            Updates.checking -> tr("Checking for updates…", "Проверяем обновления…")
+                            Updates.failed && u == null -> tr("Couldn’t check — no connection?", "Не удалось проверить — нет сети?")
+                            else -> tr("You have the latest version", "У вас последняя версия")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (available) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                    )
+                }
+                if (!available) {
+                    if (Updates.checking) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    else IconButton(onClick = { Haptics.play(Haptic.TICK); scope.launch { Updates.check() } }) {
+                        Icon(Icons.Outlined.Refresh, tr("Check for updates", "Проверить обновления"))
+                    }
+                }
+            }
+            if (available && u != null) {
+                if (u.notes.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(tr("What’s new", "Что нового"), style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    u.notes.forEach { line ->
+                        Row(Modifier.padding(vertical = 3.dp)) {
+                            Box(Modifier.padding(top = 8.dp).size(6.dp).clip(CircleShape).background(colors.primary))
+                            Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                val p = Updates.progress
+                if (p != null) {
+                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape))
+                    Spacer(Modifier.height(8.dp))
+                    Text(tr("Downloading… ${(p * 100).toInt()}%", "Загрузка… ${(p * 100).toInt()}%"), style = MaterialTheme.typography.labelLarge)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = {
+                            Haptics.play(Haptic.CONFIRM)
+                            scope.launch { Updates.install() }
+                        }) {
+                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            val mb = if (u.apkSize > 0 && !app.maket.platform.isDesktopPlatform) " · ${(u.apkSize / 1_048_576.0 * 10).toInt() / 10.0} MB" else ""
+                            Text(tr("Update", "Обновить") + mb)
+                        }
+                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                        TextButton(onClick = { runCatching { uri.openUri(u.pageUrl) } }) { Text(tr("On GitHub", "На GitHub")) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Home screen strip: "noderaft X is out" — opens Settings; can be closed for this version. */
+@Composable
+fun UpdateBanner(visible: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    AnimatedVisibility(visible, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Surface(
+            onClick = { Haptics.play(Haptic.CLICK); onOpen() },
+            shape = RoundedCornerShape(24.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.NewReleases, null)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(tr("${AppInfo.NAME} ${Updates.latest?.version ?: ""} is out", "Вышла ${AppInfo.NAME} ${Updates.latest?.version ?: ""}"), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        Updates.latest?.notes?.firstOrNull() ?: tr("See what’s new", "Посмотрите, что нового"),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Hide", "Скрыть")) }
+            }
+        }
+    }
+}

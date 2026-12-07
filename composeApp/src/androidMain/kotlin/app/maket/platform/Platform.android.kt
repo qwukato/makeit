@@ -479,3 +479,64 @@ actual fun HtmlPreview(html: String, modifier: androidx.compose.ui.Modifier) {
         modifier = modifier,
     )
 }
+
+actual suspend fun httpGetText(url: String): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 10000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("User-Agent", "noderaft-app")
+        try {
+            if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().use { it.readText() }
+        } finally { c.disconnect() }
+    }.getOrNull()
+}
+
+actual suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit): Boolean {
+    val ctx = AndroidBridge.appContext
+    val file = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(ctx.cacheDir, "shared").apply { mkdirs() }
+            val f = File(dir, "noderaft-update.apk")
+            var c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 10000
+            c.readTimeout = 20000
+            c.setRequestProperty("User-Agent", "noderaft-app")
+            // GitHub sends release files from another host: follow the redirects by hand
+            var hops = 0
+            while (c.responseCode in 300..399 && hops++ < 5) {
+                val next = c.getHeaderField("Location") ?: break
+                c.disconnect()
+                c = java.net.URL(next).openConnection() as java.net.HttpURLConnection
+                c.setRequestProperty("User-Agent", "noderaft-app")
+            }
+            if (c.responseCode !in 200..299) return@runCatching null
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: -1L
+            c.inputStream.use { input ->
+                f.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (total > 0) withContext(Dispatchers.Main) { onProgress((done.toFloat() / total).coerceIn(0f, 1f)) }
+                    }
+                }
+            }
+            c.disconnect()
+            f
+        }.getOrNull()
+    } ?: return false
+    return runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        ctx.startActivity(i)
+        true
+    }.getOrDefault(false)
+}

@@ -1,0 +1,133 @@
+package app.maket.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Copyright
+import androidx.compose.material.icons.outlined.FontDownload
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.maket.AppInfo
+import app.maket.ui.components.SegmentedGroup
+import app.maket.ui.components.SegmentedItem
+import app.maket.ui.theme.MaketLogo
+import app.maket.ui.tr
+
+/** About noderaft: who makes it, where to follow it, where the code is, how to report a problem. */
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val uri = LocalUriHandler.current
+    fun open(url: String) { runCatching { uri.openUri(url) } }
+    val repo = "https://github.com/${AppInfo.REPO}"
+    val link: @Composable () -> Unit = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.onSurfaceVariant) }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+            Text(tr("About", "О приложении"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(8.dp))
+                MaketLogo(96.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(AppInfo.NAME, style = MaterialTheme.typography.displaySmall)
+                    Text(tr("Version ${AppInfo.VERSION}", "Версия ${AppInfo.VERSION}"), style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        tr("Design interfaces on your phone, finish them on your desktop.", "Рисуйте интерфейсы на телефоне, доделывайте на компьютере."),
+                        style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                }
+                SegmentedGroup(title = tr("Author", "Автор"), color = colors.surfaceBright) {
+                    item {
+                        SegmentedItem(
+                            "@${AppInfo.TELEGRAM_AUTHOR}", supporting = tr("Design and development · Telegram", "Дизайн и разработка · Telegram"),
+                            icon = Icons.Outlined.Person, onClick = { open("https://t.me/${AppInfo.TELEGRAM_AUTHOR}") }, trailing = { link() },
+                        )
+                    }
+                }
+                SegmentedGroup(title = tr("Follow the project", "Следите за проектом"), color = colors.surfaceBright) {
+                    item {
+                        SegmentedItem(
+                            "@${AppInfo.TELEGRAM_CHANNEL}", supporting = tr("Telegram channel: news, previews, polls", "Telegram-канал: новости, превью, опросы"),
+                            icon = Icons.Outlined.Campaign, onClick = { open("https://t.me/${AppInfo.TELEGRAM_CHANNEL}") }, trailing = { link() },
+                        )
+                    }
+                    item {
+                        SegmentedItem(
+                            "GitHub", supporting = "github.com/${AppInfo.REPO}",
+                            icon = Icons.Outlined.Code, onClick = { open(repo) }, trailing = { link() },
+                        )
+                    }
+                    item {
+                        SegmentedItem(
+                            tr("All versions", "Все версии"), supporting = tr("Downloads and what changed in each", "Загрузки и изменения каждой версии"),
+                            icon = Icons.Outlined.NewReleases, onClick = { open("$repo/releases") }, trailing = { link() },
+                        )
+                    }
+                }
+                SegmentedGroup(title = tr("Help make it better", "Помогите сделать лучше"), color = colors.surfaceBright) {
+                    item {
+                        SegmentedItem(
+                            tr("Report a problem", "Сообщить об ошибке"), supporting = tr("What happened and how to repeat it", "Что случилось и как это повторить"),
+                            icon = Icons.Outlined.BugReport, onClick = { open("$repo/issues/new") }, trailing = { link() },
+                        )
+                    }
+                    item {
+                        SegmentedItem(
+                            tr("Suggest an idea", "Предложить идею"), supporting = tr("Write to the channel or open an issue", "Напишите в канал или создайте issue"),
+                            icon = Icons.Outlined.Lightbulb, onClick = { open("https://t.me/${AppInfo.TELEGRAM_CHANNEL}") }, trailing = { link() },
+                        )
+                    }
+                }
+                SegmentedGroup(title = tr("Made with", "Сделано с помощью"), color = colors.surfaceBright) {
+                    item { SegmentedItem("Kotlin · Compose Multiplatform", supporting = tr("One codebase for Android and desktop", "Одна кодовая база для Android и ПК"), icon = Icons.Outlined.Widgets) }
+                    item { SegmentedItem("Material 3", supporting = tr("Components, motion and Material Symbols icons", "Компоненты, анимации и иконки Material Symbols"), icon = Icons.Outlined.Palette) }
+                    item { SegmentedItem("Google Fonts", supporting = tr("Fonts you can download in Resources", "Шрифты, которые можно скачать в «Ресурсах»"), icon = Icons.Outlined.FontDownload, onClick = { open("https://fonts.google.com") }) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Copyright, null, Modifier.padding(end = 6.dp), tint = colors.onSurfaceVariant)
+                    Text("2026 ${AppInfo.NAME}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
