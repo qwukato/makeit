@@ -31,7 +31,7 @@ val generateAppInfo by tasks.registering {
                 "object AppInfo {\n" +
                 "    const val NAME = \"noderaft\"\n" +
                 "    const val VERSION = \"$v\"\n" +
-                "    const val REPO = \"qwukato/nodecraft\"\n" +
+                "    const val REPO = \"qwukato/noderaft\"\n" +
                 "    const val TELEGRAM_AUTHOR = \"qwukato\"\n" +
                 "    const val TELEGRAM_CHANNEL = \"noderaft\"\n" +
                 "}\n",

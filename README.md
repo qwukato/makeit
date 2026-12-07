@@ -8,10 +8,10 @@
 
 A free design editor for Android and Windows, in the spirit of Figma, built with Material 3.
 
-[![Download](https://img.shields.io/github/v/release/qwukato/nodecraft?label=download&color=684DAB&style=for-the-badge)](https://github.com/qwukato/nodecraft/releases/latest)
+[![Download](https://img.shields.io/github/v/release/qwukato/noderaft?label=download&color=684DAB&style=for-the-badge)](https://github.com/qwukato/noderaft/releases/latest)
 [![Telegram](https://img.shields.io/badge/telegram-@noderaft-9A82DB?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/noderaft)
 
-**[Download](https://github.com/qwukato/nodecraft/releases/latest)** &nbsp;·&nbsp; **[Telegram channel](https://t.me/noderaft)** &nbsp;·&nbsp; **[What’s new](CHANGELOG.md)**
+**[Download](https://github.com/qwukato/noderaft/releases/latest)** &nbsp;·&nbsp; **[Telegram channel](https://t.me/noderaft)** &nbsp;·&nbsp; **[What’s new](CHANGELOG.md)**
 
 <br>
 
@@ -69,8 +69,8 @@ Your designs stay on your device. noderaft needs no account and works offline.
 
 | Platform | File |
 |---|---|
-| **Android** 8.0 and newer | [`noderaft.apk`](https://github.com/qwukato/nodecraft/releases/latest) |
-| **Windows** 10 and newer | [`noderaft-windows.msi`](https://github.com/qwukato/nodecraft/releases/latest) |
+| **Android** 8.0 and newer | [`noderaft.apk`](https://github.com/qwukato/noderaft/releases/latest) |
+| **Windows** 10 and newer | [`noderaft-windows.msi`](https://github.com/qwukato/noderaft/releases/latest) |
 
 Once you have it installed, updates come to you inside the app: look under **Settings → Update**.
 
@@ -89,7 +89,7 @@ The full list is under **⋮ → Keyboard shortcuts** in the app.
 
 - News and previews: [**@noderaft**](https://t.me/noderaft) on Telegram
 - Author: [**@qwukato**](https://t.me/qwukato)
-- Found a bug? [Open an issue](https://github.com/qwukato/nodecraft/issues/new)
+- Found a bug? [Open an issue](https://github.com/qwukato/noderaft/issues/new)
 
 ## Build from source
 
