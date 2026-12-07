@@ -148,7 +148,7 @@ fun UpdateBanner(visible: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
                         color = colors.onPrimaryContainer.copy(alpha = 0.8f),
                     )
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Hide", "Скрыть")) }
+                app.maket.ui.components.Tip(tr("Hide", "Скрыть")) { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Hide", "Скрыть")) } }
             }
         }
     }

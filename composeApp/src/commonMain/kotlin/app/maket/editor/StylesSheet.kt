@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -127,6 +127,11 @@ fun StylesSheet(state: EditorState, onDismiss: () -> Unit) {
         // Share this file's and the library's styles (with palettes) as one pack, or bring one in
         var packMsg by remember { mutableStateOf<String?>(null) }
         androidx.compose.runtime.LaunchedEffect(Unit) { StyleLibrary.ensure() }
+        Text(
+            tr("Share · copy code · open file · paste code", "Поделиться · копировать код · открыть файл · вставить код"),
+            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
+        )
         PresetShareRow(
             pack = { PaletteStore.ensure(); PresetPack(name = state.document.name + tr(" presets", " — пресеты"), styles = (state.document.styles + StyleLibrary.styles).distinctBy { it.name to it.look }, palettes = PaletteStore.palettes.filter { it.colors.isNotEmpty() }) },
             onDone = { packMsg = it },

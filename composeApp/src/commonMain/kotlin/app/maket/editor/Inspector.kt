@@ -150,7 +150,7 @@ import app.maket.model.descendantIds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.animation.animateContentSize
 import app.maket.model.allEffects
 import app.maket.model.LayerBlend

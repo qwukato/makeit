@@ -50,6 +50,9 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.PhotoSizeSelectSmall
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Delete
@@ -104,7 +107,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.outlined.FormatPaint
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -343,7 +346,7 @@ fun EditorScreen(
                                 Icon(Icons.Outlined.Colorize, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text(tr("Tap a colour on the canvas", "Нажмите на цвет на холсте"), style = MaterialTheme.typography.bodyMedium)
-                                androidx.compose.material3.IconButton(onClick = { state.eyedropper = null }) { Icon(Icons.Outlined.Close, tr("Cancel", "Отмена"), Modifier.size(18.dp)) }
+                                app.maket.ui.components.Tip(tr("Cancel", "Отмена")) { androidx.compose.material3.IconButton(onClick = { state.eyedropper = null }) { Icon(Icons.Outlined.Close, tr("Cancel", "Отмена"), Modifier.size(18.dp)) } }
                             }
                         }
                     }
@@ -705,7 +708,9 @@ private fun Shortcut(text: String) {
  */
 @Composable
 fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onInsertImage: () -> Unit) {
-    val hasSel = state.selection.isNotEmpty()
+    // While the menu fades out after an action (say, Delete), it keeps showing what it was opened for
+    val frozen = app.maket.ui.components.lingering(state.selectedNodes.takeIf { it.isNotEmpty() })
+    val hasSel = frozen != null
     val colors = MaterialTheme.colorScheme
     fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); onDismiss(); a() }
     Column(Modifier.width(264.dp).padding(vertical = 4.dp)) {
@@ -718,90 +723,99 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
             if (state.nodes.any { it.locked }) MenuRow(Icons.Outlined.LockOpen, tr("Unlock all", "Разблокировать всё"), onClick = act { state.unlockAllLayers() })
             return@Column
         }
-        val sel = state.selectedNodes
+        val sel = frozen ?: emptyList()
         val single = sel.singleOrNull()
         val hidden = sel.all { !it.visible }
-        // The everyday actions as one row of round buttons
-        app.maket.ui.components.ConnectedIcons(listOf(
-            app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), onClick = act { state.copy() }),
-            app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() }),
-            app.maket.ui.components.ConnectedIcon(Icons.Outlined.LibraryAdd, tr("Duplicate", "Дублировать"), onClick = act { state.duplicate() }),
-            app.maket.ui.components.ConnectedIcon(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = act { state.toggleVisible() }),
-            app.maket.ui.components.ConnectedIcon(Icons.Outlined.Delete, tr("Delete", "Удалить"), danger = true, onClick = act { state.deleteSelection() }),
-        ), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), height = 48.dp)
-        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
-        if (compact) MenuRow(Icons.Outlined.Tune, tr("Properties", "Свойства"), onClick = act { state.openDock() })
-        if (single != null) MenuRow(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = single.id })
-        else MenuRow(Icons.Outlined.Edit, tr("Rename all…", "Переименовать все…"), onClick = act { state.renamingMany = true })
-        val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
-        if (canUngroup && sel.size == 1) MenuRow(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.ungroup() })
-        else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { state.group() })
-        if (single != null && single.libKey == null) {
-            val multi = single.type == NodeType.PATH && single.segs.isNotEmpty() && single.segs.contours().size > 1
-            if (multi) MenuRow(Icons.Outlined.CallSplit, tr("Split contours", "Разделить контуры"), onClick = act { state.splitContours() })
-            else if (single.type in setOf(NodeType.PATH, NodeType.LINE, NodeType.RECT, NodeType.ELLIPSE, NodeType.POLYGON, NodeType.STAR)) {
-                MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
-            }
-        }
-        // Booleans, Flatten and outlines fold into one expandable row, so the menu stays short
-        val shapes = sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE } || sel.any { it.isContainer }
-        if (shapes) {
-            var open by remember { mutableStateOf(false) }
-            val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chev")
-            MenuRow(MaketIcons.BoolUnion, tr("Combine & vector", "Объединение и вектор"), onClick = { Haptics.play(Haptic.TICK); open = !open }) {
-                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp).graphicsLayer { rotationZ = rot }, tint = colors.onSurfaceVariant)
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                open,
-                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest.copy(alpha = 0.6f)).padding(vertical = 4.dp),
-                ) {
-                    if (sel.size >= 2) {
-                        MenuRow(MaketIcons.BoolUnion, tr("Union", "Объединение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.UNION) })
-                        MenuRow(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), onClick = act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) })
-                        MenuRow(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) })
-                        MenuRow(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) })
-                    }
-                    MenuRow(MaketIcons.Vector, tr("Flatten", "Сделать вектором"), onClick = act { state.flatten() }) { Shortcut("Ctrl+E") }
-                    if (sel.any { n -> n.strokes.any { it.visible && it.width > 0f } }) {
-                        MenuRow(Icons.Outlined.BorderOuter, tr("Outline stroke", "Обводку в контур"), onClick = act { state.outlineStroke() })
-                    }
-                    if (sel.any { it.type == NodeType.TEXT } && !sel.all { it.type == NodeType.TEXT }) {
-                        MenuRow(Icons.Outlined.TextFields, tr("Text to vector", "Текст в вектор"), onClick = act { state.textToVector() })
-                    }
+        // Two short pages instead of one long list: the everyday actions, and "More" for the rest
+        var more by remember { mutableStateOf(false) }
+        androidx.compose.animation.AnimatedContent(
+            more,
+            transitionSpec = {
+                val dir = if (targetState) 1 else -1
+                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160, delayMillis = 40)) +
+                    androidx.compose.animation.slideInHorizontally(Motion.intOffsetSmooth) { dir * it / 6 })
+                    .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) +
+                        androidx.compose.animation.slideOutHorizontally(Motion.intOffsetSmooth) { -dir * it / 6 })
+                    .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth })
+            },
+            label = "menu-page",
+        ) { page ->
+        Column(Modifier.fillMaxWidth()) {
+        if (!page) {
+            // The everyday actions as one row of buttons (hold one to see what it does)
+            app.maket.ui.components.ConnectedIcons(listOf(
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy", "Копировать"), onClick = act { state.copy() }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.LibraryAdd, tr("Duplicate", "Дублировать"), onClick = act { state.duplicate() }),
+                app.maket.ui.components.ConnectedIcon(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (hidden) tr("Show", "Показать") else tr("Hide", "Скрыть"), onClick = act { state.toggleVisible() }),
+                app.maket.ui.components.ConnectedIcon(Icons.Outlined.Delete, tr("Delete", "Удалить"), danger = true, onClick = act { state.deleteSelection() }),
+            ), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), height = 48.dp)
+            if (compact) MenuRow(Icons.Outlined.Tune, tr("Properties", "Свойства"), onClick = act { state.openDock() })
+            val canUngroup = sel.any { it.type == NodeType.GROUP || (it.type == NodeType.FRAME && state.nodes.any { c -> c.parentId == it.id }) }
+            if (canUngroup && sel.size == 1) MenuRow(Icons.Outlined.LayersClear, tr("Ungroup", "Разгруппировать"), onClick = act { state.ungroup() }) { Shortcut("Ctrl+⇧+G") }
+            else MenuRow(MaketIcons.Group, tr("Group", "Сгруппировать"), onClick = act { state.group() }) { Shortcut("Ctrl+G") }
+            if (single != null && single.libKey == null) {
+                val multi = single.type == NodeType.PATH && single.segs.isNotEmpty() && single.segs.contours().size > 1
+                if (multi) MenuRow(Icons.Outlined.CallSplit, tr("Split contours", "Разделить контуры"), onClick = act { state.splitContours() })
+                else if (single.type in setOf(NodeType.PATH, NodeType.LINE, NodeType.RECT, NodeType.ELLIPSE, NodeType.POLYGON, NodeType.STAR)) {
+                    MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
                 }
             }
-        }
-        if (sel.isNotEmpty() && sel.all { it.parentId != null }) {
-            val fixed = sel.all { it.fixedSize }
-            MenuRow(Icons.Outlined.PhotoSizeSelectSmall, tr("Fixed size in group", "Фикс. размер в группе"), onClick = act { state.toggleFixedSize() }) {
-                androidx.compose.material3.Switch(fixed, { state.toggleFixedSize() }, Modifier.scale(0.8f))
+            MenuRow(Icons.Outlined.Palette, tr("Styles", "Стили"), onClick = act { state.stylesOpen = true })
+            MenuRow(Icons.Outlined.MoreHoriz, tr("More", "Ещё"), onClick = { Haptics.play(Haptic.TICK); more = true }) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
+        } else {
+            MenuRow(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад"), onClick = { Haptics.play(Haptic.TICK); more = false })
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), color = colors.outlineVariant)
+            if (single != null) MenuRow(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = single.id })
+            else MenuRow(Icons.Outlined.Edit, tr("Rename all…", "Переименовать все…"), onClick = act { state.renamingMany = true })
+            if (sel.size >= 2) {
+                // All four booleans in one row
+                MenuRow(MaketIcons.BoolUnion, tr("Boolean", "Булевы")) {
+                    app.maket.ui.components.ConnectedIcons(listOf(
+                        app.maket.ui.components.ConnectedIcon(MaketIcons.BoolUnion, tr("Union", "Объединение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.UNION) }),
+                        app.maket.ui.components.ConnectedIcon(MaketIcons.BoolSubtract, tr("Subtract", "Вычитание"), onClick = act { state.booleanOp(app.maket.model.BoolOp.SUBTRACT) }),
+                        app.maket.ui.components.ConnectedIcon(MaketIcons.BoolIntersect, tr("Intersect", "Пересечение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.INTERSECT) }),
+                        app.maket.ui.components.ConnectedIcon(MaketIcons.BoolExclude, tr("Exclude", "Исключение"), onClick = act { state.booleanOp(app.maket.model.BoolOp.EXCLUDE) }),
+                    ), height = 34.dp, fill = false, itemWidth = 34.dp)
+                }
+            }
+            val shapes = sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE } || sel.any { it.isContainer }
+            if (shapes) MenuRow(MaketIcons.Vector, tr("Flatten", "Сделать вектором"), onClick = act { state.flatten() }) { Shortcut("Ctrl+E") }
+            if (sel.any { n -> n.strokes.any { it.visible && it.width > 0f } }) {
+                MenuRow(Icons.Outlined.BorderOuter, tr("Outline stroke", "Обводку в контур"), onClick = act { state.outlineStroke() })
+            }
+            if (sel.any { it.type == NodeType.TEXT } && !sel.all { it.type == NodeType.TEXT }) {
+                MenuRow(Icons.Outlined.TextFields, tr("Text to vector", "Текст в вектор"), onClick = act { state.textToVector() })
+            }
+            if (sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE }) {
+                MenuRow(Icons.Outlined.SwapHoriz, tr("Swap fill and stroke", "Заливку ↔ обводку"), onClick = act { state.swapFillAndStroke() }) { Shortcut("⇧X") }
+            }
+            MenuRow(Icons.Outlined.FormatPaint, tr("Style", "Стиль")) {
+                app.maket.ui.components.ConnectedIcons(listOf(
+                    app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy style", "Копировать стиль"), onClick = act { state.copyStyle() }),
+                    app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste style", "Вставить стиль"), enabled = state.styleSource != null, onClick = act { state.pasteStyle() }),
+                ), height = 34.dp, fill = false, itemWidth = 40.dp)
+            }
+            if (sel.all { it.parentId != null }) {
+                val fixed = sel.all { it.fixedSize }
+                MenuRow(Icons.Outlined.PhotoSizeSelectSmall, tr("Fixed size in group", "Фикс. размер в группе"), onClick = { state.toggleFixedSize() }) {
+                    androidx.compose.material3.Switch(fixed, { state.toggleFixedSize() }, Modifier.scale(0.8f))
+                }
+            }
+            if (single != null) MenuRow(Icons.Outlined.AutoAwesomeMotion, tr("Select matching", "Выделить похожие"), onClick = act { state.selectMatching() })
+            if (single != null) {
+                val cb = androidx.compose.ui.platform.LocalClipboardManager.current
+                MenuRow(Icons.Outlined.Code, tr("Copy as CSS", "Копировать CSS"), onClick = act {
+                    cb.setText(androidx.compose.ui.text.AnnotatedString(single.cssSnippet()))
+                    state.toast(tr("CSS copied", "CSS скопирован"))
+                })
+            }
+            MenuRow(MaketIcons.Components, tr("Create component", "Создать компонент"), onClick = act { state.saveSelectionAsComponent() })
         }
-        if (sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE }) {
-            MenuRow(Icons.Outlined.SwapHoriz, tr("Swap fill and stroke", "Заливку ↔ обводку"), onClick = act { state.swapFillAndStroke() }) { Shortcut("Shift+X") }
         }
-        // Figma's copy / paste properties
-        MenuRow(Icons.Outlined.FormatPaint, tr("Style", "Стиль")) {
-            app.maket.ui.components.ConnectedIcons(listOf(
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy style", "Копировать стиль"), onClick = act { state.copyStyle() }),
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste style", "Вставить стиль"), enabled = state.styleSource != null, onClick = act { state.pasteStyle() }),
-                app.maket.ui.components.ConnectedIcon(Icons.Outlined.Palette, tr("Styles", "Стили"), onClick = act { state.stylesOpen = true }),
-            ), height = 34.dp, fill = false, itemWidth = 40.dp)
         }
-        if (single != null) MenuRow(Icons.Outlined.AutoAwesomeMotion, tr("Select matching", "Выделить похожие"), onClick = act { state.selectMatching() })
-        if (single != null) {
-            val cb = androidx.compose.ui.platform.LocalClipboardManager.current
-            // Hand-off for developers, in any mode: the layer's CSS straight to the clipboard
-            MenuRow(Icons.Outlined.Code, tr("Copy as CSS", "Копировать CSS"), onClick = act {
-                cb.setText(androidx.compose.ui.text.AnnotatedString(single.cssSnippet()))
-                state.toast(tr("CSS copied", "CSS скопирован"))
-            })
-        }
-        MenuRow(MaketIcons.Components, tr("Create component", "Создать компонент"), onClick = act { state.saveSelectionAsComponent() })
     }
 }
 

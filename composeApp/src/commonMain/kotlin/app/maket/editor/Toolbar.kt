@@ -50,7 +50,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
@@ -462,7 +462,7 @@ private fun SelectionActions(
             var open by remember { mutableStateOf(false) }
             Box {
                 ToolButton(Icons.Outlined.MoreHoriz, tr("More actions", "Ещё действия"), open, { open = true })
-                androidx.compose.material3.DropdownMenu(
+                app.maket.ui.components.DropdownMenu(
                     expanded = open,
                     onDismissRequest = { open = false },
                     shape = MaterialTheme.shapes.extraLarge,

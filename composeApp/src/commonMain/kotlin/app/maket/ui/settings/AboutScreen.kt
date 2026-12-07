@@ -52,7 +52,7 @@ fun AboutScreen(onBack: () -> Unit) {
     val link: @Composable () -> Unit = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.onSurfaceVariant) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+            app.maket.ui.components.Tip(tr("Back", "Назад")) { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) } }
             Text(tr("About", "О приложении"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
         }
         Column(

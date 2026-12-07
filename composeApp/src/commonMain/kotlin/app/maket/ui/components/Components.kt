@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -102,6 +103,17 @@ fun TipIconButton(
             Icon(icon, contentDescription = label, tint = tint ?: androidx.compose.material3.LocalContentColor.current)
         }
     }
+}
+
+/** Shows [label] in a plain M3 tooltip on long press (or hover) over [content]. */
+@Composable
+fun Tip(label: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+        content = content,
+    )
 }
 
 /** Toggle icon button that shows its selected state with a secondary-container fill (M3 toggle). */
@@ -353,12 +365,14 @@ fun RenameDialog(title: String, initial: String, onConfirm: (String) -> Unit, on
         }
     }
     val colors = MaterialTheme.colorScheme
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Edit, null, tint = colors.secondary) },
-        title = { Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
-        containerColor = colors.surfaceContainerHigh,
-        text = {
+    AnimatedDialog(onDismissRequest = onDismiss) {
+        DialogCard(
+            title, icon = androidx.compose.material.icons.Icons.Outlined.Edit,
+            buttons = {
+                TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) }
+                androidx.compose.material3.Button(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text(app.maket.ui.tr("Save", "Сохранить")) }
+            },
+        ) {
             // Filled, borderless field: the M3 look Pixel uses in its own rename dialogs
             androidx.compose.material3.TextField(
                 value = value,
@@ -379,31 +393,27 @@ fun RenameDialog(title: String, initial: String, onConfirm: (String) -> Unit, on
                 }) else null,
                 modifier = Modifier.fillMaxWidth().focusRequester(fr),
             )
-        },
-        confirmButton = {
-            androidx.compose.material3.Button(onClick = { onConfirm(value.text) }, enabled = value.text.isNotBlank()) { Text(app.maket.ui.tr("Save", "Сохранить")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) } },
-    )
+        }
+    }
 }
 
 @Composable
 fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Delete, null, tint = colors.error) },
-        title = { Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
-        text = { Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = colors.onSurfaceVariant) },
-        containerColor = colors.surfaceContainerHigh,
-        confirmButton = {
-            androidx.compose.material3.Button(
-                onClick = { onConfirm(); onDismiss() },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
-            ) { Text(confirm) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) } },
-    )
+    AnimatedDialog(onDismissRequest = onDismiss) {
+        DialogCard(
+            title, icon = androidx.compose.material.icons.Icons.Outlined.Delete, iconTint = colors.error,
+            buttons = {
+                TextButton(onClick = onDismiss) { Text(app.maket.ui.tr("Cancel", "Отмена")) }
+                androidx.compose.material3.Button(
+                    onClick = { onConfirm(); onDismiss() },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                ) { Text(confirm) }
+            },
+        ) {
+            Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+        }
+    }
 }
 
 @Composable
@@ -553,9 +563,15 @@ fun ConnectedIcons(
                 when { it.selected -> colors.primary; it.danger -> colors.errorContainer; else -> container }, label = "cibg",
             )
             val fg = when { it.selected -> colors.onPrimary; it.danger -> colors.onErrorContainer; else -> colors.onSurface }
+            // Long-press (or hover) shows what the button does
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text(it.label) } },
+                state = rememberTooltipState(),
+                modifier = (if (fill) Modifier.weight(1f) else Modifier.width(itemWidth)).height(height),
+            ) {
             Box(
-                (if (fill) Modifier.weight(1f) else Modifier.width(itemWidth))
-                    .height(height)
+                Modifier.fillMaxSize()
                     .clip(shape)
                     .background(bg)
                     // A finger sliding through an open popup menu can pick these too
@@ -568,6 +584,7 @@ fun ConnectedIcons(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(it.icon, null, Modifier.size(if (height < 40.dp) 18.dp else 20.dp), tint = fg.copy(alpha = if (it.enabled) 1f else 0.38f))
+            }
             }
         }
     }

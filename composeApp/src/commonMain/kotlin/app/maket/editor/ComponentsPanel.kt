@@ -44,7 +44,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -124,7 +124,7 @@ fun ComponentsPanel(state: EditorState, compact: Boolean, onClose: () -> Unit, m
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = close) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) }
+                app.maket.ui.components.Tip(tr("Close", "Закрыть")) { IconButton(onClick = close) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) } }
             }
             Spacer(Modifier.height(12.dp))
             // Search
@@ -181,7 +181,7 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить"), Modifier.size(20.dp)) }
+        if (value.isNotEmpty()) app.maket.ui.components.Tip(tr("Clear", "Очистить")) { IconButton(onClick = { onChange("") }) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить"), Modifier.size(20.dp)) } }
     }
 }
 

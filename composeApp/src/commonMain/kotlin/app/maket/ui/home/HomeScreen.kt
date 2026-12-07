@@ -64,7 +64,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import app.maket.ui.components.slideTarget
 import app.maket.ui.components.slideToMenu
@@ -223,7 +223,7 @@ fun HomeScreen(
             // Same Pixel header as Settings: the big title slides up into the bar as you scroll
             topBar = {
                 app.maket.ui.components.PixelTopBar("noderaft", null, scroll) {
-                    IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) }
+                    app.maket.ui.components.Tip(tr("Search files", "Поиск файлов")) { IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) } }
                     if (docs.isNotEmpty()) IconButton(onClick = { Haptics.play(Haptic.TICK); selecting = true }) {
                         Icon(Icons.Outlined.Checklist, tr("Select files", "Выбрать файлы"))
                     }
@@ -302,7 +302,7 @@ fun HomeScreen(
                     Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { endSelect() }) { Icon(Icons.Outlined.Close, tr("Done", "Готово")) }
+                    app.maket.ui.components.Tip(tr("Done", "Готово")) { IconButton(onClick = { endSelect() }) { Icon(Icons.Outlined.Close, tr("Done", "Готово")) } }
                     androidx.compose.animation.AnimatedContent(picked.size, label = "picked") { n ->
                         Text(
                             if (n == 0) tr("Select files", "Выберите файлы") else tr("$n selected", "Выбрано: $n"),
@@ -448,7 +448,7 @@ private fun SearchView(docs: List<DocumentMeta>, thumbs: Map<String, Document?>,
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(56.dp).clip(CircleShape).background(colors.surfaceContainerHigh),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.padding(start = 4.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+                app.maket.ui.components.Tip(tr("Back", "Назад")) { IconButton(onClick = onClose, modifier = Modifier.padding(start = 4.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) } }
                 Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                     if (query.isEmpty()) Text(tr("Search your files", "Поиск по файлам"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                     BasicTextField(
@@ -461,7 +461,7 @@ private fun SearchView(docs: List<DocumentMeta>, thumbs: Map<String, Document?>,
                     )
                 }
                 AnimatedVisibility(query.isNotEmpty(), enter = fadeIn() + androidx.compose.animation.scaleIn(), exit = fadeOut() + androidx.compose.animation.scaleOut()) {
-                    IconButton(onClick = { query = "" }, modifier = Modifier.padding(end = 4.dp)) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить")) }
+                    app.maket.ui.components.Tip(tr("Clear", "Очистить")) { IconButton(onClick = { query = "" }, modifier = Modifier.padding(end = 4.dp)) { Icon(Icons.Outlined.Close, tr("Clear", "Очистить")) } }
                 }
             }
             // Count + sort, as a small segmented toggle

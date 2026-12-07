@@ -56,7 +56,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.DropdownMenu
+import app.maket.ui.components.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -445,7 +445,7 @@ fun CodeEditorScreen(state: EditorState, nodeId: String, html: Boolean, onClose:
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         // Top bar
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = ::close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+            app.maket.ui.components.Tip(tr("Back", "Назад")) { IconButton(onClick = ::close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) } }
             Column(Modifier.weight(1f).padding(start = 4.dp)) {
                 Text(node?.name ?: "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -454,11 +454,11 @@ fun CodeEditorScreen(state: EditorState, nodeId: String, html: Boolean, onClose:
                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1,
                 )
             }
-            IconButton(onClick = { history.undo(value)?.let { value = it } }, enabled = history.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить")) }
-            IconButton(onClick = { history.redo(value)?.let { value = it } }, enabled = history.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить")) }
-            IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Outlined.Search, tr("Find", "Найти")) }
+            app.maket.ui.components.Tip(tr("Undo", "Отменить")) { IconButton(onClick = { history.undo(value)?.let { value = it } }, enabled = history.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить")) } }
+            app.maket.ui.components.Tip(tr("Redo", "Повторить")) { IconButton(onClick = { history.redo(value)?.let { value = it } }, enabled = history.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить")) } }
+            app.maket.ui.components.Tip(tr("Find", "Найти")) { IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Outlined.Search, tr("Find", "Найти")) } }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("More", "Ещё")) }
+                app.maket.ui.components.Tip(tr("More", "Ещё")) { IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("More", "Ещё")) } }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
                     DropdownMenuItem(
                         text = { Text(tr("Copy all", "Копировать всё")) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
@@ -514,9 +514,9 @@ fun CodeEditorScreen(state: EditorState, nodeId: String, html: Boolean, onClose:
                     }
                     if (query.isNotEmpty()) Text("${countMatches(value.text, query)}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                 }
-                IconButton(onClick = { find(back = true) }, enabled = query.isNotEmpty()) { Icon(Icons.Outlined.KeyboardArrowUp, tr("Previous", "Предыдущее")) }
-                IconButton(onClick = { find() }, enabled = query.isNotEmpty()) { Icon(Icons.Outlined.KeyboardArrowDown, tr("Next", "Следующее")) }
-                IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) }
+                app.maket.ui.components.Tip(tr("Previous", "Предыдущее")) { IconButton(onClick = { find(back = true) }, enabled = query.isNotEmpty()) { Icon(Icons.Outlined.KeyboardArrowUp, tr("Previous", "Предыдущее")) } }
+                app.maket.ui.components.Tip(tr("Next", "Следующее")) { IconButton(onClick = { find() }, enabled = query.isNotEmpty()) { Icon(Icons.Outlined.KeyboardArrowDown, tr("Next", "Следующее")) } }
+                app.maket.ui.components.Tip(tr("Close", "Закрыть")) { IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, tr("Close", "Закрыть")) } }
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
