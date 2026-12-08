@@ -232,8 +232,7 @@ begin
   begin
     Dir := ExpandConstant('{userappdata}\Makeit');
     if DirExists(Dir) then
-      if TaskDialogMsgBox(CustomMessage('KeepTitle'), CustomMessage('KeepText'), mbConfirmation, MB_YESNO,
-           [CustomMessage('KeepButton'), CustomMessage('DeleteButton')], 0) = IDNO then
+      if TaskDialogMsgBox(CustomMessage('KeepTitle'), CustomMessage('KeepText'), mbConfirmation, MB_YESNO, [CustomMessage('KeepButton'), CustomMessage('DeleteButton')], 0) = IDNO then
         DelTree(Dir, True, True, True);
   end;
 end;
