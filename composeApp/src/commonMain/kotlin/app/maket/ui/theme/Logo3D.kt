@@ -108,6 +108,11 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
     var vYaw by remember { mutableFloatStateOf(0f) }
     var vPitch by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableFloatStateOf(0f) }
+    // Pressing (not dragging): the logo tips away on the side you press, like a real object
+    var pressing by remember { mutableFloatStateOf(0f) }
+    var pressYaw by remember { mutableFloatStateOf(0f) }
+    var pressPitch by remember { mutableFloatStateOf(0f) }
+    var squash by remember { mutableFloatStateOf(1f) }
     var time by remember { mutableFloatStateOf(0f) }
     var frame by remember { mutableLongStateOf(0L) }
     val sparks = remember {
@@ -121,6 +126,14 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
                 val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.04f)
                 last = now
                 time += dt
+                // Press: a quick, firm spring toward the pressed tilt and a slight squash
+                squash += ((if (pressing > 0f) 0.955f else 1f) - squash) * (1f - 0.0001f.pow(dt))
+                if (held != 0f && pressing > 0f) {
+                    vYaw += ((pressYaw - yaw) * 160f - vYaw * 22f) * dt
+                    vPitch += ((pressPitch - pitch) * 160f - vPitch * 22f) * dt
+                    yaw += vYaw * dt
+                    pitch += vPitch * dt
+                }
                 if (held == 0f) {
                     // Heavy spring home (yaw may come home a whole turn later), slightly underdamped
                     val home = (yaw / 360f).roundToInt() * 360f
@@ -146,45 +159,52 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
                 val down = awaitFirstDown()
                 var moved = false
                 var lastT = down.uptimeMillis
-                val startYaw = yaw
-                val startPitch = pitch
+                var startYaw = yaw
+                var startPitch = pitch
+                var anchor = down.position
                 held = 1f
-                vYaw = 0f; vPitch = 0f
+                // Tip away from the finger: press the right side → it goes back on the right
+                val nx = ((down.position.x - size.width / 2f) / (size.height * 0.4f)).coerceIn(-1f, 1f)
+                val ny = ((down.position.y - size.height / 2f) / (size.height * 0.4f)).coerceIn(-1f, 1f)
+                pressYaw = (yaw / 360f).roundToInt() * 360f - nx * 16f
+                pressPitch = ny * 14f
+                pressing = 1f
+                Haptics.play(Haptic.TICK)
                 while (true) {
                     val ev = awaitPointerEvent()
                     val c = ev.changes.firstOrNull { it.id == down.id } ?: break
                     if (!c.pressed) break
-                    val total = c.position - down.position
-                    if (total.getDistance() > viewConfiguration.touchSlop) moved = true
+                    if (!moved && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                        moved = true
+                        pressing = 0f
+                        // Start the turn from where the press left it, without a jump
+                        startYaw = yaw; startPitch = pitch; anchor = c.position
+                    }
                     if (moved) {
-                        // Follows the finger, but heavier the further it turns (rubber band)
-                        // Turns the way the finger goes: right → right, down → down
-                        val ny = startYaw - 150f * kotlin.math.tanh(total.x / (size.width * 0.55f))
-                        val np = (startPitch + 75f * kotlin.math.tanh(total.y / (size.height * 0.9f))).coerceIn(-75f, 75f)
+                        val total = c.position - anchor
+                        // Sideways turns easily and far (Telegram-like); up/down is stiffer
+                        val nyaw = startYaw - 200f * kotlin.math.tanh(total.x / (size.width * 0.45f))
+                        val np = (startPitch + 60f * kotlin.math.tanh(total.y / size.height)).coerceIn(-60f, 60f)
                         val dt = ((c.uptimeMillis - lastT).coerceAtLeast(1L)) / 1000f
-                        vYaw = vYaw * 0.5f + ((ny - yaw) / dt) * 0.5f
+                        vYaw = vYaw * 0.5f + ((nyaw - yaw) / dt) * 0.5f
                         vPitch = vPitch * 0.5f + ((np - pitch) / dt) * 0.5f
-                        yaw = ny; pitch = np
+                        yaw = nyaw; pitch = np
                         c.consume()
                     }
                     lastT = c.uptimeMillis
                 }
+                pressing = 0f
                 held = 0f
                 if (moved) {
-                    vYaw = vYaw.coerceIn(-1800f, 1800f)
-                    vPitch = vPitch.coerceIn(-500f, 500f)
-                } else {
-                    // Tap: a little nudge that the spring brings back
-                    Haptics.play(Haptic.TICK)
-                    vYaw -= 520f
-                    vPitch += 140f
+                    vYaw = vYaw.coerceIn(-2200f, 2200f)
+                    vPitch = vPitch.coerceIn(-400f, 400f)
                 }
             }
         },
     ) {
         frame
         drawSparks(sparks, time)
-        drawMark3D(yaw, pitch)
+        drawMark3D(yaw, pitch, squash)
     }
 }
 
@@ -205,7 +225,7 @@ private fun DrawScope.drawSparks(sparks: List<Spark>, time: Float) {
     }
 }
 
-private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
+private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float, squash: Float = 1f) {
     val yw = yawDeg * PI.toFloat() / 180f
     val pt = pitchDeg * PI.toFloat() / 180f
     val cy = cos(yw); val sy = sin(yw)
@@ -216,7 +236,7 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
         val z1 = -x * sy + z * cy
         return V3(x1, y * cp - z1 * sp, y * sp + z1 * cp)
     }
-    val scale = size.height * 0.74f / MH
+    val scale = size.height * 0.7f / MH * squash
     val cx0 = size.width / 2f
     val cy0 = size.height / 2f
     fun scr(v: V3) = Offset(cx0 + v.x * scale, cy0 + v.y * scale)
@@ -232,13 +252,34 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
     val front = rot(0f, 0f, -1f)
     val frontVisible = front.z < 0f
 
-    // A soft lavender glow behind
-    drawCircle(
-        androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x559A82DB), Color(0x00D0BCFF)), center = Offset(cx0, cy0), radius = size.height * 0.62f),
-        radius = size.height * 0.62f, center = Offset(cx0, cy0),
-    )
-    // Soft shadow under the object
-    drawOval(Color(0x33210044), topLeft = Offset(cx0 - size.height * 0.26f, cy0 + size.height * 0.4f), size = androidx.compose.ui.geometry.Size(size.height * 0.52f, size.height * 0.07f))
+    // Contact shadow on the floor: as wide as the object's footprint right now, softer and fainter as it
+    // tilts up, drawn as stacked soft ellipses (a real penumbra rather than one flat oval)
+    run {
+        val footprint = (abs(cy) * MW + abs(sy) * DEPTH) * scale
+        val lift = (sin(pt).coerceIn(-1f, 1f))
+        val w = footprint * (0.55f + 0.1f * squash)
+        val floorY = cy0 + MH * scale * 0.5f + size.height * 0.07f
+        val shiftX = -sin(yw) * 10f * density
+        for (k in 0 until 4) {
+            val spread = 1f + k * 0.28f
+            val a = (0.16f - k * 0.03f) * (1f - 0.45f * abs(lift)) * (if (squash < 1f) 1.25f else 1f)
+            val rw = w * spread
+            val rh = size.height * 0.035f * spread * (1f + 0.4f * lift.coerceAtLeast(0f))
+            val c = Offset(cx0 + shiftX, floorY)
+            // A round soft spot squashed flat: fades evenly to every edge
+            drawContext.canvas.save()
+            drawContext.canvas.translate(c.x, c.y)
+            drawContext.canvas.scale(1f, rh / rw)
+            drawCircle(
+                androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(Color(0xFF1D1033).copy(alpha = a.coerceIn(0f, 0.3f)), Color.Transparent),
+                    center = Offset.Zero, radius = rw,
+                ),
+                radius = rw, center = Offset.Zero,
+            )
+            drawContext.canvas.restore()
+        }
+    }
 
     // Walls of the merged silhouette, back to front
     class Wall(val path: Path, val depth: Float, val color: Color, val front: Offset, val back: Offset)
@@ -304,15 +345,6 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
     drawPath(
         SILHOUETTE,
         androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.White.copy(alpha = 0.08f), 1f to Color.Black.copy(alpha = 0.10f), startY = -MH / 2f, endY = MH / 2f),
-    )
-    // A thin bright rim along the edge, as on a bevelled glossy piece
-    drawPath(
-        SILHOUETTE,
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.25f)),
-            start = Offset(-MW / 2f, -MH / 2f), end = Offset(MW / 2f, MH / 2f),
-        ),
-        style = Stroke(width = 3.5f),
     )
     drawContext.canvas.restore()
 }

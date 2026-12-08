@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -228,10 +229,6 @@ fun PixelTopBar(
     val f = scroll.state.collapsedFraction.coerceIn(0f, 1f)
     val h = androidx.compose.ui.unit.lerp(expanded, collapsed, f)
     val big = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 44.sp)
-    val small = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
-    val style = androidx.compose.ui.text.lerp(big, small, f)
-    val titleTop = androidx.compose.ui.unit.lerp(expanded - 16.dp - 44.dp, (collapsed - 28.dp) / 2, f)
-    val titleStart = androidx.compose.ui.unit.lerp(24.dp, if (onBack != null) 68.dp else 20.dp, f)
     Box(Modifier.fillMaxWidth().background(container).statusBarsPadding().height(h)) {
         if (onBack != null) {
             Box(
@@ -247,9 +244,19 @@ fun PixelTopBar(
             }
         }
         Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
+        // The title is laid out once at its big size and only moved/scaled on the GPU while collapsing:
+        // no re-layout per frame, so it never shimmers or jumps
         Text(
-            title, style = style, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = titleStart, top = titleTop, end = 64.dp),
+            title, style = big, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(end = 64.dp).graphicsLayer {
+                val k = scroll.state.collapsedFraction.coerceIn(0f, 1f)
+                val e = k * k * (3f - 2f * k)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                val sc = 1f + (22f / 36f - 1f) * e
+                scaleX = sc; scaleY = sc
+                translationX = androidx.compose.ui.unit.lerp(24.dp, if (onBack != null) 68.dp else 20.dp, e).toPx()
+                translationY = androidx.compose.ui.unit.lerp(expanded - 16.dp - 44.dp, (collapsed - 44.dp * (22f / 36f)) / 2, e).toPx()
+            },
         )
     }
 }

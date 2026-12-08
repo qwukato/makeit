@@ -82,6 +82,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     Text(
                         tr("Design interfaces on your phone, finish them on your desktop.", "Рисуйте интерфейсы на телефоне, доделывайте на компьютере."),
                         style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 40.dp),
                     )
                 }
                 SegmentedGroup(title = tr("Authors", "Авторы"), color = colors.surfaceBright) {
@@ -117,12 +118,6 @@ fun AboutScreen(onBack: () -> Unit) {
                             icon = Icons.Outlined.AutoAwesome, onClick = { open("$repo/releases/tag/v${AppInfo.VERSION}") }, trailing = { link() },
                         )
                     }
-                    item {
-                        SegmentedItem(
-                            tr("All versions", "Все версии"), supporting = tr("Downloads and what changed in each", "Загрузки и изменения каждой версии"),
-                            icon = Icons.Outlined.NewReleases, onClick = { open("$repo/releases") }, trailing = { link() },
-                        )
-                    }
                 }
                 SegmentedGroup(title = tr("Help make it better", "Помогите сделать лучше"), color = colors.surfaceBright) {
                     item {
@@ -143,15 +138,12 @@ fun AboutScreen(onBack: () -> Unit) {
                     item { SegmentedItem("Material 3", supporting = tr("Components, motion and Material Symbols icons", "Компоненты, анимации и иконки Material Symbols"), icon = Icons.Outlined.Palette) }
                     item { SegmentedItem("Google Fonts", supporting = tr("Fonts you can download in Resources", "Шрифты, которые можно скачать в «Ресурсах»"), icon = Icons.Outlined.FontDownload, onClick = { open("https://fonts.google.com") }) }
                 }
-                // What matters to know, instead of a copyright line
-                Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Icon(Icons.Outlined.Lock, null, Modifier.padding(end = 10.dp).size(18.dp), tint = colors.onSurfaceVariant)
+                // A compact footer: name, version, what it is
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 40.dp)) {
+                    Text("${AppInfo.NAME} ${AppInfo.VERSION}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                     Text(
-                        tr(
-                            "Free, no account, works offline. Your designs stay on this device — Noderaft sends nothing anywhere, it only checks GitHub for updates.",
-                            "Бесплатно, без аккаунта, работает без сети. Макеты остаются на устройстве — Noderaft ничего никуда не отправляет, только проверяет обновления на GitHub.",
-                        ),
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        tr("Free · no account · works offline · files stay on your device", "Бесплатно · без аккаунта · без сети · файлы остаются на устройстве"),
+                        style = MaterialTheme.typography.labelSmall, color = colors.outline, textAlign = TextAlign.Center,
                     )
                 }
                 Spacer(Modifier.height(24.dp))

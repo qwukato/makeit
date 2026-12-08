@@ -2,6 +2,11 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.6.1
+
+- **3D logo:** a real floor shadow, easier left and right turns, and it tilts where you press
+- Smoother titles on the main screens and a tidier About page
+
 ## 1.6.0
 
 - **Trash:** deleted files wait 30 days and can be restored
