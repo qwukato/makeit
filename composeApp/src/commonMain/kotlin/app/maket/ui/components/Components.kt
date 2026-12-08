@@ -1,5 +1,6 @@
 package app.maket.ui.components
 
+import androidx.compose.ui.composed
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -611,9 +612,9 @@ fun <T : Any> lingering(value: T?): T? {
  * Right mouse button = the touch "hold" action (Figma-style context menus on desktop).
  * The press is consumed, so no click fires with it.
  */
-fun Modifier.onRightClick(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = androidx.compose.ui.composed {
+fun Modifier.onRightClick(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = composed {
     val latest = androidx.compose.runtime.rememberUpdatedState(action)
-    rightClickInput { latest.value(it) }
+    Modifier.rightClickInput { latest.value(it) }
 }
 
 private fun Modifier.rightClickInput(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = this.pointerInput(Unit) {

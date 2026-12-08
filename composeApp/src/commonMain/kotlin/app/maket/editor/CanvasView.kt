@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import app.maket.model.bounds
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
