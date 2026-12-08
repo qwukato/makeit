@@ -517,26 +517,51 @@ fun DesignPanel(state: EditorState, compact: Boolean, modifier: Modifier = Modif
                 val locked = sel.all { it.locked }
                 TipIconButton(if (locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, if (locked) tr("Unlock", "Разблокировать") else tr("Lock", "Заблокировать"), { state.toggleLocked() })
             }
-            // Segmented sections: each in its own container, 2 dp apart, rounded on the outside
+            // Sections in labelled groups (Content · Layout · Appearance · Export & more), each group a segmented
+            // card; a header click folds a section away. Rare sections start folded.
             val secs = (if (state.devMode) listOf(Section.CODE) else emptyList()) + sectionsFor(sel)
-            Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                secs.forEachIndexed { i, sec ->
-                    val outer = 24.dp
-                    val inner = 6.dp
-                    val shape = RoundedCornerShape(
-                        topStart = if (i == 0) outer else inner, topEnd = if (i == 0) outer else inner,
-                        bottomStart = if (i == secs.lastIndex) outer else inner, bottomEnd = if (i == secs.lastIndex) outer else inner,
-                    )
-                    Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).padding(bottom = 14.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                                Icon(sec.icon(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            val groups = listOf(
+                tr("Content", "Содержимое") to listOf(Section.CODE, Section.COMPONENT, Section.TEXT, Section.IMAGE, Section.SHAPE, Section.VECTOR),
+                tr("Layout", "Расположение") to listOf(Section.LAYOUT, Section.AUTO_LAYOUT, Section.ARRANGE),
+                tr("Appearance", "Внешний вид") to listOf(Section.FILL, Section.STROKE, Section.CORNERS, Section.EFFECTS, Section.OPACITY, Section.COLORS),
+                tr("Export & more", "Экспорт и другое") to listOf(Section.EXPORT, Section.DISTORT),
+            )
+            groups.forEach { (label, members) ->
+                val list = secs.filter { it in members }.sortedBy { members.indexOf(it) }
+                if (list.isEmpty()) return@forEach
+                Text(
+                    label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 8.dp),
+                )
+                Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    list.forEachIndexed { i, sec ->
+                        val outer = 20.dp
+                        val inner = 6.dp
+                        val shape = RoundedCornerShape(
+                            topStart = if (i == 0) outer else inner, topEnd = if (i == 0) outer else inner,
+                            bottomStart = if (i == list.lastIndex) outer else inner, bottomEnd = if (i == list.lastIndex) outer else inner,
+                        )
+                        val open = sec !in state.foldedSections
+                        Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).animateContentSize(Motion.intSizeSmooth)) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { state.foldedSections = if (open) state.foldedSections + sec else state.foldedSections - sec }
+                                    .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                                    Icon(sec.icon(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(sec.title(n), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else -90f, label = "fold")
+                                Icon(Icons.Outlined.KeyboardArrowDown, if (open) tr("Fold", "Свернуть") else tr("Unfold", "Развернуть"), Modifier.size(20.dp).graphicsLayer { rotationZ = rot }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Spacer(Modifier.width(10.dp))
-                            Text(sec.title(n), style = MaterialTheme.typography.titleSmall)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SectionBody(sec, state, compact = compact) { colorTarget = it }
+                            if (open) {
+                                Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionBody(sec, state, compact = compact) { colorTarget = it }
+                                }
+                            }
                         }
                     }
                 }

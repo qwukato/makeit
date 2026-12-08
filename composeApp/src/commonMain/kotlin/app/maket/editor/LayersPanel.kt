@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import kotlinx.coroutines.launch
@@ -484,18 +486,32 @@ private fun LayersList(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val mods = currentEvent.keyboardModifiers
+                            val mouse = down.type == androidx.compose.ui.input.pointer.PointerType.Mouse
+                            // Desktop: right click opens the layer menu at once
+                            if (mouse && currentEvent.buttons.isSecondaryPressed) {
+                                down.consume()
+                                if (n.id !in state.selection) state.selection = setOf(n.id)
+                                menuFor = n.id
+                                return@awaitEachGesture
+                            }
                             pressedId = n.id
                             val slop = viewConfiguration.touchSlop
                             var moved = false
                             var handled = false
-                            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var mouseDrag = false
+                            val released = withTimeoutOrNull(if (mouse) Long.MAX_VALUE else viewConfiguration.longPressTimeoutMillis) {
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
                                     // A button inside the row (expand arrow, eye) already took this tap:
                                     // don't also select the layer and close the drawer
                                     if (!ch.pressed) { handled = ch.isConsumed; return@withTimeoutOrNull true }
-                                    if (ch.isConsumed || (ch.position - down.position).getDistance() > slop) { moved = true; return@withTimeoutOrNull true }
+                                    if (ch.isConsumed) { moved = true; return@withTimeoutOrNull true }
+                                    if ((ch.position - down.position).getDistance() > slop) {
+                                        // A mouse drags rows straight away (no hold needed); a finger is scrolling
+                                        if (mouse) { mouseDrag = true; return@withTimeoutOrNull null }
+                                        moved = true; return@withTimeoutOrNull true
+                                    }
                                 }
                                 @Suppress("UNREACHABLE_CODE") true
                             }
@@ -505,8 +521,8 @@ private fun LayersList(
                                 if (!moved && !handled) onTapLatest(n, mods.isCtrlPressed || mods.isMetaPressed, mods.isShiftPressed)
                                 return@awaitEachGesture
                             }
-                            // Held: pick the layer up
-                            app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
+                            // Held (or dragged with the mouse): pick the layer up
+                            if (!mouseDrag) app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS)
                             if (n.id !in state.selection) {
                                 if (state.multiSelect) state.selection = state.selection + n.id else state.selection = setOf(n.id)
                             }
@@ -515,7 +531,7 @@ private fun LayersList(
                             dragStartX = down.position.x
                             dragX = down.position.x
                             dragStart = (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == n.id }?.offset ?: 0).toFloat()
-                            var dragged = false
+                            var dragged = mouseDrag
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break

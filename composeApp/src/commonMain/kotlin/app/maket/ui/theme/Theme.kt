@@ -1,5 +1,9 @@
 package app.maket.ui.theme
 
+import androidx.compose.ui.graphics.luminance
+
+import androidx.compose.ui.graphics.toArgb
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -130,5 +134,11 @@ fun MaketTheme(
             labelSmall = base.labelSmall.f(),
         )
     }
+    // The desktop window's own title bar takes the app's colours
+    androidx.compose.runtime.SideEffect {
+        app.maket.platform.onWindowColors(scheme.surfaceContainer.toArgbLong(), scheme.onSurface.toArgbLong(), scheme.surface.luminance() < 0.5f)
+    }
     MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }
+
+private fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL

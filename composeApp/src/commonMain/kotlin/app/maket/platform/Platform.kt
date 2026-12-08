@@ -133,3 +133,6 @@ expect fun deflateBytes(data: ByteArray): ByteArray
 
 /** Undoes [deflateBytes]; null if the data is broken. */
 expect fun inflateBytes(data: ByteArray): ByteArray?
+
+/** Desktop: colours the native window title bar like the app (Windows 11). No-op elsewhere. */
+expect fun onWindowColors(background: Long, foreground: Long, dark: Boolean)

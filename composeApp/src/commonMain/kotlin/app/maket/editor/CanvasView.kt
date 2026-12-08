@@ -123,6 +123,14 @@ fun EditorCanvas(
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 256)
     state.measurer = measurer
+    // Plays out queued wheel scrolling / zooming smoothly, frame by frame
+    androidx.compose.runtime.LaunchedEffect(state.wheelKick) {
+        while (true) {
+            var busy = false
+            androidx.compose.runtime.withFrameNanos { busy = state.wheelStep() }
+            if (!busy) break
+        }
+    }
     val density = LocalDensity.current
     state.density = density.density
     val colors = MaterialTheme.colorScheme
@@ -281,13 +289,13 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.hoverAnd
                 PointerEventType.Scroll -> {
                     val d = ch.scrollDelta
                     val ctrl = e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed
+                    // Mouse wheels move in steps: queue them and let them glide (touchpads already send small deltas)
                     if (ctrl) {
-                        val factor = 1.12f.pow(-d.y)
-                        state.zoomAt(state.scale * factor, ch.position)
+                        state.wheelZoom(1.14f.pow(-d.y), ch.position)
                     } else if (e.keyboardModifiers.isShiftPressed) {
-                        state.panBy(Offset(-d.y * 48f, -d.x * 48f))
+                        state.wheelPanBy(Offset(-d.y * 64f, -d.x * 64f))
                     } else {
-                        state.panBy(Offset(-d.x * 48f, -d.y * 48f))
+                        state.wheelPanBy(Offset(-d.x * 64f, -d.y * 64f))
                     }
                     ch.consume()
                 }

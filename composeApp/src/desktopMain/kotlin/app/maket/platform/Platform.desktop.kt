@@ -454,3 +454,54 @@ actual fun inflateBytes(data: ByteArray): ByteArray? = runCatching {
     i.end()
     out.toByteArray()
 }.getOrNull()
+
+/** Last app colours, applied to the window as soon as it exists (and again on every theme change). */
+object WindowChrome {
+    var background = 0xFFF3EDF7L
+    var foreground = 0xFF1D1B20L
+    var dark = false
+    var apply: (() -> Unit)? = null
+}
+
+actual fun onWindowColors(background: Long, foreground: Long, dark: Boolean) {
+    if (WindowChrome.background == background && WindowChrome.foreground == foreground && WindowChrome.dark == dark) return
+    WindowChrome.background = background
+    WindowChrome.foreground = foreground
+    WindowChrome.dark = dark
+    WindowChrome.apply?.invoke()
+}
+
+/** Windows DWM: dark mode, caption and text colours, rounded corners — the native title bar in our colours. */
+internal object Dwm {
+    private interface Api : com.sun.jna.Library {
+        fun DwmSetWindowAttribute(hwnd: com.sun.jna.Pointer, attr: Int, value: com.sun.jna.Pointer, size: Int): Int
+    }
+    private val api: Api? by lazy {
+        if (!System.getProperty("os.name").orEmpty().lowercase().contains("win")) null
+        else runCatching { com.sun.jna.Native.load("dwmapi", Api::class.java) }.getOrNull()
+    }
+
+    private fun set(hwnd: Long, attr: Int, v: Int) {
+        val a = api ?: return
+        runCatching {
+            val m = com.sun.jna.Memory(4)
+            m.setInt(0, v)
+            a.DwmSetWindowAttribute(com.sun.jna.Pointer(hwnd), attr, m, 4)
+        }
+    }
+
+    /** COLORREF is 0x00BBGGRR. */
+    private fun colorRef(argb: Long): Int {
+        val r = ((argb shr 16) and 0xFF).toInt(); val g = ((argb shr 8) and 0xFF).toInt(); val b = (argb and 0xFF).toInt()
+        return (b shl 16) or (g shl 8) or r
+    }
+
+    fun style(hwnd: Long) {
+        if (hwnd == 0L) return
+        set(hwnd, 20, if (WindowChrome.dark) 1 else 0)          // DWMWA_USE_IMMERSIVE_DARK_MODE
+        set(hwnd, 33, 2)                                           // DWMWA_WINDOW_CORNER_PREFERENCE: round
+        set(hwnd, 35, colorRef(WindowChrome.background))           // DWMWA_CAPTION_COLOR
+        set(hwnd, 36, colorRef(WindowChrome.foreground))           // DWMWA_TEXT_COLOR
+        set(hwnd, 34, colorRef(WindowChrome.background))           // DWMWA_BORDER_COLOR
+    }
+}

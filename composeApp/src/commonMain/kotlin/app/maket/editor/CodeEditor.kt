@@ -370,7 +370,7 @@ fun FullScreenPage(visible: Boolean, onBack: () -> Unit, content: @Composable ()
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.9f, stiffness = 500f)) { it / 8 },
             exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 10 },
         ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { content() }
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) { content() }
         }
     }
     if (host != null) {

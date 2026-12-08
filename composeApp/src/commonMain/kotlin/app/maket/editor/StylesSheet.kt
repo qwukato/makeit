@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import app.maket.ui.components.onRightClick
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -260,7 +262,8 @@ internal fun StyleTile(title: String, look: Node, enabled: Boolean, onLongClick:
             .pressScale(interaction, 0.95f)
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surfaceContainer)
-            .combinedClickable(
+            .then(if (onLongClick != null) Modifier.onRightClick { onLongClick() } else Modifier)
+                .combinedClickable(
                 interactionSource = interaction, indication = ripple(),
                 onLongClick = onLongClick?.let { l -> { Haptics.play(Haptic.LONG_PRESS); l() } },
                 onClick = {

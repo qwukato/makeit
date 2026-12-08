@@ -1,5 +1,6 @@
 package app.maket.ui.home
 
+import app.maket.ui.components.onRightClick
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
@@ -684,6 +685,7 @@ private fun DocCard(
             .pressScale(interaction, 0.97f)
             .clip(RoundedCornerShape(24.dp))
             .background(cardBg)
+            .onRightClick { if (!selecting) menu = true }
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),

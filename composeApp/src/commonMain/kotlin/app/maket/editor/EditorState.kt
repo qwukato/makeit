@@ -405,6 +405,40 @@ class EditorState(initial: Document) {
         updateFlags()
     }
 
+    // Smooth mouse-wheel scrolling and zooming: wheel steps are queued and played out over a few frames
+    var wheelPan = Offset.Zero
+    var wheelZoomLog = 0f
+    var wheelZoomAt = Offset.Zero
+    var wheelKick by mutableStateOf(0)
+    fun wheelPanBy(d: Offset) { wheelPan += d; wheelKick++ }
+    fun wheelZoom(factor: Float, at: Offset) { wheelZoomLog += kotlin.math.ln(factor); wheelZoomAt = at; wheelKick++ }
+
+    /** Plays out a slice of the queued wheel motion; false when nothing is left. */
+    fun wheelStep(): Boolean {
+        var busy = false
+        if (wheelPan.getDistance() > 0.5f) {
+            val st = wheelPan * 0.32f
+            panBy(st); wheelPan -= st; busy = true
+        } else if (wheelPan != Offset.Zero) { panBy(wheelPan); wheelPan = Offset.Zero }
+        if (kotlin.math.abs(wheelZoomLog) > 0.002f) {
+            val st = wheelZoomLog * 0.32f
+            zoomAt(scale * kotlin.math.exp(st), wheelZoomAt); wheelZoomLog -= st; busy = true
+        } else if (wheelZoomLog != 0f) { zoomAt(scale * kotlin.math.exp(wheelZoomLog), wheelZoomAt); wheelZoomLog = 0f }
+        return busy
+    }
+
+    /** Tab / Shift+Tab: the next or previous layer beside the selected one. */
+    fun selectSibling(dir: Int) {
+        val cur = selectedNodes.singleOrNull() ?: return
+        val sibs = nodes.filter { it.parentId == cur.parentId && it.visible }
+        if (sibs.size < 2) return
+        val i = sibs.indexOfFirst { it.id == cur.id }
+        selection = setOf(sibs[(i + dir + sibs.size) % sibs.size].id)
+    }
+
+    /** Desktop property panel: sections folded away (rare ones start folded). */
+    var foldedSections by mutableStateOf(setOf(Section.DISTORT, Section.ARRANGE, Section.COLORS))
+
     /** Version history: open sheet. */
     var versionsOpen by mutableStateOf(false)
 

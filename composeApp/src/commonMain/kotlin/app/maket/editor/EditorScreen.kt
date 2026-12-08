@@ -318,7 +318,8 @@ fun EditorScreen(
                 if (expanded && showLayersPanel) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(272.dp).fillMaxHeight()) {
                         Column(Modifier.statusBarsPadding()) {
-                            Spacer(Modifier.height(72.dp))
+                            // The floating top bar lives over the canvas, not here: just a small gap
+                            Spacer(Modifier.height(12.dp))
                             LayersPanel(state, Modifier.fillMaxSize())
                         }
                     }
@@ -1052,6 +1053,18 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
         "Ctrl+C / X / V" to tr("Copy / cut / paste", "Копировать / вырезать / вставить"),
         "Ctrl+D" to tr("Duplicate", "Дублировать"),
         "Shift+X" to tr("Swap fill and stroke", "Заливку ↔ обводку"),
+        "Alt+A / D" to tr("Align left / right", "Выровнять влево / вправо"),
+        "Alt+W / S" to tr("Align top / bottom", "Выровнять вверх / вниз"),
+        "Alt+H / V" to tr("Centre horizontally / vertically", "По центру гориз. / верт."),
+        "Tab / Shift+Tab" to tr("Next / previous layer", "Следующий / предыдущий слой"),
+        "Ctrl+R" to tr("Rename", "Переименовать"),
+        "Ctrl+B" to tr("Bold text", "Жирный текст"),
+        "Ctrl+Shift+E" to tr("Export", "Экспорт"),
+        "Ctrl+wheel" to tr("Zoom", "Масштаб"),
+        "Shift+wheel" to tr("Scroll sideways", "Прокрутка вбок"),
+        "Space+drag" to tr("Move the canvas", "Двигать холст"),
+        tr("Middle button", "Средняя кнопка") to tr("Move the canvas", "Двигать холст"),
+        tr("Right click", "Правая кнопка") to tr("Actions for a layer or file", "Действия со слоем или файлом"),
         "Ctrl+G / Ctrl+Shift+G" to tr("Group / ungroup", "Группировать / разгруппировать"),
         "Ctrl+Alt+G" to tr("Frame selection", "Обернуть во фрейм"), "Shift+A" to tr("Auto layout", "Автолэйаут"),
         "Ctrl+[ / ]" to tr("Send backward / forward", "Ниже / выше"),
@@ -1096,8 +1109,21 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         state.renamingId = state.selection.first()
         return true
     }
+    // Figma's Alt + A/D/H/W/S/V alignment
+    if (alt && !ctrl) {
+        val op = when (e.key) {
+            Key.A -> AlignOp.LEFT; Key.D -> AlignOp.RIGHT; Key.H -> AlignOp.HCENTER
+            Key.W -> AlignOp.TOP; Key.S -> AlignOp.BOTTOM; Key.V -> AlignOp.VCENTER
+            else -> null
+        }
+        if (op != null) { state.align(op); return true }
+    }
+    if (e.key == Key.Tab && !ctrl) { state.selectSibling(if (shift) -1 else 1); return true }
     if (ctrl) {
         when (e.key) {
+            Key.R -> if (state.selection.size == 1) state.renamingId = state.selection.first() else if (state.selection.size > 1) state.renamingMany = true else return false
+            Key.S -> state.toast(tr("Saved — Noderaft saves by itself", "Сохранено — Noderaft сохраняет сам"))
+            Key.B -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("bold") { n -> if (n.type == NodeType.TEXT) n.copy(fontWeight = if (n.fontWeight >= 600) 400 else 700) else n } else return false
             Key.Z -> if (shift) state.redo() else state.undo()
             Key.Y -> state.redo()
             Key.C -> if (alt) state.copyStyle() else state.copy()
@@ -1105,7 +1131,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.V -> if (alt) state.pasteStyle() else state.paste()
             Key.D -> state.duplicate()
             Key.T -> if (alt) state.tidyUp() else return false
-            Key.E -> state.flatten()
+            Key.E -> if (shift) { if (state.selection.isNotEmpty()) state.openDock(Section.EXPORT) } else state.flatten()
             Key.O -> if (shift) state.outlineStroke() else return false
             Key.K -> if (alt) state.saveSelectionAsComponent() else return false
             Key.M -> if (alt) state.useAsMask() else return false

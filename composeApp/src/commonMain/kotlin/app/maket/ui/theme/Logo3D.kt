@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.Dp
@@ -115,6 +116,7 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
     var squash by remember { mutableFloatStateOf(1f) }
     var time by remember { mutableFloatStateOf(0f) }
     var frame by remember { mutableLongStateOf(0L) }
+    val light = androidx.compose.material3.MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val sparks = remember {
         val palette = listOf(Color(0xFFD0BCFF), Color(0xFFB69DF8), Color(0xFFEADDFF))
         List(22) { Spark(Random.nextFloat(), Random.nextFloat(), -0.0005f - Random.nextFloat() * 0.0005f, 2f + Random.nextFloat() * 4f, Random.nextFloat() * 6.28f, palette.random()) }
@@ -204,7 +206,7 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
     ) {
         frame
         drawSparks(sparks, time)
-        drawMark3D(yaw, pitch, squash)
+        drawMark3D(yaw, pitch, squash, light)
     }
 }
 
@@ -225,7 +227,7 @@ private fun DrawScope.drawSparks(sparks: List<Spark>, time: Float) {
     }
 }
 
-private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float, squash: Float = 1f) {
+private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float, squash: Float = 1f, light: Boolean = false) {
     val yw = yawDeg * PI.toFloat() / 180f
     val pt = pitchDeg * PI.toFloat() / 180f
     val cy = cos(yw); val sy = sin(yw)
@@ -281,42 +283,60 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float, squash: Float =
         }
     }
 
-    // Walls of the merged silhouette, back to front
-    class Wall(val path: Path, val depth: Float, val color: Color, val front: Offset, val back: Offset)
+    // Walls of the merged silhouette, back to front. One even colour with smooth (per-vertex) shading,
+    // so there are no seams between tiles or facets
+    class Wall(val path: Path, val depth: Float, val c1: Color, val c2: Color, val s1: Offset, val s2: Offset, val front: Offset, val back: Offset)
     val walls = ArrayList<Wall>()
     val zf = -DEPTH / 2f; val zb = DEPTH / 2f
+    val wallBase = if (light) Color(0xFFAE97EE) else Color(0xFF7C62C8)
+    fun shadeOf(nx: Float, ny: Float): Color {
+        val n = rot(nx, ny, 0f)
+        val diffuse = max(0f, -(n.x * lx + n.y * ly + n.z * lz))
+        val sh = (if (light) 0.62f else 0.45f) + 0.5f * diffuse
+        return Color((wallBase.red * sh).coerceAtMost(1f), (wallBase.green * sh).coerceAtMost(1f), (wallBase.blue * sh).coerceAtMost(1f), 1f)
+    }
     for (poly in CONTOURS) {
         var area = 0f
         for (i in poly.indices) { val a = poly[i]; val b = poly[(i + 1) % poly.size]; area += a.x * b.y - b.x * a.y }
         val sign = if (area > 0f) 1f else -1f
-        for (i in poly.indices) {
+        // Edge normals, then vertex normals as their average
+        val en = poly.indices.map { i ->
             val a = poly[i]; val b = poly[(i + 1) % poly.size]
             val ex = b.x - a.x; val ey = b.y - a.y
-            val len = sqrt(ex * ex + ey * ey)
-            if (len < 0.01f) continue
-            val n = rot(sign * ey / len, -sign * ex / len, 0f)
-            // Generous culling threshold: walls at grazing angles used to pop in and out (the flicker)
+            val len = sqrt(ex * ex + ey * ey).coerceAtLeast(0.0001f)
+            Offset(sign * ey / len, -sign * ex / len)
+        }
+        val vn = poly.indices.map { i ->
+            val p = en[(i - 1 + poly.size) % poly.size] + en[i]
+            val l = p.getDistance().coerceAtLeast(0.0001f)
+            Offset(p.x / l, p.y / l)
+        }
+        for (i in poly.indices) {
+            val j = (i + 1) % poly.size
+            val a = poly[i]; val b = poly[j]
+            if ((b - a).getDistance() < 0.01f) continue
+            val n = rot(en[i].x, en[i].y, 0f)
             if (n.z > 0.3f) continue
             val p1 = rot(a.x, a.y, zf); val p2 = rot(b.x, b.y, zf); val p3 = rot(b.x, b.y, zb); val p4 = rot(a.x, a.y, zb)
-            val diffuse = max(0f, -(n.x * lx + n.y * ly + n.z * lz))
-            val shade = 0.42f + 0.5f * diffuse
-            // Walls take the colour of the tile they belong to, darkened like a thick piece of glass-candy
-            val mid = Offset((a.x + b.x) / 2f + MW / 2f, (a.y + b.y) / 2f + MH / 2f)
-            val piece = PIECES.lastOrNull { mid.x >= it.l - 1f && mid.x <= it.l + it.w + 1f && mid.y >= it.t - 1f && mid.y <= it.t + it.h + 1f } ?: PIECES[0]
-            val base = lerp(Color(piece.color), Color(0xFF2A1260), 0.25f)
-            val col = Color(base.red * shade, base.green * shade, base.blue * shade, 1f)
-            val path = Path().apply { val s1 = scr(p1); moveTo(s1.x, s1.y); scr(p2).let { lineTo(it.x, it.y) }; scr(p3).let { lineTo(it.x, it.y) }; scr(p4).let { lineTo(it.x, it.y) }; close() }
-            walls += Wall(path, (p1.z + p2.z + p3.z + p4.z) / 4f, col, scr(p1), scr(p4))
+            var s1 = scr(p1); var s2 = scr(p2); var s3 = scr(p3); var s4 = scr(p4)
+            // Overlap neighbours by a hair so antialiasing leaves no hairline gaps
+            val d = (s2 - s1).let { v -> val l = v.getDistance(); if (l > 0.001f) v / l else Offset.Zero } * 0.7f
+            s1 -= d; s4 -= d; s2 += d; s3 += d
+            val path = Path().apply { moveTo(s1.x, s1.y); lineTo(s2.x, s2.y); lineTo(s3.x, s3.y); lineTo(s4.x, s4.y); close() }
+            walls += Wall(path, (p1.z + p2.z + p3.z + p4.z) / 4f, shadeOf(vn[i].x, vn[i].y), shadeOf(vn[j].x, vn[j].y), s1, s2, (s1 + s2) / 2f, (s3 + s4) / 2f)
         }
     }
     walls.sortByDescending { it.depth }
     for (w in walls) {
-        // Lighter at the front edge, deeper toward the back: reads as a thick, polished piece
-        val brush = if ((w.front - w.back).getDistance() > 1f)
-            androidx.compose.ui.graphics.Brush.linearGradient(listOf(lerp(w.color, Color.White, 0.12f), lerp(w.color, Color.Black, 0.25f)), start = w.front, end = w.back)
-        else androidx.compose.ui.graphics.SolidColor(w.color)
-        drawPath(w.path, brush)
-        drawPath(w.path, brush, style = Stroke(width = 1.4f))
+        val along = if ((w.s2 - w.s1).getDistance() > 0.5f)
+            androidx.compose.ui.graphics.Brush.linearGradient(listOf(w.c1, w.c2), start = w.s1, end = w.s2)
+        else androidx.compose.ui.graphics.SolidColor(w.c1)
+        drawPath(w.path, along)
+        // Slightly deeper toward the back edge
+        if ((w.front - w.back).getDistance() > 0.5f) drawPath(
+            w.path,
+            androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = if (light) 0.10f else 0.22f)), start = w.front, end = w.back),
+        )
     }
 
     // The visible cap: the exact flat logo (back side darker), lit and with a moving gloss
@@ -325,9 +345,16 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float, squash: Float =
     val diffuse = max(0f, -(nz.x * lx + nz.y * ly + nz.z * lz))
     drawContext.canvas.save()
     drawContext.canvas.concat(planeMatrix(capZ))
-    for (p in PIECES) drawPath(piecePath(p), if (frontVisible) Color(p.color) else lerp(Color(p.color), Color(0xFF1D1033), 0.45f))
+    for (p in PIECES) {
+        val c = Color(p.color)
+        drawPath(piecePath(p), when {
+            !frontVisible -> lerp(c, Color(0xFF1D1033), if (light) 0.25f else 0.45f)
+            light -> lerp(c, Color.White, 0.18f)
+            else -> c
+        })
+    }
     // Light: darker when turned away, a soft sheen sliding across as it turns
-    drawPath(SILHOUETTE, Color.Black.copy(alpha = (0.28f * (1f - diffuse)).coerceIn(0f, 0.3f)))
+    drawPath(SILHOUETTE, Color.Black.copy(alpha = ((if (light) 0.14f else 0.28f) * (1f - diffuse)).coerceIn(0f, 0.3f)))
     // Gloss band and hot spot follow the turn smoothly (sin, never a wrap-around jump)
     val gx = -sin(yw) * MW * 0.75f
     drawPath(

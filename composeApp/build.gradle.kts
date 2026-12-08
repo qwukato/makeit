@@ -78,6 +78,8 @@ kotlin {
         desktopMain.dependencies {
             implementation(compose.desktop.currentOs)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+            // Native window styling on Windows (title bar colours)
+            implementation("net.java.dev.jna:jna:5.15.0")
         }
         val desktopTest by getting {
             dependencies {
@@ -139,7 +141,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
             packageName = "Noderaft"
             packageVersion = appVersion
-            description = "Noderaft — a design editor for Android and desktop"
+            description = "Noderaft"
             vendor = "Noderaft"
             windows {
                 iconFile.set(project.file("icons/noderaft.ico"))

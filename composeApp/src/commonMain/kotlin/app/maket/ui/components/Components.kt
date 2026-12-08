@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -604,4 +605,23 @@ fun <T : Any> lingering(value: T?): T? {
     if (value != null) box[0] = value
     @Suppress("UNCHECKED_CAST")
     return box[0] as T?
+}
+
+/**
+ * Right mouse button = the touch "hold" action (Figma-style context menus on desktop).
+ * The press is consumed, so no click fires with it.
+ */
+fun Modifier.onRightClick(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press &&
+                e.buttons.isSecondaryPressed && e.changes.firstOrNull()?.type == androidx.compose.ui.input.pointer.PointerType.Mouse
+            ) {
+                val p = e.changes.first().position
+                e.changes.forEach { it.consume() }
+                action(p)
+            }
+        }
+    }
 }

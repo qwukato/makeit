@@ -566,3 +566,5 @@ actual fun inflateBytes(data: ByteArray): ByteArray? = runCatching {
     i.end()
     out.toByteArray()
 }.getOrNull()
+
+actual fun onWindowColors(background: Long, foreground: Long, dark: Boolean) {}

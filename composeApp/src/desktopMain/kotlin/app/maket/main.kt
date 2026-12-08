@@ -24,7 +24,14 @@ private object MaketIcon : Painter() {
 }
 
 fun main() = application {
-    val windowState = rememberWindowState(width = 1440.dp, height = 900.dp, position = WindowPosition(Alignment.Center))
+    // Opens as a normal floating window (about 80% of the screen), never covering it whole
+    val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+    val w = (screen.width * 0.82f).coerceAtMost(1440f)
+    val h = (screen.height * 0.84f).coerceAtMost(940f)
+    val windowState = rememberWindowState(
+        placement = androidx.compose.ui.window.WindowPlacement.Floating,
+        width = w.dp, height = h.dp, position = WindowPosition(Alignment.Center),
+    )
     Window(
         onCloseRequest = {
             runBlocking { AppLifecycle.flush() }
@@ -35,6 +42,13 @@ fun main() = application {
         state = windowState,
     ) {
         window.minimumSize = Dimension(480, 560)
+        // Title bar in the app's colours (Windows 11), kept in step with the theme
+        androidx.compose.runtime.DisposableEffect(window) {
+            val restyle = { app.maket.platform.Dwm.style(window.windowHandle) }
+            app.maket.platform.WindowChrome.apply = { java.awt.EventQueue.invokeLater(restyle) }
+            restyle()
+            onDispose { app.maket.platform.WindowChrome.apply = null }
+        }
         App()
     }
 }
