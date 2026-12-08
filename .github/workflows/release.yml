@@ -101,7 +101,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build MSI
-        run: ./gradlew :composeApp:packageMsi -PappVersion=${{ needs.android.outputs.version }} --no-daemon
+        shell: bash
+        run: ./gradlew :composeApp:packageMsi "-PappVersion=${{ needs.android.outputs.version }}" --no-daemon
 
       - name: Collect MSI
         shell: bash
