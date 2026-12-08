@@ -2,6 +2,14 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.8.1
+
+- **Exact snapping:** no more odd pulls or hair-thin gaps when moving, resizing or drawing
+- **Figma-style right-click menu** on the canvas and in layers, with every action and its shortcut
+- **Keys like Figma:** Backspace and Esc always work, plus paste to replace, select inverse, Ctrl+arrows resize and more
+- **Cleaner installer and uninstaller**, sharp icon on the taskbar
+- Fixes and more
+
 ## 1.8.0
 
 - **Desktop like Figma:** quick actions (Ctrl+/), Alt for distances, Alt-drag to copy, paste here / in place, text and frame shortcuts, right click everywhere
