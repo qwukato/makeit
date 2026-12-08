@@ -19,7 +19,9 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Copyright
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.NewReleases
@@ -64,8 +66,8 @@ fun AboutScreen(onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(8.dp))
-                MaketLogo(96.dp)
+                // A solid 3D mark: drag to turn it, tap it to make it spin
+                app.maket.ui.theme.MaketLogo3D(240.dp)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(AppInfo.NAME, style = MaterialTheme.typography.displaySmall)
                     Text(tr("Version ${AppInfo.VERSION}", "Версия ${AppInfo.VERSION}"), style = MaterialTheme.typography.titleSmall, color = colors.primary)
@@ -75,11 +77,17 @@ fun AboutScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                 }
-                SegmentedGroup(title = tr("Author", "Автор"), color = colors.surfaceBright) {
+                SegmentedGroup(title = tr("Authors", "Авторы"), color = colors.surfaceBright) {
                     item {
                         SegmentedItem(
-                            "@${AppInfo.TELEGRAM_AUTHOR}", supporting = tr("Design and development · Telegram", "Дизайн и разработка · Telegram"),
+                            "@${AppInfo.TELEGRAM_AUTHOR}", supporting = tr("Idea, design and direction · Telegram", "Идея, дизайн и направление · Telegram"),
                             icon = Icons.Outlined.Person, onClick = { open("https://t.me/${AppInfo.TELEGRAM_AUTHOR}") }, trailing = { link() },
+                        )
+                    }
+                    item {
+                        SegmentedItem(
+                            "Claude Opus 5.5", supporting = tr("Code, by Anthropic’s AI model", "Код — модель ИИ от Anthropic"),
+                            icon = Icons.Outlined.AutoAwesome,
                         )
                     }
                 }
@@ -122,9 +130,16 @@ fun AboutScreen(onBack: () -> Unit) {
                     item { SegmentedItem("Material 3", supporting = tr("Components, motion and Material Symbols icons", "Компоненты, анимации и иконки Material Symbols"), icon = Icons.Outlined.Palette) }
                     item { SegmentedItem("Google Fonts", supporting = tr("Fonts you can download in Resources", "Шрифты, которые можно скачать в «Ресурсах»"), icon = Icons.Outlined.FontDownload, onClick = { open("https://fonts.google.com") }) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Copyright, null, Modifier.padding(end = 6.dp), tint = colors.onSurfaceVariant)
-                    Text("2026 ${AppInfo.NAME}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                // What matters to know, instead of a copyright line
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Icon(Icons.Outlined.Lock, null, Modifier.padding(end = 10.dp).size(18.dp), tint = colors.onSurfaceVariant)
+                    Text(
+                        tr(
+                            "Free, no account, works offline. Your designs stay on this device — noderaft sends nothing anywhere, it only checks GitHub for updates.",
+                            "Бесплатно, без аккаунта, работает без сети. Макеты остаются на устройстве — noderaft ничего никуда не отправляет, только проверяет обновления на GitHub.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    )
                 }
                 Spacer(Modifier.height(24.dp))
             }

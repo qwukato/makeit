@@ -564,11 +564,13 @@ fun ConnectedIcons(
             )
             val fg = when { it.selected -> colors.onPrimary; it.danger -> colors.onErrorContainer; else -> colors.onSurface }
             // Long-press (or hover) shows what the button does
+            // The sizing box is the Row's own child (a weight inside the tooltip wrapper would be lost)
+            Box((if (fill) Modifier.weight(1f) else Modifier.width(itemWidth)).height(height)) {
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
                 tooltip = { PlainTooltip { Text(it.label) } },
                 state = rememberTooltipState(),
-                modifier = (if (fill) Modifier.weight(1f) else Modifier.width(itemWidth)).height(height),
+                modifier = Modifier.fillMaxSize(),
             ) {
             Box(
                 Modifier.fillMaxSize()
@@ -584,6 +586,7 @@ fun ConnectedIcons(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(it.icon, null, Modifier.size(if (height < 40.dp) 18.dp else 20.dp), tint = fg.copy(alpha = if (it.enabled) 1f else 0.38f))
+            }
             }
             }
         }

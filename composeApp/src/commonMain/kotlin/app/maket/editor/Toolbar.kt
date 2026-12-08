@@ -454,11 +454,11 @@ private fun SelectionActions(
                 }
             }
         }
-        // Styles right next to the colour: a whole look (fill, stroke, effects, corners) in one tap
-        item { ToolButton(Icons.Outlined.Palette, tr("Styles", "Стили"), state.stylesOpen, { state.stylesOpen = true }) }
         item { ToolButton(Icons.Outlined.Tune, tr("Properties", "Свойства"), false, { state.openDock() }) }
         item { ToolButton(Icons.Outlined.ContentCopy, tr("Duplicate", "Дублировать"), false, { state.duplicate() }) }
         item { ToolButton(Icons.Outlined.Delete, tr("Delete", "Удалить"), false, { state.deleteSelection() }) }
+        // Styles after Properties, Duplicate and Delete: a whole look in one tap
+        item { ToolButton(Icons.Outlined.Palette, tr("Styles", "Стили"), state.stylesOpen, { state.stylesOpen = true }) }
         item { ToolButton(Icons.Outlined.SelectAll, tr("Select several", "Выбрать несколько"), state.multiSelect, { state.multiSelect = !state.multiSelect }) }
         item { ToolButton(Icons.Outlined.IosShare, tr("Export", "Экспорт"), state.dockOpen && state.dockSection == Section.EXPORT, { state.openDock(Section.EXPORT) }) }
         item {

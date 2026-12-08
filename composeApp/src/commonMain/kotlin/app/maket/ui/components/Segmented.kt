@@ -147,9 +147,11 @@ fun ConnectedToggle(
     modifier: Modifier = Modifier,
     icons: List<ImageVector?>? = null,
     height: Dp = 48.dp,
+    /** Something small after the segments (a related action), with a gap before it. */
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             val interaction = remember { MutableInteractionSource() }
@@ -199,6 +201,7 @@ fun ConnectedToggle(
                 )
             }
         }
+        if (extra != null) { Spacer(Modifier.width(6.dp)); extra() }
     }
 }
 

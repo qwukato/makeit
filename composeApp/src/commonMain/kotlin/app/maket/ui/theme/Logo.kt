@@ -19,14 +19,14 @@ import androidx.compose.ui.unit.dp
  * Designed in a 356 × 401 box.
  */
 
-private const val MW = 356f
-private const val MH = 401f
+internal const val MW = 356f
+internal const val MH = 401f
 
 /** One piece of the mark: its box, corner radii (tl, tr, br, bl) and colour. */
-private class Piece(val l: Float, val t: Float, val w: Float, val h: Float, val tl: Float, val tr: Float, val br: Float, val bl: Float, val color: Long)
+internal class Piece(val l: Float, val t: Float, val w: Float, val h: Float, val tl: Float, val tr: Float, val br: Float, val bl: Float, val color: Long)
 
 private const val R = 66.75f
-private val PIECES = listOf(
+internal val PIECES = listOf(
     Piece(0f, 133.5f, 133.5f, 267f, R, R, R, R, 0xFF684DAB),        // left pill
     Piece(222.5f, 133.5f, 133.5f, 267f, R, R, R, R, 0xFF9A82DB),    // right pill
     Piece(0f, 133.5f, 133.5f, 133.5f, R, 0f, R, R, 0xFFB69DF8),     // left middle

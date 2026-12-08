@@ -69,6 +69,9 @@ private class MenuPosition(
     val density: Density,
     val onOrigin: (TransformOrigin) -> Unit,
 ) : PopupPositionProvider {
+    /** Side chosen when the menu opened: kept while it's open, so a menu that changes height grows in place. */
+    var below: Boolean? = null
+    var startAligned: Boolean? = null
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val margin = with(density) { 8.dp.roundToPx() }
         val dx = with(density) { offset.x.roundToPx() }
@@ -76,12 +79,13 @@ private class MenuPosition(
         val w = popupContentSize.width
         val h = popupContentSize.height
         // Start-aligned under the anchor; flip to its end or above it when there is no room
-        var x = anchorBounds.left + dx
-        if (x + w > windowSize.width - margin) x = anchorBounds.right - w - dx
+        val start = startAligned ?: (anchorBounds.left + dx + w <= windowSize.width - margin).also { startAligned = it }
+        var x = if (start) anchorBounds.left + dx else anchorBounds.right - w - dx
         x = x.coerceIn(margin, max(margin, windowSize.width - w - margin))
-        val below = anchorBounds.bottom + dy
-        val above = anchorBounds.top - h - dy
-        var y = if (below + h <= windowSize.height - margin || above < margin) below else above
+        val belowY = anchorBounds.bottom + dy
+        val aboveY = anchorBounds.top - h - dy
+        val down = below ?: (belowY + h <= windowSize.height - margin || aboveY < margin).also { below = it }
+        var y = if (down) belowY else aboveY
         y = y.coerceIn(margin, max(margin, windowSize.height - h - margin))
         val px = (((anchorBounds.left + anchorBounds.right) / 2f - x) / w.coerceAtLeast(1)).coerceIn(0f, 1f)
         val py = if (y >= anchorBounds.top) 0f else 1f
@@ -110,6 +114,7 @@ fun DropdownMenu(
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(TransformOrigin(0.5f, 0f)) }
     val provider = remember(offset, density) { MenuPosition(offset, density) { origin = it } }
+    if (expanded && !vis.currentState) { provider.below = null; provider.startAligned = null }
     Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
         AnimatedVisibility(
             vis,

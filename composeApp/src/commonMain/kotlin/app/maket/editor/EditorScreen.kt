@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -731,13 +732,16 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
         var more by remember { mutableStateOf(false) }
         androidx.compose.animation.AnimatedContent(
             more,
+            // Fade through with a short slide; the height follows with a soft spring (no bounce)
             transitionSpec = {
                 val dir = if (targetState) 1 else -1
-                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160, delayMillis = 40)) +
-                    androidx.compose.animation.slideInHorizontally(Motion.intOffsetSmooth) { dir * it / 6 })
-                    .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) +
-                        androidx.compose.animation.slideOutHorizontally(Motion.intOffsetSmooth) { -dir * it / 6 })
-                    .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> Motion.intSizeSmooth })
+                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(170, delayMillis = 70)) +
+                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240, delayMillis = 30, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { dir * it / 10 })
+                    .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(80)) +
+                        androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(120)) { -dir * it / 14 })
+                    .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ ->
+                        androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = androidx.compose.ui.unit.IntSize.VisibilityThreshold)
+                    })
             },
             label = "menu-page",
         ) { page ->
@@ -762,7 +766,13 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
                     MenuRow(MaketIcons.Vector, tr("Edit points", "Редактировать точки"), onClick = act { state.startPointEditing(single.id) })
                 }
             }
-            MenuRow(Icons.Outlined.Palette, tr("Styles", "Стили"), onClick = act { state.stylesOpen = true })
+            // Styles: the row opens the styles panel; the two buttons copy and paste a look between layers
+            MenuRow(Icons.Outlined.Palette, tr("Styles", "Стили"), onClick = act { state.stylesOpen = true }) {
+                app.maket.ui.components.ConnectedIcons(listOf(
+                    app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy style", "Копировать стиль"), onClick = act { state.copyStyle() }),
+                    app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste style", "Вставить стиль"), enabled = state.styleSource != null, onClick = act { state.pasteStyle() }),
+                ), height = 36.dp, fill = false, itemWidth = 42.dp)
+            }
             MenuRow(Icons.Outlined.MoreHoriz, tr("More", "Ещё"), onClick = { Haptics.play(Haptic.TICK); more = true }) {
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
@@ -792,12 +802,6 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
             }
             if (sel.any { it.type != NodeType.GROUP && it.type != NodeType.IMAGE }) {
                 MenuRow(Icons.Outlined.SwapHoriz, tr("Swap fill and stroke", "Заливку ↔ обводку"), onClick = act { state.swapFillAndStroke() }) { Shortcut("⇧X") }
-            }
-            MenuRow(Icons.Outlined.FormatPaint, tr("Style", "Стиль")) {
-                app.maket.ui.components.ConnectedIcons(listOf(
-                    app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentCopy, tr("Copy style", "Копировать стиль"), onClick = act { state.copyStyle() }),
-                    app.maket.ui.components.ConnectedIcon(Icons.Outlined.ContentPaste, tr("Paste style", "Вставить стиль"), enabled = state.styleSource != null, onClick = act { state.pasteStyle() }),
-                ), height = 34.dp, fill = false, itemWidth = 40.dp)
             }
             if (sel.all { it.parentId != null }) {
                 val fixed = sel.all { it.fixedSize }

@@ -198,26 +198,27 @@ enum class Section { CODE, COMPONENT, TEXT, IMAGE, VECTOR, SHAPE, FILL, COLORS, 
 fun sectionsFor(sel: List<Node>): List<Section> {
     val n = sel.firstOrNull() ?: return emptyList()
     val out = mutableListOf<Section>()
+    // Most used first, rarely used last
     if (n.libKey != null && (componentFor(n.libKey) != null || M3Library.any { it.key == n.libKey })) out += Section.COMPONENT
     if (n.type == NodeType.TEXT) out += Section.TEXT
     if (n.type == NodeType.IMAGE) out += Section.IMAGE
-    if (n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.ELLIPSE) out += Section.SHAPE
     if (n.type != NodeType.GROUP && n.type != NodeType.IMAGE) out += Section.FILL
-    // Figma's "Selection colors": every colour inside a group, frame, component or multi-selection
-    if (sel.size > 1 || n.isContainer) out += Section.COLORS
     if (n.type != NodeType.GROUP) out += Section.STROKE
-    // Skew & perspective (the Figma "Skew" plugin, built in)
-    if (sel.none { it.libKey != null } && !(sel.size == 1 && n.type == NodeType.IMAGE)) out += Section.DISTORT
-    if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.libKey == null) out += Section.VECTOR
     out += Section.LAYOUT
     val roundable = n.type == NodeType.RECT || n.type == NodeType.FRAME || n.type == NodeType.IMAGE ||
         n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.PATH
     if (roundable) out += Section.CORNERS
-    out += Section.OPACITY
     out += Section.EFFECTS
+    out += Section.OPACITY
     out += Section.AUTO_LAYOUT
-    out += Section.ARRANGE
+    if (n.type == NodeType.POLYGON || n.type == NodeType.STAR || n.type == NodeType.ELLIPSE) out += Section.SHAPE
+    // Figma's "Selection colors": every colour inside a group, frame, component or multi-selection
+    if (sel.size > 1 || n.isContainer) out += Section.COLORS
+    if ((n.type == NodeType.PATH || n.type == NodeType.LINE) && n.libKey == null) out += Section.VECTOR
     out += Section.EXPORT
+    out += Section.ARRANGE
+    // Skew & perspective (the Figma "Skew" plugin, built in)
+    if (sel.none { it.libKey != null } && !(sel.size == 1 && n.type == NodeType.IMAGE)) out += Section.DISTORT
     return out
 }
 
@@ -816,17 +817,6 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
         Hint(tr("Lines and open paths have no fill. Use Stroke to color them.", "У линий и открытых контуров нет заливки — цвет задаётся в «Обводке»."))
         return
     }
-    // Figma's image fill: a photo that covers the layer
-    if (state.selection.size == 1 && state.canTakeImageFill(n)) {
-        androidx.compose.material3.OutlinedButton(
-            onClick = { state.requestImageFill(n.id) },
-            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-        ) {
-            Icon(MaketIcons.Image, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Fill with photo", "Заливка фото"))
-        }
-    }
     if (n.fills.isEmpty()) {
         Hint(tr("This layer has no fill.", "У этого слоя нет заливки."))
         AddButton(tr("Add fill", "Добавить заливку")) {
@@ -851,6 +841,14 @@ private fun FillBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
                     }
                 },
                 Modifier.padding(horizontal = H), height = 40.dp,
+                // Photo: a small fifth option at the end of the row (Figma's image fill)
+                extra = if (i == n.fills.lastIndex && state.selection.size == 1 && state.canTakeImageFill(n)) ({
+                    app.maket.ui.components.Tip(tr("Fill with photo", "Заливка фото")) {
+                        androidx.compose.material3.FilledTonalIconButton(onClick = { state.requestImageFill(n.id) }, modifier = Modifier.size(40.dp)) {
+                            Icon(MaketIcons.Image, tr("Fill with photo", "Заливка фото"), Modifier.size(20.dp))
+                        }
+                    }
+                }) else null,
             )
         }
         // Solid ↔ gradient swap fades and resizes instead of jumping (the whole panel used to re-layout in one frame)
@@ -1019,6 +1017,27 @@ private fun PaintSwap(solid: Boolean, content: @Composable (Boolean) -> Unit) {
         },
         label = "paint",
     ) { s -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content(s) } }
+}
+
+/** A compact row at the end of Effects: styles bring fill, stroke, effects and corners in one tap. */
+@Composable
+private fun StylesShortcut(state: EditorState) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.CLICK); state.stylesOpen = true },
+        shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest,
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Palette, null, Modifier.size(20.dp), tint = colors.primary)
+            Text(tr("Styles", "Стили"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
+            Text(
+                tr(" · the whole look in one tap", " · весь вид одним нажатием"), style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f),
+            )
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        }
+    }
 }
 
 private fun paintTypes() = listOf(
@@ -1890,24 +1909,6 @@ private fun Effect.summary(): String = when (type) {
 /** Figma-style effect stack: add any number of shadows, blurs and noise, each in its own collapsible card. */
 @Composable
 private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit) {
-    // Styles live next to effects: a saved look brings fill, stroke, effects and corners together
-    Surface(
-        onClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.CLICK); state.stylesOpen = true },
-        shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text(tr("Styles", "Стили"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                Text(
-                    tr("Fill, stroke, effects and corners in one tap", "Заливка, обводка, эффекты и углы — одним нажатием"),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                )
-            }
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-    }
     val list = n.allEffects()
     var open by remember(n.id) { mutableStateOf(if (list.isEmpty()) -1 else list.lastIndex) }
     fun update(key: String?, f: (List<Effect>) -> List<Effect>) {
@@ -1937,6 +1938,7 @@ private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit
     })
     if (list.isEmpty()) {
         Hint(tr("Effects stack on top of each other, like in Figma. Tap one above to add it.", "Эффекты складываются друг с другом, как в Figma. Нажмите на любой выше, чтобы добавить."))
+        StylesShortcut(state)
         return
     }
     list.forEachIndexed { i, e ->
@@ -1980,6 +1982,7 @@ private fun EffectsBody(state: EditorState, n: Node, pick: (ColorTarget) -> Unit
             }
         }
     }
+    StylesShortcut(state)
 }
 
 @Composable

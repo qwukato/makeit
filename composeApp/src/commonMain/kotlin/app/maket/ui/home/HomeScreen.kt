@@ -222,7 +222,7 @@ fun HomeScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             // Same Pixel header as Settings: the big title slides up into the bar as you scroll
             topBar = {
-                app.maket.ui.components.PixelTopBar("noderaft", null, scroll) {
+                app.maket.ui.components.PixelTopBar("Noderaft", null, scroll) {
                     app.maket.ui.components.Tip(tr("Search files", "Поиск файлов")) { IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) } }
                     if (docs.isNotEmpty()) IconButton(onClick = { Haptics.play(Haptic.TICK); selecting = true }) {
                         Icon(Icons.Outlined.Checklist, tr("Select files", "Выбрать файлы"))
@@ -834,13 +834,16 @@ private fun NewDesignChooser(onDismiss: () -> Unit, onExample: () -> Unit, onPic
         if (maxWidth < 600.dp) {
             app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
                 Text(tr("New design", "Новый дизайн"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
-                ChooserContent(onPick, onExample)
-                Spacer(Modifier.height(16.dp))
+                // Scrolls when the list is taller than the sheet
+                androidx.compose.foundation.layout.Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    ChooserContent(onPick, onExample)
+                    Spacer(Modifier.height(16.dp))
+                }
             }
         } else {
             Dialog(onDismissRequest = onDismiss) {
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.widthIn(max = 480.dp)) {
-                    Column(Modifier.padding(vertical = 24.dp)) {
+                    Column(Modifier.padding(vertical = 24.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                         Text(tr("New design", "Новый дизайн"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 16.dp))
                         ChooserContent(onPick, onExample)
                     }
