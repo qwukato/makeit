@@ -61,6 +61,9 @@ kotlin {
         val desktopMain by getting
 
         commonMain.configure { kotlin.srcDir(generateAppInfo) }
+        // Code for both JVM targets (Android and desktop), e.g. the Wi-Fi link between phone and computer
+        androidMain.configure { kotlin.srcDir("src/jvmShared/kotlin") }
+        desktopMain.kotlin.srcDir("src/jvmShared/kotlin")
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)

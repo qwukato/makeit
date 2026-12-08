@@ -426,8 +426,42 @@ actual suspend fun httpGetText(url: String): String? = withContext(Dispatchers.I
     }.getOrNull()
 }
 
-actual suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit): Boolean =
-    runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)); true }.getOrDefault(false)
+actual suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit): Boolean {
+    // The setup .exe is fetched here (with progress) and started; it closes the app itself to update it
+    if (!url.endsWith(".exe", ignoreCase = true)) return runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)); true }.getOrDefault(false)
+    val file = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = File(System.getProperty("java.io.tmpdir"), "noderaft-setup.exe")
+            var c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "noderaft-app")
+            var hops = 0
+            while (c.responseCode in 300..399 && hops++ < 5) {
+                val next = c.getHeaderField("Location") ?: break
+                c.disconnect()
+                c = java.net.URL(next).openConnection() as java.net.HttpURLConnection
+                c.setRequestProperty("User-Agent", "noderaft-app")
+            }
+            if (c.responseCode !in 200..299) return@runCatching null
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: -1L
+            c.inputStream.use { input ->
+                f.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (total > 0) { val p = (done.toFloat() / total).coerceIn(0f, 1f); javax.swing.SwingUtilities.invokeLater { onProgress(p) } }
+                    }
+                }
+            }
+            f
+        }.getOrNull()
+    } ?: return false
+    return runCatching { ProcessBuilder(file.absolutePath).start(); true }.getOrDefault(false)
+}
 
 actual fun deflateBytes(data: ByteArray): ByteArray {
     val d = java.util.zip.Deflater(9, true)
@@ -505,3 +539,7 @@ internal object Dwm {
         set(hwnd, 34, colorRef(WindowChrome.background))           // DWMWA_BORDER_COLOR
     }
 }
+
+actual fun deviceName(): String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Computer"
+
+actual fun wifiLink(on: Boolean) {}

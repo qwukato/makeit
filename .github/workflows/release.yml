@@ -73,7 +73,7 @@ jobs:
             echo "| Download | |"
             echo "|---|---|"
             echo "| **Android** 8.0+ | \`noderaft.apk\` |"
-            echo "| **Windows** 10+ | \`noderaft-windows.msi\` |"
+            echo "| **Windows** 10+ | \`noderaft-setup.exe\` |"
           } > release.md
           cat release.md
 
@@ -100,18 +100,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build MSI
+      - name: Build app image
         shell: bash
-        run: ./gradlew :composeApp:packageMsi "-PappVersion=${{ needs.android.outputs.version }}" --no-daemon
+        run: ./gradlew :composeApp:createDistributable "-PappVersion=${{ needs.android.outputs.version }}" --no-daemon
 
-      - name: Collect MSI
+      - name: Build installer
         shell: bash
         run: |
           mkdir -p out
-          cp composeApp/build/compose/binaries/main/msi/*.msi out/noderaft-windows.msi
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || { choco install innosetup -y --no-progress; }
+          APP_VERSION=${{ needs.android.outputs.version }} "$ISCC" installer/noderaft.iss
 
       - name: Attach to release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.android.outputs.version }}
-          files: out/noderaft-windows.msi
+          files: out/noderaft-setup.exe

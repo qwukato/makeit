@@ -70,7 +70,7 @@ Your designs stay on your device. noderaft needs no account and works offline.
 | Platform | File |
 |---|---|
 | **Android** 8.0 and newer | [`noderaft.apk`](https://github.com/qwukato/noderaft/releases/latest) |
-| **Windows** 10 and newer | [`noderaft-windows.msi`](https://github.com/qwukato/noderaft/releases/latest) |
+| **Windows** 10 and newer | [`noderaft-setup.exe`](https://github.com/qwukato/noderaft/releases/latest) |
 
 Once you have it installed, updates come to you inside the app: look under **Settings → Update**.
 

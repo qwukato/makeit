@@ -2,6 +2,13 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.7.0
+
+- **Phone ⇄ Computer:** send designs between your devices over Wi-Fi, or as a .noderaft file
+- **Desktop:** a new installer, a window in the app's colours, right-click menus, smooth scrolling and many more shortcuts
+- **Clearer property panel** with groups and folding sections
+- **Smoother 3D logo**, lighter in the light theme, and more
+
 ## 1.6.1
 
 - **3D logo:** a real floor shadow, easier left and right turns, and it tilts where you press

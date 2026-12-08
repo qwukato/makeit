@@ -94,7 +94,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build MSI
-        run: ./gradlew :composeApp:packageMsi --stacktrace --no-daemon
+        run: ./gradlew :composeApp:createDistributable --no-daemon
 
       - name: Show packager log
         if: failure()
@@ -105,9 +105,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          cp composeApp/build/compose/binaries/main/msi/*.msi out/noderaft-windows.msi
+          VER=$(grep '^appVersion=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || { choco install innosetup -y --no-progress; }
+          APP_VERSION=$VER "$ISCC" installer/noderaft.iss
 
       - uses: actions/upload-artifact@v4
         with:
           name: noderaft-windows
-          path: out/noderaft-windows.msi
+          path: out/noderaft-setup.exe

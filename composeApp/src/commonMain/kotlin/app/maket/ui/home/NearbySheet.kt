@@ -1,0 +1,277 @@
+package app.maket.ui.home
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.maket.data.Repository
+import app.maket.model.Document
+import app.maket.model.DocumentMeta
+import app.maket.platform.Lan
+import app.maket.platform.LanHost
+import app.maket.platform.LanPeer
+import app.maket.ui.Haptic
+import app.maket.ui.Haptics
+import app.maket.ui.tr
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
+
+/** Saves a file that came from another device: newer replaces, older arrives as a copy (nothing is lost). */
+internal suspend fun acceptIncoming(doc: Document, from: String): String {
+    val mine = Repository.load(doc.id)
+    return if (mine == null || doc.updatedAt >= mine.updatedAt) {
+        Repository.save(doc)
+        doc.name
+    } else {
+        val copy = doc.copy(id = app.maket.model.newId(), name = "${doc.name} ($from)")
+        Repository.save(copy)
+        copy.name
+    }
+}
+
+/**
+ * Phone ⇄ Computer: open it on both devices on the same Wi-Fi, and files go straight across — no internet,
+ * no account. A file sent back to where it came from updates that same file, so work can bounce between them.
+ */
+@Composable
+fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val me = remember { app.maket.platform.deviceName() }
+    var peers by remember { mutableStateOf<List<LanPeer>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var openPeer by remember { mutableStateOf<String?>(null) }
+    val theirFiles = remember { mutableStateMapOf<String, List<DocumentMeta>>() }
+    val done = remember { mutableStateMapOf<String, Boolean>() }
+    val busy = remember { mutableStateMapOf<String, Boolean>() }
+    var myFiles by remember { mutableStateOf<List<DocumentMeta>>(emptyList()) }
+    val metaList = ListSerializer(DocumentMeta.serializer())
+
+    // This device answers while the sheet is open
+    DisposableEffect(Unit) {
+        app.maket.platform.wifiLink(true)
+        Lan.start(me, object : LanHost {
+            override suspend fun handle(cmd: String, body: String?): String? = when (cmd) {
+                "LIST" -> Repository.json.encodeToString(metaList, Repository.listDocuments())
+                "GET" -> body?.let { id -> Repository.load(id) }?.let { Repository.json.encodeToString(Document.serializer(), it) }
+                "PUT" -> {
+                    val parts = body?.split('\n', limit = 2)
+                    val doc = parts?.getOrNull(1)?.let { runCatching { Repository.json.decodeFromString(Document.serializer(), it) }.getOrNull() }
+                    if (doc == null) null else {
+                        val name = acceptIncoming(doc, parts[0])
+                        message = tr("Received “$name” from ${parts[0]}", "Получен «$name» с ${parts[0]}")
+                        Haptics.play(Haptic.CONFIRM)
+                        onFilesChanged()
+                        "OK"
+                    }
+                }
+                else -> null
+            }
+        })
+        onDispose {
+            Lan.stop()
+            app.maket.platform.wifiLink(false)
+        }
+    }
+    // Keep looking for the other device
+    LaunchedEffect(Unit) {
+        myFiles = Repository.listDocuments()
+        while (true) {
+            peers = Lan.discover(1500)
+            searched = true
+            delay(1200)
+        }
+    }
+
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
+        Text(tr("Phone ⇄ Computer", "Телефон ⇄ Компьютер"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp))
+        Text(
+            tr(
+                "Open this on both devices on the same Wi-Fi. Files go straight across — no internet, no account. Sending a file back updates it.",
+                "Откройте это окно на обоих устройствах в одной сети Wi-Fi. Файлы передаются напрямую — без интернета и аккаунта. Отправленный обратно файл обновится.",
+            ),
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+        )
+        val picker = rememberCoroutineScope()
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // This device
+            val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p")
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.primaryContainer).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (app.maket.platform.isDesktopPlatform) Icons.Outlined.Computer else Icons.Outlined.PhoneAndroid, null, tint = colors.onPrimaryContainer)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(me, style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr("This device · visible on Wi-Fi", "Это устройство · видно в Wi-Fi"), style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer.copy(alpha = 0.8f))
+                }
+                Box(Modifier.size(10.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(colors.primary))
+            }
+            message?.let {
+                Text(it, style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            Text(tr("Nearby", "Рядом"), style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
+            if (peers.isEmpty()) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceBright).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        if (searched) tr("Looking… Open this screen on the other device too, on the same Wi-Fi.", "Ищем… Откройте этот экран и на другом устройстве, в той же сети Wi-Fi.")
+                        else tr("Looking for your devices…", "Ищем ваши устройства…"),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 14.dp),
+                    )
+                }
+            }
+            peers.forEach { p ->
+                val open = openPeer == p.id
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceBright).animateContentSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            Haptics.play(Haptic.TICK)
+                            openPeer = if (open) null else p.id
+                            if (!open) scope.launch {
+                                Lan.request(p, "LIST")?.let { runCatching { Repository.json.decodeFromString(metaList, it) }.getOrNull() }?.let { theirFiles[p.id] = it }
+                                myFiles = Repository.listDocuments()
+                            }
+                        }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Devices, null, tint = colors.primary)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (open) tr("Tap to close", "Нажмите, чтобы свернуть") else tr("Tap to send or get files", "Нажмите, чтобы отправить или забрать файлы"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    AnimatedVisibility(open) {
+                        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+                            Text(tr("Send from this device", "Отправить с этого устройства"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                            if (myFiles.isEmpty()) Text(tr("No files here yet", "Здесь пока нет файлов"), style = MaterialTheme.typography.bodySmall, color = colors.outline, modifier = Modifier.padding(horizontal = 8.dp))
+                            myFiles.forEach { m ->
+                                val key = "send:${p.id}:${m.id}"
+                                FileRow(m.name, done[key] == true, busy[key] == true, Icons.Outlined.Upload, tr("Send", "Отправить")) {
+                                    busy[key] = true
+                                    scope.launch {
+                                        val doc = Repository.load(m.id)
+                                        val ok = doc != null && Lan.request(p, "PUT", me + "\n" + Repository.json.encodeToString(Document.serializer(), doc)) == "OK"
+                                        busy[key] = false
+                                        if (ok) { done[key] = true; Haptics.play(Haptic.CONFIRM); message = tr("Sent “${m.name}” to ${p.name}", "«${m.name}» отправлен на ${p.name}") }
+                                        else message = tr("Couldn’t send — is the sheet still open there?", "Не удалось отправить — окно на том устройстве открыто?")
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(tr("Get from ${p.name}", "Забрать с ${p.name}"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                            val theirs = theirFiles[p.id]
+                            if (theirs == null) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
+                            else if (theirs.isEmpty()) Text(tr("No files there", "Там нет файлов"), style = MaterialTheme.typography.bodySmall, color = colors.outline, modifier = Modifier.padding(horizontal = 8.dp))
+                            theirs.orEmpty().forEach { m ->
+                                val key = "get:${p.id}:${m.id}"
+                                FileRow(m.name, done[key] == true, busy[key] == true, Icons.Outlined.Download, tr("Get", "Забрать")) {
+                                    busy[key] = true
+                                    scope.launch {
+                                        val doc = Lan.request(p, "GET", m.id)?.let { runCatching { Repository.json.decodeFromString(Document.serializer(), it) }.getOrNull() }
+                                        busy[key] = false
+                                        if (doc != null) {
+                                            val name = acceptIncoming(doc, p.name)
+                                            done[key] = true
+                                            Haptics.play(Haptic.CONFIRM)
+                                            message = tr("Got “$name”", "Получен «$name»")
+                                            onFilesChanged()
+                                            myFiles = Repository.listDocuments()
+                                        } else message = tr("Couldn’t get the file", "Не удалось получить файл")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Without Wi-Fi: a .noderaft file through any messenger or cable
+            Text(tr("Or with a file", "Или файлом"), style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceBright).clickable {
+                    picker.launch {
+                        val f = app.maket.platform.pickAnyFile(listOf("application/octet-stream", "application/json", "*/*")) ?: return@launch
+                        val doc = runCatching { Repository.json.decodeFromString(Document.serializer(), f.second.decodeToString()) }.getOrNull()
+                        if (doc == null) { message = tr("This isn’t a Noderaft file", "Это не файл Noderaft"); return@launch }
+                        val name = acceptIncoming(doc, tr("file", "файл"))
+                        message = tr("Opened “$name”", "Открыт «$name»")
+                        onFilesChanged()
+                        myFiles = Repository.listDocuments()
+                    }
+                }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Download, null, tint = colors.primary)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(tr("Open a .noderaft file", "Открыть файл .noderaft"), style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Send one from a file’s ⋮ → Share file", "Отправить: ⋮ у файла → «Поделиться файлом»"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(name: String, done: Boolean, busy: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        when {
+            busy -> CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+            done -> Icon(Icons.Outlined.CheckCircle, null, Modifier.padding(12.dp), tint = colors.primary)
+            else -> app.maket.ui.components.Tip(label) { IconButton(onClick = onClick) { Icon(icon, label, tint = colors.primary) } }
+        }
+        Spacer(Modifier.width(4.dp))
+    }
+}

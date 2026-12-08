@@ -64,7 +64,7 @@ object Updates {
             version = version,
             notes = notesFrom(o["body"]?.jsonPrimitive?.content.orEmpty()),
             apkUrl = apk?.get("browser_download_url")?.jsonPrimitive?.content,
-            msiUrl = asset(".msi")?.get("browser_download_url")?.jsonPrimitive?.content,
+            msiUrl = (asset(".exe") ?: asset(".msi"))?.get("browser_download_url")?.jsonPrimitive?.content,
             pageUrl = o["html_url"]?.jsonPrimitive?.content ?: "https://github.com/${AppInfo.REPO}/releases/latest",
             apkSize = apk?.get("size")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
         )

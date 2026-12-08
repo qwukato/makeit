@@ -136,3 +136,25 @@ expect fun inflateBytes(data: ByteArray): ByteArray?
 
 /** Desktop: colours the native window title bar like the app (Windows 11). No-op elsewhere. */
 expect fun onWindowColors(background: Long, foreground: Long, dark: Boolean)
+
+/** A Noderaft on another device in the same Wi-Fi. */
+class LanPeer(val id: String, val name: String, val address: String, val port: Int)
+
+/** Answers requests from other devices (only while the link is open). */
+interface LanHost {
+    suspend fun handle(cmd: String, body: String?): String?
+}
+
+/** Phone ⇄ computer over the local network: discovery and a tiny request protocol. */
+expect object Lan {
+    fun start(deviceName: String, handler: LanHost)
+    fun stop()
+    suspend fun discover(timeoutMs: Int): List<LanPeer>
+    suspend fun request(peer: LanPeer, cmd: String, body: String? = null): String?
+}
+
+/** This device's name as others will see it. */
+expect fun deviceName(): String
+
+/** Android: lets broadcast packets in while the link is open. No-op on desktop. */
+expect fun wifiLink(on: Boolean)

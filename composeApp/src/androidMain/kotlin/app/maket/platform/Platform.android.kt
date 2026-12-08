@@ -568,3 +568,24 @@ actual fun inflateBytes(data: ByteArray): ByteArray? = runCatching {
 }.getOrNull()
 
 actual fun onWindowColors(background: Long, foreground: Long, dark: Boolean) {}
+
+actual fun deviceName(): String =
+    (android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + android.os.Build.MODEL).let {
+        if (android.os.Build.MODEL.startsWith(android.os.Build.MANUFACTURER, ignoreCase = true)) android.os.Build.MODEL else it
+    }
+
+private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+actual fun wifiLink(on: Boolean) {
+    runCatching {
+        if (on) {
+            if (multicastLock == null) {
+                val wm = AndroidBridge.appContext.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                multicastLock = wm.createMulticastLock("noderaft-link").apply { setReferenceCounted(false); acquire() }
+            }
+        } else {
+            multicastLock?.release()
+            multicastLock = null
+        }
+    }
+}

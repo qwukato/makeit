@@ -1,6 +1,8 @@
 package app.maket.ui.home
 
 import app.maket.ui.components.onRightClick
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
@@ -157,6 +159,8 @@ fun HomeScreen(
     onFilesChanged: () -> Unit = {},
 ) {
     var trash by remember { mutableStateOf(false) }
+    var nearby by remember { mutableStateOf(false) }
+    if (nearby) NearbySheet(onDismiss = { nearby = false }, onFilesChanged = onFilesChanged)
     app.maket.editor.FullScreenPage(trash, onBack = { trash = false }) { TrashScreen(onBack = { trash = false }, onChanged = onFilesChanged) }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     app.maket.platform.PlatformBackHandler(tab != 0) { tab = 0 }
@@ -229,6 +233,9 @@ fun HomeScreen(
             topBar = {
                 app.maket.ui.components.PixelTopBar("Noderaft", null, scroll) {
                     app.maket.ui.components.Tip(tr("Search files", "Поиск файлов")) { IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) } }
+                    app.maket.ui.components.Tip(tr("Phone ⇄ Computer", "Телефон ⇄ Компьютер")) {
+                        IconButton(onClick = { Haptics.play(Haptic.TICK); nearby = true }) { Icon(Icons.Outlined.Devices, tr("Phone ⇄ Computer", "Телефон ⇄ Компьютер")) }
+                    }
                     app.maket.ui.components.Tip(tr("Trash", "Корзина")) {
                         IconButton(onClick = { Haptics.play(Haptic.TICK); trash = true }) { Icon(Icons.Outlined.Delete, tr("Trash", "Корзина")) }
                     }
@@ -727,7 +734,8 @@ private fun DocCard(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
                     listOf(
                         tr("Open", "Открыть") to onOpen, tr("Rename", "Переименовать") to onRename,
-                        tr("Duplicate", "Дублировать") to onDuplicate, tr("Select", "Выбрать") to onStartSelect,
+                        tr("Duplicate", "Дублировать") to onDuplicate, tr("Share file", "Поделиться файлом") to { shareDocFile(meta.id) },
+                        tr("Select", "Выбрать") to onStartSelect,
                         tr("Delete", "Удалить") to onDelete,
                     ).forEach { (label, go) ->
                         DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() })
@@ -979,5 +987,19 @@ private fun SearchOverlay(visible: Boolean, docs: List<DocumentMeta>, thumbs: Ma
         exit = fadeOut(Motion.effects()) + slideOutVertically(Motion.intOffsetSmooth) { -it / 12 },
     ) {
         SearchView(docs, thumbs, bottom, onClose = onClose, onOpen = onOpen)
+    }
+}
+
+
+/** Sends a design as a .noderaft file (share sheet on the phone; saved to the exports folder on a computer). */
+private fun shareDocFile(id: String) {
+    kotlinx.coroutines.MainScope().launch {
+        val doc = app.maket.data.Repository.load(id) ?: return@launch
+        val bytes = app.maket.data.Repository.json.encodeToString(Document.serializer(), doc).encodeToByteArray()
+        val name = doc.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim().ifEmpty { "design" } + ".noderaft"
+        if (!app.maket.platform.shareFile(name, bytes, "application/octet-stream")) {
+            app.maket.platform.exportFile(name, bytes, "application/octet-stream")
+            app.maket.platform.openLastExport()
+        }
     }
 }
