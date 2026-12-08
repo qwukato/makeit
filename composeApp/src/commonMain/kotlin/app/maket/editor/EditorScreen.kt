@@ -525,7 +525,7 @@ fun EditorScreen(
     if (renamingDoc) {
         RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
-    if (showShortcuts) ShortcutsDialog { showShortcuts = false }
+    if (showShortcuts || state.shortcutsOpen) ShortcutsDialog { showShortcuts = false; state.shortcutsOpen = false }
     if (state.quickActionsOpen) QuickActionsDialog(state, ::insertImage, { showShortcuts = true }) { state.quickActionsOpen = false }
     if (state.renamingMany) {
         RenameDialog(
@@ -1065,6 +1065,7 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
         "Ctrl+R" to tr("Rename", "Переименовать"),
         "Ctrl+B" to tr("Bold text", "Жирный текст"),
         "Ctrl+Shift+E" to tr("Export", "Экспорт"),
+        "F1" to tr("This list", "Этот список"),
         "Ctrl+/" to tr("Quick actions: find any command", "Быстрые действия: найти любую команду"),
         "Ctrl+Shift+V" to tr("Paste in place", "Вставить на то же место"),
         "Ctrl+Shift+K" to tr("Place image", "Вставить картинку"),
@@ -1130,6 +1131,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
     val shift = e.isShiftPressed
     val alt = e.isAltPressed
     val step = if (shift) 10f else 1f
+    if (e.key == Key.F1) { state.shortcutsOpen = true; return true }
     if (e.key == Key.F2 && state.selection.size == 1) {
         state.renamingId = state.selection.first()
         return true

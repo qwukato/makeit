@@ -115,7 +115,7 @@ internal fun quickCommands(state: EditorState, insertImage: () -> Unit, showShor
         QuickCommand(tr("Pen", "Перо"), "P", true) { state.tool = Tool.PEN; state.lastDrawTool = Tool.PEN },
         QuickCommand(tr("Pencil", "Карандаш"), "Shift+P", true) { state.tool = Tool.PENCIL; state.lastDrawTool = Tool.PENCIL },
         QuickCommand(tr("Hand", "Рука"), "H", true) { state.tool = Tool.HAND },
-        QuickCommand(tr("Keyboard shortcuts", "Горячие клавиши"), "", true) { showShortcuts() },
+        QuickCommand(tr("Keyboard shortcuts", "Горячие клавиши"), "F1", true) { showShortcuts() },
     )
 }
 

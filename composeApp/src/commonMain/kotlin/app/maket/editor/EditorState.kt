@@ -182,6 +182,8 @@ class EditorState(initial: Document) {
     var altDown by mutableStateOf(false)
     /** Command palette (Ctrl+/) */
     var quickActionsOpen by mutableStateOf(false)
+    /** F1: the keyboard shortcuts list */
+    var shortcutsOpen by mutableStateOf(false)
     /** Cursor sub-mode: normal, add-to-selection, area (marquee) or view-only. */
     var selectMode by mutableStateOf(SelectMode.NORMAL)
     /** Variants of the cursor tool are showing above the bar. */

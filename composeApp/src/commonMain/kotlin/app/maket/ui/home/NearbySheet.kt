@@ -79,6 +79,9 @@ internal suspend fun acceptIncomingDoc(doc: Document, from: String): Document {
     }
 }
 
+/** Devices connected by address stay known until the app closes. */
+private var rememberedPeers: List<LanPeer> = emptyList()
+
 /** .noderaft files opened from outside the app (double click on a computer, "Open with" on a phone). */
 object IncomingFiles {
     val queue = androidx.compose.runtime.mutableStateListOf<ByteArray>()
@@ -102,7 +105,7 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
     val done = remember { mutableStateMapOf<String, Boolean>() }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
     var myFiles by remember { mutableStateOf<List<DocumentMeta>>(emptyList()) }
-    var manual by remember { mutableStateOf<List<LanPeer>>(emptyList()) }
+    var manual by remember { mutableStateOf(rememberedPeers) }
     var myAddress by remember { mutableStateOf("") }
     var addrInput by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
@@ -287,6 +290,7 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
                             connecting = false
                             if (ok) {
                                 manual = manual.filter { it.address != peer.address } + peer
+                                rememberedPeers = manual
                                 if (peers.none { it.address == peer.address }) peers = peers + peer
                                 openPeer = peer.id
                                 message = tr("Connected to ${peer.address}", "Подключено к ${peer.address}")
