@@ -151,6 +151,10 @@ expect object Lan {
     fun stop()
     suspend fun discover(timeoutMs: Int): List<LanPeer>
     suspend fun request(peer: LanPeer, cmd: String, body: String? = null): String?
+    /** This device's local IPv4 addresses (to connect by address when discovery can't). */
+    fun addresses(): List<String>
+    /** The port this device listens on while the link is open. */
+    val port: Int
 }
 
 /** This device's name as others will see it. */

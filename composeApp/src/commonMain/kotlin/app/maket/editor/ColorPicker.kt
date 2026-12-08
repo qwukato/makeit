@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import app.maket.ui.components.onRightClick
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.foundation.layout.fillMaxSize
@@ -354,7 +355,7 @@ fun ColorPickerContent(
                     pal.colors.forEach { c ->
                         ColorSwatch(
                             c.toColor(), size = 30.dp,
-                            modifier = Modifier.pointerInput(c) {
+                            modifier = Modifier.onRightClick { PaletteStore.removeColor(pi, c) } .pointerInput(c) {
                                 detectTapGestures(
                                     onLongPress = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.LONG_PRESS); PaletteStore.removeColor(pi, c) },
                                     onTap = { update(c.toColor().toHsv()) },

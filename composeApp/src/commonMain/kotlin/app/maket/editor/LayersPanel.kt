@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import app.maket.ui.components.onRightClick
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 
 import androidx.compose.foundation.clickable
@@ -223,6 +224,7 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
                 Box {
                     Row(
                         Modifier.height(36.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+                            .then(Modifier.onRightClick { pageMenu = p.id } )
                             .combinedClickable(
                                 onClick = { app.maket.ui.Haptics.play(app.maket.ui.Haptic.TICK); state.selectPage(p.id) },
                                 onDoubleClick = { renamingPage = p.id },

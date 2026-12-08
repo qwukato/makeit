@@ -124,11 +124,20 @@ fun EditorCanvas(
     val measurer = rememberTextMeasurer(cacheSize = 256)
     state.measurer = measurer
     // Plays out queued wheel scrolling / zooming smoothly, frame by frame
-    androidx.compose.runtime.LaunchedEffect(state.wheelKick) {
-        while (true) {
-            var busy = false
-            androidx.compose.runtime.withFrameNanos { busy = state.wheelStep() }
-            if (!busy) break
+    // One long-lived loop (restarting it on every notch made the motion stutter); time based, so it
+    // glides the same at 60, 144 or 240 Hz
+    androidx.compose.runtime.LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { state.wheelKick }.collect {
+            var last = 0L
+            while (true) {
+                var busy = false
+                androidx.compose.runtime.withFrameNanos { now ->
+                    val dt = if (last == 0L) 1f / 120f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+                    last = now
+                    busy = state.wheelStep(dt)
+                }
+                if (!busy) break
+            }
         }
     }
     val density = LocalDensity.current
@@ -269,6 +278,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.hoverAnd
         while (true) {
             val e = awaitPointerEvent()
             val ch = e.changes.firstOrNull() ?: continue
+            if (ch.type == PointerType.Mouse) state.altDown = e.keyboardModifiers.isAltPressed
             if (ch.type == PointerType.Mouse && e.buttons.isTertiaryPressed && e.type == PointerEventType.Press) {
                 state.panning = true
                 state.viewTarget = null
@@ -290,7 +300,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.hoverAnd
                     val d = ch.scrollDelta
                     val ctrl = e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed
                     // Mouse wheels move in steps: queue them and let them glide (touchpads already send small deltas)
-                    if (ctrl) {
+                    // Touchpads send fine fractional deltas: follow them 1:1, no glide (it would feel laggy)
+                    val fine = d.x != kotlin.math.round(d.x) || d.y != kotlin.math.round(d.y)
+                    if (fine && !ctrl) {
+                        val dd = if (e.keyboardModifiers.isShiftPressed) Offset(-d.y, -d.x) else Offset(-d.x, -d.y)
+                        state.panBy(dd * 40f)
+                    } else if (ctrl) {
                         state.wheelZoom(1.14f.pow(-d.y), ch.position)
                     } else if (e.keyboardModifiers.isShiftPressed) {
                         state.wheelPanBy(Offset(-d.y * 64f, -d.x * 64f))
@@ -349,7 +364,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
 
         if (ev0.buttons.isSecondaryPressed) {
             val hit = state.hitTest(startWorld, false)?.let { state.selectable(it, ctrl) }
-            if (hit != null && hit.id !in state.selection) state.selection = setOf(hit.id)
+            // Like Figma: right click on a layer picks it, on empty canvas clears the selection
+            if (hit == null) state.selection = emptySet()
+            else if (hit.id !in state.selection) state.selection = setOf(hit.id)
             state.contextMenuAt = startPos
             down.consume()
             return@awaitEachGesture
@@ -702,6 +719,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
                     state.selection = if (shift) state.selection + id else setOf(id)
                     Haptics.play(Haptic.TICK)
                 }
+                // Alt-drag drags out a copy, like Figma
+                if (!touch && currentEvent.keyboardModifiers.isAltPressed) state.duplicateInPlace()
                 state.beginMove(startWorld)
             }
             Intent.RESIZE -> state.beginResize(handle!!, startWorld)
@@ -930,6 +949,59 @@ private fun DrawScope.polygon(points: List<Offset>, color: Color, width: Float, 
     drawPath(p, color, style = Stroke(width))
 }
 
+private val MeasureRed = Color(0xFFF24822)
+
+private fun DrawScope.drawMeasureGuides(state: EditorState, measurer: TextMeasurer, labelStyle: TextStyle) {
+    val a = state.selectionBounds ?: return
+    val map = state.nodeMap
+    val hover = state.hoverId?.takeIf { it !in state.selection }?.let { map[it] }
+    val b = hover?.bounds()
+        ?: state.selectedNodes.singleOrNull()?.parentId?.let { map[it] }?.bounds()
+        ?: return
+    val d = state.density
+    fun label(v: Float, at: Offset) {
+        val txt = if (kotlin.math.abs(v - v.roundToInt()) < 0.05f) v.roundToInt().toString() else ((v * 10).roundToInt() / 10f).toString()
+        val lay = measurer.measure(txt, labelStyle.copy(color = Color.White))
+        val pad = 4f * d
+        val tl = Offset(at.x - lay.size.width / 2f - pad, at.y - lay.size.height / 2f - pad / 2)
+        drawRoundRect(MeasureRed, tl, Size(lay.size.width + pad * 2, lay.size.height + pad), androidx.compose.ui.geometry.CornerRadius(4f * d))
+        drawText(lay, topLeft = Offset(tl.x + pad, tl.y + pad / 2))
+    }
+    fun seg(p1: Offset, p2: Offset, v: Float) {
+        if (v <= 0.01f) return
+        val s1 = state.toScreen(p1); val s2 = state.toScreen(p2)
+        drawLine(MeasureRed, s1, s2, 1f * d)
+        label(v, Offset((s1.x + s2.x) / 2, (s1.y + s2.y) / 2))
+    }
+    fun dash(p1: Offset, p2: Offset) {
+        drawLine(MeasureRed, state.toScreen(p1), state.toScreen(p2), 1f * d, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f * d, 3f * d)))
+    }
+    polygon(listOf(b.topLeft, b.topRight, b.bottomRight, b.bottomLeft).map { state.toScreen(it) }, MeasureRed, 1f * d)
+    val cx = a.center.x; val cy = a.center.y
+    if (b.left <= a.left && b.right >= a.right && b.top <= a.top && b.bottom >= a.bottom) {
+        // Inside: distances to every side
+        seg(Offset(a.left, cy), Offset(b.left, cy), a.left - b.left)
+        seg(Offset(a.right, cy), Offset(b.right, cy), b.right - a.right)
+        seg(Offset(cx, a.top), Offset(cx, b.top), a.top - b.top)
+        seg(Offset(cx, a.bottom), Offset(cx, b.bottom), b.bottom - a.bottom)
+        return
+    }
+    if (a.left >= b.left && a.right <= b.right && a.top <= b.top && a.bottom >= b.bottom) return
+    // Apart (or overlapping): gaps between the nearest edges
+    val oy = if (kotlin.math.max(a.top, b.top) < kotlin.math.min(a.bottom, b.bottom)) (kotlin.math.max(a.top, b.top) + kotlin.math.min(a.bottom, b.bottom)) / 2 else cy
+    val ox = if (kotlin.math.max(a.left, b.left) < kotlin.math.min(a.right, b.right)) (kotlin.math.max(a.left, b.left) + kotlin.math.min(a.right, b.right)) / 2 else cx
+    when {
+        b.left >= a.right -> { seg(Offset(a.right, oy), Offset(b.left, oy), b.left - a.right); if (oy !in b.top..b.bottom) dash(Offset(b.left, oy), Offset(b.left, if (oy < b.top) b.top else b.bottom)) }
+        a.left >= b.right -> { seg(Offset(b.right, oy), Offset(a.left, oy), a.left - b.right); if (oy !in b.top..b.bottom) dash(Offset(b.right, oy), Offset(b.right, if (oy < b.top) b.top else b.bottom)) }
+        else -> { seg(Offset(a.left, oy), Offset(b.left, oy), kotlin.math.abs(a.left - b.left)); seg(Offset(a.right, oy), Offset(b.right, oy), kotlin.math.abs(b.right - a.right)) }
+    }
+    when {
+        b.top >= a.bottom -> { seg(Offset(ox, a.bottom), Offset(ox, b.top), b.top - a.bottom); if (ox !in b.left..b.right) dash(Offset(ox, b.top), Offset(if (ox < b.left) b.left else b.right, b.top)) }
+        a.top >= b.bottom -> { seg(Offset(ox, b.bottom), Offset(ox, a.top), a.top - b.bottom); if (ox !in b.left..b.right) dash(Offset(ox, b.bottom), Offset(if (ox < b.left) b.left else b.right, b.bottom)) }
+        else -> { seg(Offset(ox, a.top), Offset(ox, b.top), kotlin.math.abs(a.top - b.top)); seg(Offset(ox, a.bottom), Offset(ox, b.bottom), kotlin.math.abs(b.bottom - a.bottom)) }
+    }
+}
+
 private fun DrawScope.drawOverlays(
     state: EditorState,
     measurer: TextMeasurer,
@@ -966,6 +1038,9 @@ private fun DrawScope.drawOverlays(
     if (hover != null && hover.id !in state.selection && state.editingTextId == null) {
         polygon(hover.corners().map { state.toScreen(it) }, primary, 1.5f * d)
     }
+
+    // Alt / Option: red distance guides to the hovered layer (or the parent), like Figma
+    if (state.altDown && state.editingTextId == null) drawMeasureGuides(state, measurer, labelStyle)
 
     // Selection
     val sel = state.selectedNodes

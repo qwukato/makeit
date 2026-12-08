@@ -56,6 +56,30 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent { App() }
+        handleOpen(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleOpen(intent)
+    }
+
+    /** A .noderaft file opened or shared from another app (Telegram, Files, a browser…). */
+    private fun handleOpen(intent: android.content.Intent?) {
+        intent ?: return
+        val uri: Uri = when (intent.action) {
+            android.content.Intent.ACTION_VIEW -> intent.data
+            android.content.Intent.ACTION_SEND -> @Suppress("DEPRECATION") (intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM) as? Uri)
+            else -> null
+        } ?: return
+        intent.action = null
+        ioScope.launch {
+            val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@launch
+            // Only take it if it really is a design (an "Open with" can hand us any file)
+            val text = bytes.decodeToString()
+            if (!text.trimStart().startsWith("{") || !text.contains("\"nodes\"")) return@launch
+            kotlinx.coroutines.withContext(Dispatchers.Main) { app.maket.ui.home.IncomingFiles.offer(bytes) }
+        }
     }
 
     override fun onStop() {

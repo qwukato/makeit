@@ -178,6 +178,10 @@ class EditorState(initial: Document) {
     var pencilPoints by mutableStateOf<List<Offset>>(emptyList())
     var presenting by mutableStateOf(false)
     var spaceDown by mutableStateOf(false)
+    /** Alt / Option held over the canvas: shows distance guides. */
+    var altDown by mutableStateOf(false)
+    /** Command palette (Ctrl+/) */
+    var quickActionsOpen by mutableStateOf(false)
     /** Cursor sub-mode: normal, add-to-selection, area (marquee) or view-only. */
     var selectMode by mutableStateOf(SelectMode.NORMAL)
     /** Variants of the cursor tool are showing above the bar. */
@@ -345,6 +349,16 @@ class EditorState(initial: Document) {
     }
 
     fun zoomToFit(animate: Boolean = true) = zoomToRect(unionBounds(nodes.filter { it.parentId == null && it.visible }), animate = animate)
+    /** N / Shift+N: next / previous top-level frame, selected and zoomed to. */
+    fun jumpFrame(dir: Int) {
+        val frames = tree[null].orEmpty().filter { it.type == NodeType.FRAME && it.visible }.sortedWith(compareBy({ it.y }, { it.x }))
+        if (frames.isEmpty()) return
+        val cur = frames.indexOfFirst { it.id in selection }
+        val next = frames[((if (cur < 0) (if (dir > 0) -1 else 0) else cur) + dir).mod(frames.size)]
+        selection = setOf(next.id)
+        zoomToRect(next.bounds(), 4f)
+    }
+
     fun zoomToSelection() = selectionBounds?.let { zoomToRect(it, 8f) } ?: zoomToFit()
     fun zoomTo100() {
         val c = canvasCenter()
@@ -414,14 +428,16 @@ class EditorState(initial: Document) {
     fun wheelZoom(factor: Float, at: Offset) { wheelZoomLog += kotlin.math.ln(factor); wheelZoomAt = at; wheelKick++ }
 
     /** Plays out a slice of the queued wheel motion; false when nothing is left. */
-    fun wheelStep(): Boolean {
+    fun wheelStep(dt: Float = 1f / 60f): Boolean {
         var busy = false
+        // Exponential glide with a ~70 ms time constant
+        val k = 1f - kotlin.math.exp(-dt / 0.07f)
         if (wheelPan.getDistance() > 0.5f) {
-            val st = wheelPan * 0.32f
+            val st = wheelPan * k
             panBy(st); wheelPan -= st; busy = true
         } else if (wheelPan != Offset.Zero) { panBy(wheelPan); wheelPan = Offset.Zero }
         if (kotlin.math.abs(wheelZoomLog) > 0.002f) {
-            val st = wheelZoomLog * 0.32f
+            val st = wheelZoomLog * k
             zoomAt(scale * kotlin.math.exp(st), wheelZoomAt); wheelZoomLog -= st; busy = true
         } else if (wheelZoomLog != 0f) { zoomAt(scale * kotlin.math.exp(wheelZoomLog), wheelZoomAt); wheelZoomLog = 0f }
         return busy
@@ -1682,6 +1698,39 @@ class EditorState(initial: Document) {
         val (copies, newRoots) = nodes.copySubtrees(roots, 16f, 16f)
         val renamed = copies.map { if (it.id in newRoots) it else it }
         commit(nodes + renamed)
+        selection = newRoots.toSet()
+    }
+
+    /** Copies in the same spot (Alt-drag and Ctrl+Shift+D start from here). */
+    fun duplicateInPlace() {
+        val roots = nodeMap.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        val (copies, newRoots) = nodes.copySubtrees(roots, 0f, 0f)
+        commit(nodes + copies)
+        selection = newRoots.toSet()
+    }
+
+    /** Right click → Paste here: the pasted layers land at the cursor. */
+    fun pasteAt(screen: Offset) {
+        paste()
+        val b = selectionBounds ?: return
+        val w = toWorld(screen)
+        val roots = nodeMap.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        commitCoalesced("paste-here", nodes.translateSubtrees(roots, w.x - b.left, w.y - b.top))
+    }
+
+    /** Ctrl+Shift+V: pastes exactly where the copied layers were. */
+    fun pasteInPlace() {
+        if (Clipboard.nodes.isEmpty()) { paste(); return }
+        val src = Clipboard.nodes
+        val srcIds = src.map { it.id }.toSet()
+        val roots = Clipboard.roots.filter { it in srcIds }
+        val (copies, newRoots) = src.copySubtrees(roots)
+        val ids = nodeMap.keys
+        val list = copies.map { if (it.id in newRoots && it.parentId != null && it.parentId !in ids) it.copy(parentId = null) else it }
+        if (Clipboard.images.isNotEmpty()) document = document.copy(images = document.images + Clipboard.images)
+        commit(nodes + list)
         selection = newRoots.toSet()
     }
 

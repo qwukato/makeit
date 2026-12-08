@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import app.maket.ui.components.onRightClick
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.navigationBars
@@ -366,6 +367,7 @@ internal fun ComponentTile(
             .pressScale(interaction, 0.96f)
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surfaceContainer)
+            .then(if (onLongClick != null) Modifier.then(Modifier.onRightClick { onLongClick() } ) else Modifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),

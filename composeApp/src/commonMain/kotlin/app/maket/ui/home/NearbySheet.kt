@@ -64,16 +64,25 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 
 /** Saves a file that came from another device: newer replaces, older arrives as a copy (nothing is lost). */
-internal suspend fun acceptIncoming(doc: Document, from: String): String {
+internal suspend fun acceptIncoming(doc: Document, from: String): String = acceptIncomingDoc(doc, from).name
+
+/** Saves an incoming design: a newer one replaces ours, an older one is kept as a copy. Returns what was saved. */
+internal suspend fun acceptIncomingDoc(doc: Document, from: String): Document {
     val mine = Repository.load(doc.id)
     return if (mine == null || doc.updatedAt >= mine.updatedAt) {
         Repository.save(doc)
-        doc.name
+        doc
     } else {
         val copy = doc.copy(id = app.maket.model.newId(), name = "${doc.name} ($from)")
         Repository.save(copy)
-        copy.name
+        copy
     }
+}
+
+/** .noderaft files opened from outside the app (double click on a computer, "Open with" on a phone). */
+object IncomingFiles {
+    val queue = androidx.compose.runtime.mutableStateListOf<ByteArray>()
+    fun offer(bytes: ByteArray) { queue += bytes }
 }
 
 /**
@@ -93,6 +102,10 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
     val done = remember { mutableStateMapOf<String, Boolean>() }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
     var myFiles by remember { mutableStateOf<List<DocumentMeta>>(emptyList()) }
+    var manual by remember { mutableStateOf<List<LanPeer>>(emptyList()) }
+    var myAddress by remember { mutableStateOf("") }
+    var addrInput by remember { mutableStateOf("") }
+    var connecting by remember { mutableStateOf(false) }
     val metaList = ListSerializer(DocumentMeta.serializer())
 
     // This device answers while the sheet is open
@@ -125,7 +138,9 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
     LaunchedEffect(Unit) {
         myFiles = Repository.listDocuments()
         while (true) {
-            peers = Lan.discover(1500)
+            myAddress = Lan.addresses().firstOrNull().orEmpty()
+            val found = Lan.discover(1500)
+            peers = found + manual.filter { m -> found.none { it.address == m.address } }
             searched = true
             delay(1200)
         }
@@ -154,7 +169,9 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
                 Icon(if (app.maket.platform.isDesktopPlatform) Icons.Outlined.Computer else Icons.Outlined.PhoneAndroid, null, tint = colors.onPrimaryContainer)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(me, style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(tr("This device · visible on Wi-Fi", "Это устройство · видно в Wi-Fi"), style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer.copy(alpha = 0.8f))
+                    Text(
+                        if (myAddress.isNotEmpty()) tr("This device · $myAddress", "Это устройство · $myAddress") else tr("This device · no Wi-Fi", "Это устройство · нет Wi-Fi"),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer.copy(alpha = 0.8f))
                 }
                 Box(Modifier.size(10.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(colors.primary))
             }
@@ -191,6 +208,19 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(if (open) tr("Tap to close", "Нажмите, чтобы свернуть") else tr("Tap to send or get files", "Нажмите, чтобы отправить или забрать файлы"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
+                        val syncKey = "sync:${p.id}"
+                        if (busy[syncKey] == true) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(20.dp), strokeWidth = 2.dp)
+                        else androidx.compose.material3.FilledTonalButton(onClick = {
+                            busy[syncKey] = true
+                            scope.launch {
+                                val r = syncWith(p, me)
+                                busy[syncKey] = false
+                                message = if (r == null) tr("Couldn’t reach ${p.name}", "Не удалось связаться с ${p.name}")
+                                else if (r.first + r.second == 0) tr("Everything is already the same", "Всё уже одинаковое")
+                                else tr("Synced: ${r.first} received, ${r.second} sent", "Синхронизировано: получено ${r.first}, отправлено ${r.second}")
+                                if (r != null) { Haptics.play(Haptic.CONFIRM); onFilesChanged(); myFiles = Repository.listDocuments(); theirFiles.remove(p.id) }
+                            }
+                        }) { Text(tr("Sync", "Синхронизировать")) }
                     }
                     AnimatedVisibility(open) {
                         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
@@ -236,6 +266,37 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
                     }
                 }
             }
+            // When the router hides devices from each other: type the address shown on the other device
+            Text(tr("Not showing up? Connect by address", "Не видно? Подключитесь по адресу"), style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = addrInput, onValueChange = { addrInput = it.filter { c -> c.isDigit() || c == '.' } },
+                    singleLine = true, shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text("192.168.1.20") },
+                    supportingText = { Text(tr("The address under “This device” on the other one", "Адрес под «Это устройство» на другом устройстве")) },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.FilledTonalButton(
+                    enabled = !connecting && addrInput.count { it == '.' } == 3,
+                    onClick = {
+                        connecting = true
+                        scope.launch {
+                            val peer = LanPeer("ip:" + addrInput, addrInput, addrInput.trim(), 47821)
+                            val ok = Lan.request(peer, "LIST") != null
+                            connecting = false
+                            if (ok) {
+                                manual = manual.filter { it.address != peer.address } + peer
+                                if (peers.none { it.address == peer.address }) peers = peers + peer
+                                openPeer = peer.id
+                                message = tr("Connected to ${peer.address}", "Подключено к ${peer.address}")
+                                Haptics.play(Haptic.CONFIRM)
+                            } else message = tr("No answer — is this screen open there, on the same network?", "Нет ответа — этот экран открыт там, в той же сети?")
+                        }
+                    },
+                    modifier = Modifier.padding(bottom = 20.dp),
+                ) { Text(tr("Connect", "Подключить")) }
+            }
             // Without Wi-Fi: a .noderaft file through any messenger or cable
             Text(tr("Or with a file", "Или файлом"), style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
             Row(
@@ -260,6 +321,35 @@ fun NearbySheet(onDismiss: () -> Unit, onFilesChanged: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Two-way sync with [peer]: what's newer there comes here, what's newer (or only) here goes there.
+ * Returns (received, sent), or null when the other device didn't answer.
+ */
+internal suspend fun syncWith(peer: LanPeer, me: String): Pair<Int, Int>? {
+    val list = ListSerializer(DocumentMeta.serializer())
+    val theirs = Lan.request(peer, "LIST")?.let { runCatching { Repository.json.decodeFromString(list, it) }.getOrNull() } ?: return null
+    val mine = Repository.listDocuments()
+    val mineById = mine.associateBy { it.id }
+    val theirsById = theirs.associateBy { it.id }
+    var got = 0
+    var sent = 0
+    theirs.forEach { t ->
+        val m = mineById[t.id]
+        if (m == null || t.updatedAt > m.updatedAt) {
+            val doc = Lan.request(peer, "GET", t.id)?.let { runCatching { Repository.json.decodeFromString(Document.serializer(), it) }.getOrNull() }
+            if (doc != null) { acceptIncoming(doc, peer.name); got++ }
+        }
+    }
+    mine.forEach { m ->
+        val t = theirsById[m.id]
+        if (t == null || m.updatedAt > t.updatedAt) {
+            val doc = Repository.load(m.id) ?: return@forEach
+            if (Lan.request(peer, "PUT", me + "\n" + Repository.json.encodeToString(Document.serializer(), doc)) == "OK") sent++
+        }
+    }
+    return got to sent
 }
 
 @Composable

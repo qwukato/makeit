@@ -88,6 +88,18 @@ fun App() {
                 }
             }
 
+            // A .noderaft file opened from outside: save it and open it right away
+            val incoming = app.maket.ui.home.IncomingFiles.queue
+            LaunchedEffect(incoming.size) {
+                while (incoming.isNotEmpty()) {
+                    val bytes = incoming.removeAt(0)
+                    val doc = runCatching { Repository.json.decodeFromString(app.maket.model.Document.serializer(), bytes.decodeToString()) }.getOrNull() ?: continue
+                    val saved = app.maket.ui.home.acceptIncomingDoc(doc, tr("file", "файл"))
+                    refresh()
+                    screen = Screen.Editor(saved)
+                }
+            }
+
             AnimatedContent(
                 targetState = screen,
                 contentKey = { s -> if (s is Screen.Editor) "editor-" + s.doc.id else s.toString() },

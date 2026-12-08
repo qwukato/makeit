@@ -611,7 +611,12 @@ fun <T : Any> lingering(value: T?): T? {
  * Right mouse button = the touch "hold" action (Figma-style context menus on desktop).
  * The press is consumed, so no click fires with it.
  */
-fun Modifier.onRightClick(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = this.pointerInput(Unit) {
+fun Modifier.onRightClick(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = androidx.compose.ui.composed {
+    val latest = androidx.compose.runtime.rememberUpdatedState(action)
+    rightClickInput { latest.value(it) }
+}
+
+private fun Modifier.rightClickInput(action: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = this.pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)

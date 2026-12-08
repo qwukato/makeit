@@ -24,6 +24,7 @@ import java.net.SocketTimeoutException
 
 private const val DISCOVERY_PORT = 47820
 private const val ASK = "NODERAFT?"
+const val LAN_PORT = 47821
 
 actual object Lan {
     private val instance = java.util.UUID.randomUUID().toString().take(8)
@@ -36,7 +37,8 @@ actual object Lan {
         host = handler
         name = deviceName.replace('!', ' ')
         if (server != null) return
-        val ss = runCatching { ServerSocket(0) }.getOrNull() ?: return
+        // A fixed port lets a device be reached by its address when broadcasts don't get through
+        val ss = runCatching { ServerSocket(LAN_PORT) }.getOrNull() ?: runCatching { ServerSocket(0) }.getOrNull() ?: return
         server = ss
         Thread {
             while (!ss.isClosed) {
@@ -61,6 +63,17 @@ actual object Lan {
             }
         }.apply { isDaemon = true; this.name = "noderaft-lan-udp" }.start()
     }
+
+    /** This device's IPv4 addresses on the local network, Wi-Fi first. */
+    actual fun addresses(): List<String> = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .sortedBy { n -> val d = (n.displayName + n.name).lowercase(); if ("wlan" in d || "wi-fi" in d || "wifi" in d || "wireless" in d) 0 else if ("vmware" in d || "virtual" in d || "vbox" in d || "hyper-v" in d) 2 else 1 }
+            .flatMap { ni -> ni.interfaceAddresses.mapNotNull { a -> (a.address as? java.net.Inet4Address)?.takeIf { it.isSiteLocalAddress }?.hostAddress } }
+            .distinct()
+    }.getOrDefault(emptyList())
+
+    actual val port: Int get() = server?.localPort ?: LAN_PORT
 
     actual fun stop() {
         runCatching { server?.close() }
@@ -106,10 +119,22 @@ actual object Lan {
                 val ask = "$ASK!$instance".toByteArray(Charsets.UTF_8)
                 val end = System.currentTimeMillis() + timeoutMs
                 var nextSend = 0L
+                var swept = false
                 val buf = ByteArray(256)
                 while (System.currentTimeMillis() < end) {
                     if (System.currentTimeMillis() >= nextSend) {
                         broadcastAddresses().forEach { a -> runCatching { s.send(DatagramPacket(ask, ask.size, a, DISCOVERY_PORT)) } }
+                        // Some routers drop broadcasts between Wi-Fi clients: also knock on every address of the /24
+                        if (!swept) {
+                            swept = true
+                            addresses().take(2).forEach { mine ->
+                                val pre = mine.substringBeforeLast('.')
+                                for (i in 1..254) {
+                                    val a = "$pre.$i"
+                                    if (a != mine) runCatching { s.send(DatagramPacket(ask, ask.size, InetAddress.getByName(a), DISCOVERY_PORT)) }
+                                }
+                            }
+                        }
                         nextSend = System.currentTimeMillis() + 400
                     }
                     val p = DatagramPacket(buf, buf.size)

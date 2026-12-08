@@ -1,5 +1,7 @@
 package app.maket.editor
 
+import androidx.compose.material.icons.outlined.Search
+import app.maket.model.TextAlignment
 import androidx.compose.runtime.SideEffect
 import app.maket.ui.components.slideTarget
 import app.maket.ui.components.slideToMenu
@@ -524,6 +526,7 @@ fun EditorScreen(
         RenameDialog(tr("Rename file", "Название файла"), state.document.name, onConfirm = { state.renameDocument(it); renamingDoc = false }, onDismiss = { renamingDoc = false })
     }
     if (showShortcuts) ShortcutsDialog { showShortcuts = false }
+    if (state.quickActionsOpen) QuickActionsDialog(state, ::insertImage, { showShortcuts = true }) { state.quickActionsOpen = false }
     if (state.renamingMany) {
         RenameDialog(
             tr("Rename ${state.selection.size} layers — # is the number", "Переименовать ${state.selection.size} — # это номер"), tr("Layer #", "Слой #"),
@@ -721,12 +724,14 @@ fun ActionMenu(state: EditorState, compact: Boolean, onDismiss: () -> Unit, onIn
     fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); onDismiss(); a() }
     Column(Modifier.width(264.dp).padding(vertical = 4.dp)) {
         if (!hasSel) {
-            MenuRow(Icons.Outlined.ContentPaste, tr("Paste", "Вставить"), onClick = act { state.paste() })
+            val at = state.contextMenuAt
+            MenuRow(Icons.Outlined.ContentPaste, tr("Paste here", "Вставить сюда"), onClick = act { if (at != null) state.pasteAt(at) else state.paste() }) { Shortcut("Ctrl+V") }
             MenuRow(Icons.Outlined.SelectAll, tr("Select all", "Выделить всё"), onClick = act { state.selectAll() })
             MenuRow(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() })
             MenuRow(MaketIcons.Size, tr("Fit all", "Показать всё"), onClick = act { state.zoomToFit() })
             if (state.nodes.any { !it.visible }) MenuRow(Icons.Outlined.Visibility, tr("Show hidden layers", "Показать скрытые слои"), onClick = act { state.showAllLayers() })
             if (state.nodes.any { it.locked }) MenuRow(Icons.Outlined.LockOpen, tr("Unlock all", "Разблокировать всё"), onClick = act { state.unlockAllLayers() })
+            if (!compact) MenuRow(Icons.Outlined.Search, tr("Quick actions", "Быстрые действия"), onClick = act { state.quickActionsOpen = true }) { Shortcut("Ctrl+/") }
             return@Column
         }
         val sel = frozen ?: emptyList()
@@ -1060,6 +1065,19 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
         "Ctrl+R" to tr("Rename", "Переименовать"),
         "Ctrl+B" to tr("Bold text", "Жирный текст"),
         "Ctrl+Shift+E" to tr("Export", "Экспорт"),
+        "Ctrl+/" to tr("Quick actions: find any command", "Быстрые действия: найти любую команду"),
+        "Ctrl+Shift+V" to tr("Paste in place", "Вставить на то же место"),
+        "Ctrl+Shift+K" to tr("Place image", "Вставить картинку"),
+        "I" to tr("Pick colour for the selection", "Пипетка для выделенного"),
+        "N / Shift+N" to tr("Next / previous frame", "Следующий / предыдущий фрейм"),
+        "Ctrl+I / Ctrl+U" to tr("Italic / underline", "Курсив / подчёркивание"),
+        "Ctrl+Shift+> / <" to tr("Bigger / smaller text", "Крупнее / мельче текст"),
+        "Ctrl+Alt+L / T / R" to tr("Align text", "Выравнивание текста"),
+        "Ctrl+Alt+C / V" to tr("Copy / paste style", "Копировать / вставить стиль"),
+        "Ctrl+Shift+H / L" to tr("Hide / lock", "Скрыть / закрепить"),
+        tr("Alt (hold)", "Alt (удерживать)") to tr("Distances to the layer under the cursor", "Расстояния до слоя под курсором"),
+        tr("Alt+drag", "Alt+перетащить") to tr("Drag out a copy", "Вытащить копию"),
+        tr("Double click", "Двойной клик") to tr("Go inside / edit text", "Войти внутрь / править текст"),
         "Ctrl+wheel" to tr("Zoom", "Масштаб"),
         "Shift+wheel" to tr("Scroll sideways", "Прокрутка вбок"),
         "Space+drag" to tr("Move the canvas", "Двигать холст"),
@@ -1094,10 +1112,17 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
     )
 }
 
+private fun setTextAlign(state: EditorState, a: TextAlignment) =
+    state.updateSelected("textAlign") { n -> if (n.type == NodeType.TEXT) n.copy(textAlign = a) else n }
+
 private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> Unit): Boolean {
     if (state.editingTextId != null) return false
     if (e.key == Key.Spacebar) {
         state.spaceDown = e.type == KeyEventType.KeyDown
+        return true
+    }
+    if (e.key == Key.AltLeft || e.key == Key.AltRight) {
+        state.altDown = e.type == KeyEventType.KeyDown
         return true
     }
     if (e.type != KeyEventType.KeyDown) return false
@@ -1121,19 +1146,28 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
     if (e.key == Key.Tab && !ctrl) { state.selectSibling(if (shift) -1 else 1); return true }
     if (ctrl) {
         when (e.key) {
-            Key.R -> if (state.selection.size == 1) state.renamingId = state.selection.first() else if (state.selection.size > 1) state.renamingMany = true else return false
+            Key.R -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.RIGHT) else if (state.selection.size == 1) state.renamingId = state.selection.first() else if (state.selection.size > 1) state.renamingMany = true else return false
             Key.S -> state.toast(tr("Saved — Noderaft saves by itself", "Сохранено — Noderaft сохраняет сам"))
             Key.B -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("bold") { n -> if (n.type == NodeType.TEXT) n.copy(fontWeight = if (n.fontWeight >= 600) 400 else 700) else n } else return false
+            Key.Slash, Key.P -> state.quickActionsOpen = true
+            Key.I -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("italic") { n -> if (n.type == NodeType.TEXT) n.copy(italic = !n.italic) else n } else insertImage()
+            Key.U -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("underline") { n -> if (n.type == NodeType.TEXT) n.copy(textDecoration = n.textDecoration xor 1) else n } else return false
+            Key.Period, Key.Comma -> if (shift && state.selectedNodes.any { it.type == NodeType.TEXT }) {
+                val dv = if (e.key == Key.Period) 1f else -1f
+                state.updateSelected("fontSize") { n -> if (n.type == NodeType.TEXT) n.copy(fontSize = (n.fontSize + dv * if (alt) 10f else 1f).coerceIn(1f, 999f)) else n }
+                state.refitTexts()
+            } else return false
+            Key.K -> if (alt) state.saveSelectionAsComponent() else if (shift) insertImage() else return false
+            Key.L -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.LEFT) else if (shift) state.toggleLocked() else return false
             Key.Z -> if (shift) state.redo() else state.undo()
             Key.Y -> state.redo()
             Key.C -> if (alt) state.copyStyle() else state.copy()
             Key.X -> state.cut()
-            Key.V -> if (alt) state.pasteStyle() else state.paste()
+            Key.V -> if (alt) state.pasteStyle() else if (shift) state.pasteInPlace() else state.paste()
             Key.D -> state.duplicate()
-            Key.T -> if (alt) state.tidyUp() else return false
+            Key.T -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.CENTER) else if (alt) state.tidyUp() else return false
             Key.E -> if (shift) { if (state.selection.isNotEmpty()) state.openDock(Section.EXPORT) } else state.flatten()
             Key.O -> if (shift) state.outlineStroke() else return false
-            Key.K -> if (alt) state.saveSelectionAsComponent() else return false
             Key.M -> if (alt) state.useAsMask() else return false
             Key.A -> state.selectAll()
             Key.G -> when {
@@ -1142,13 +1176,11 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
                 else -> state.group()
             }
             Key.H -> if (shift) state.toggleVisible() else return false
-            Key.L -> if (shift) state.toggleLocked() else return false
             Key.RightBracket -> state.reorder(if (shift) ZOrder.FRONT else ZOrder.FORWARD)
             Key.LeftBracket -> state.reorder(if (shift) ZOrder.BACK else ZOrder.BACKWARD)
             Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomByAnimated(1.5f)
             Key.Minus, Key.NumPadSubtract -> state.zoomByAnimated(1 / 1.5f)
             Key.Zero -> state.zoomTo100()
-            Key.I -> insertImage()
             else -> return false
         }
         return true
@@ -1180,6 +1212,10 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
         Key.O -> { state.tool = Tool.ELLIPSE; state.lastShapeTool = Tool.ELLIPSE }
         Key.L -> { val t = if (shift) Tool.ARROW else Tool.LINE; state.tool = t; state.lastShapeTool = t }
         Key.T -> state.tool = Tool.TEXT
+        Key.I -> if (state.selection.isNotEmpty()) {
+            state.eyedropper = { c -> state.updateSelected("fill") { n -> n.copy(fills = listOf(app.maket.model.Fill(c))) } }
+        } else return false
+        Key.N -> state.jumpFrame(if (shift) -1 else 1)
         Key.P -> { val t = if (shift) Tool.PENCIL else Tool.PEN; state.tool = t; state.lastDrawTool = t }
         Key.One -> if (shift) state.zoomToFit() else return setOpacityKey(state, 1)
         Key.Two -> if (shift) state.zoomToSelection() else return setOpacityKey(state, 2)

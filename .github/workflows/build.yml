@@ -93,15 +93,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build MSI
+      - name: Build app image
         run: ./gradlew :composeApp:createDistributable --no-daemon
 
-      - name: Show packager log
-        if: failure()
-        shell: bash
-        run: cat composeApp/build/compose/logs/packageMsi/*.txt || true
-
-      - name: Collect MSI
+      - name: Build installer
         shell: bash
         run: |
           mkdir -p out

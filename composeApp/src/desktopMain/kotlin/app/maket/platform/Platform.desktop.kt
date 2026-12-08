@@ -460,7 +460,14 @@ actual suspend fun downloadAndInstall(url: String, onProgress: (Float) -> Unit):
             f
         }.getOrNull()
     } ?: return false
-    return runCatching { ProcessBuilder(file.absolutePath).start(); true }.getOrDefault(false)
+    // The installer updates in place with a small progress window and opens Noderaft again when done
+    val started = runCatching { ProcessBuilder(file.absolutePath, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1").start(); true }.getOrDefault(false)
+    if (started) {
+        runCatching { app.maket.data.AppLifecycle.flush() }
+        kotlinx.coroutines.delay(300)
+        kotlin.system.exitProcess(0)
+    }
+    return started
 }
 
 actual fun deflateBytes(data: ByteArray): ByteArray {

@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import app.maket.ui.components.onRightClick
 import androidx.compose.material.icons.outlined.UploadFile
 import app.maket.model.title
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -74,6 +75,7 @@ fun FrameChip(state: EditorState, f: app.maket.model.Node) {
     Surface(shape = CircleShape, color = bg, shadowElevation = 2.dp, modifier = Modifier.pressScale(interaction, 0.94f)) {
         Row(
             Modifier
+                .then(Modifier.onRightClick { state.selection = setOf(f.id) } )
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = ripple(),

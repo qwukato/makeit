@@ -2,6 +2,14 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.8.0
+
+- **Desktop like Figma:** quick actions (Ctrl+/), Alt for distances, Alt-drag to copy, paste here / in place, text and frame shortcuts, right click everywhere
+- **Smooth scrolling** with mouse and touchpad
+- **Phone ⇄ Computer:** one-tap Sync, connect by address, open .noderaft files with a double click or "Open with"
+- **New installer:** lavender, one click, updates itself and reopens; the uninstaller can keep your designs
+- Fixes and more
+
 ## 1.7.0
 
 - **Phone ⇄ Computer:** send designs between your devices over Wi-Fi, or as a .noderaft file
