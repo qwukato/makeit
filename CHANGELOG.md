@@ -2,6 +2,11 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.5.1
+
+- Checking that updates arrive inside the app
+- Small fixes
+
 ## 1.5.0
 
 - **New name and logo:** Makeit is now noderaft
