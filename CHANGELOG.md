@@ -2,6 +2,19 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.5.0
+
+- **New name and logo:** Makeit is now noderaft
+- **Updates inside the app:** a card in Settings shows what's new and installs the update in one tap
+- **About page:** authors, the Telegram channel and GitHub, plus a 3D logo you can spin
+- **Photo fill:** a photo can fill any shape or frame, like in Figma
+- **Figma-style alignment** at the top of Position
+- **A shorter long-press menu**, with Styles and copy/paste style at hand
+- **Styles in the bottom bar**, and preset codes are now much shorter
+- **New search** with sorting and grouped results
+- Menus and dialogs open and close smoothly, buttons show what they do when you hold them, and a card appears after every export and import
+- Fixed: accidental two-finger undo, lists that wouldn't scroll, and many small bugs
+
 ## 1.4.0
 
 - **Share presets with friends:** pack your styles and palettes into one file or a short code, and import a
