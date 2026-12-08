@@ -123,7 +123,7 @@ fun importPresetPack(p: PresetPack): PackImport {
 }
 
 /** File name for sharing: "Makeit presets.json". */
-fun presetFileName(name: String) = (name.ifBlank { "noderaft presets" }).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim() + ".json"
+fun presetFileName(name: String) = (name.ifBlank { "Noderaft presets" }).replace(Regex("[^\\p{L}\\p{N} _.-]"), "").trim() + ".json"
 
 /**
  * Share / import controls for preset packs: a connected row — Share (system share sheet, or a saved file on
@@ -135,7 +135,7 @@ fun PresetShareRow(pack: () -> PresetPack, onDone: (String) -> Unit, modifier: a
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     fun take(text: String?) {
         val p = text?.let { parsePresetPack(it) }
-        if (p == null) { onDone(tr("This isn’t a noderaft preset pack", "Это не набор пресетов noderaft")); return }
+        if (p == null) { onDone(tr("This isn’t a Noderaft preset pack", "Это не набор пресетов Noderaft")); return }
         val r = importPresetPack(p)
         app.maket.ui.Haptics.play(if (r.empty) app.maket.ui.Haptic.TICK else app.maket.ui.Haptic.CONFIRM)
         onDone(r.describe())

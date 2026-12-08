@@ -2,6 +2,14 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.5.2
+
+- **The app is now called Noderaft**, with a capital N
+- **New 3D logo in About:** one solid, glossy piece that turns with weight and springs back like Telegram's
+- Tap the version card in Settings to open About. The check button still works
+- "What's new" for the current version in Settings and About; tap the version in About to copy it
+- Small fixes
+
 ## 1.5.1
 
 - Checking that updates arrive inside the app

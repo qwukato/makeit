@@ -70,7 +70,14 @@ fun AboutScreen(onBack: () -> Unit) {
                 app.maket.ui.theme.MaketLogo3D(240.dp)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(AppInfo.NAME, style = MaterialTheme.typography.displaySmall)
-                    Text(tr("Version ${AppInfo.VERSION}", "Версия ${AppInfo.VERSION}"), style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                    // Tap the version to copy it (handy for bug reports)
+                    val cb = androidx.compose.ui.platform.LocalClipboardManager.current
+                    androidx.compose.material3.TextButton(onClick = {
+                        cb.setText(androidx.compose.ui.text.AnnotatedString("${AppInfo.NAME} ${AppInfo.VERSION}"))
+                        app.maket.ui.Haptics.play(app.maket.ui.Haptic.CONFIRM)
+                    }) {
+                        Text(tr("Version ${AppInfo.VERSION} · tap to copy", "Версия ${AppInfo.VERSION} · нажмите, чтобы скопировать"), style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         tr("Design interfaces on your phone, finish them on your desktop.", "Рисуйте интерфейсы на телефоне, доделывайте на компьютере."),
@@ -106,6 +113,12 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
                     item {
                         SegmentedItem(
+                            tr("What’s new in ${AppInfo.VERSION}", "Что нового в ${AppInfo.VERSION}"), supporting = tr("Release notes of this version", "Список изменений этой версии"),
+                            icon = Icons.Outlined.AutoAwesome, onClick = { open("$repo/releases/tag/v${AppInfo.VERSION}") }, trailing = { link() },
+                        )
+                    }
+                    item {
+                        SegmentedItem(
                             tr("All versions", "Все версии"), supporting = tr("Downloads and what changed in each", "Загрузки и изменения каждой версии"),
                             icon = Icons.Outlined.NewReleases, onClick = { open("$repo/releases") }, trailing = { link() },
                         )
@@ -135,8 +148,8 @@ fun AboutScreen(onBack: () -> Unit) {
                     Icon(Icons.Outlined.Lock, null, Modifier.padding(end = 10.dp).size(18.dp), tint = colors.onSurfaceVariant)
                     Text(
                         tr(
-                            "Free, no account, works offline. Your designs stay on this device — noderaft sends nothing anywhere, it only checks GitHub for updates.",
-                            "Бесплатно, без аккаунта, работает без сети. Макеты остаются на устройстве — noderaft ничего никуда не отправляет, только проверяет обновления на GitHub.",
+                            "Free, no account, works offline. Your designs stay on this device — Noderaft sends nothing anywhere, it only checks GitHub for updates.",
+                            "Бесплатно, без аккаунта, работает без сети. Макеты остаются на устройстве — Noderaft ничего никуда не отправляет, только проверяет обновления на GitHub.",
                         ),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     )

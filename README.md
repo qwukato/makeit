@@ -2,7 +2,7 @@
 
 <img src="docs/logo.svg" width="120" alt="noderaft logo">
 
-# noderaft
+# Noderaft
 
 **Design interfaces on your phone. Finish them on your desktop.**
 

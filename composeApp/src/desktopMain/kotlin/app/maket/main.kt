@@ -30,7 +30,7 @@ fun main() = application {
             runBlocking { AppLifecycle.flush() }
             exitApplication()
         },
-        title = "noderaft",
+        title = "Noderaft",
         icon = MaketIcon,
         state = windowState,
     ) {

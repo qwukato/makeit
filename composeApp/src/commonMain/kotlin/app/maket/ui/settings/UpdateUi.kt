@@ -53,12 +53,14 @@ import kotlinx.coroutines.launch
  * when there's nothing new, the current version with a "check" button.
  */
 @Composable
-fun UpdateCard() {
+fun UpdateCard(onOpen: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val u = Updates.latest
     val available = Updates.available
+    // Tapping the card opens About; its own buttons (check, update) still work on their own
     Surface(
+        onClick = { Haptics.play(Haptic.CLICK); onOpen() },
         shape = RoundedCornerShape(28.dp),
         color = if (available) colors.primaryContainer else colors.surfaceBright,
         contentColor = if (available) colors.onPrimaryContainer else colors.onSurface,
@@ -87,6 +89,23 @@ fun UpdateCard() {
                     if (Updates.checking) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
                     else IconButton(onClick = { Haptics.play(Haptic.TICK); scope.launch { Updates.check() } }) {
                         Icon(Icons.Outlined.Refresh, tr("Check for updates", "Проверить обновления"))
+                    }
+                }
+            }
+            // Up to date: what this version brought, one tap away
+            if (!available && u != null && u.version == AppInfo.VERSION && u.notes.isNotEmpty()) {
+                var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                TextButton(onClick = { open = !open }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) {
+                    Text(if (open) tr("Hide what’s new", "Скрыть, что нового") else tr("What’s new in ${u.version}", "Что нового в ${u.version}"))
+                }
+                AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                    Column {
+                        u.notes.forEach { line ->
+                            Row(Modifier.padding(vertical = 3.dp)) {
+                                Box(Modifier.padding(top = 8.dp).size(6.dp).clip(CircleShape).background(colors.primary))
+                                Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp))
+                            }
+                        }
                     }
                 }
             }

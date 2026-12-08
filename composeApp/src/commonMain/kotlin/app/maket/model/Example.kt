@@ -104,7 +104,7 @@ object Example {
             layout = AutoLayout(LayoutDirection.VERTICAL, gap = 14f, paddingH = 28f, paddingV = 28f, hug = true),
         )
         nodes += note
-        text(note.id, tr("Welcome", "Привет"), 0f, 0f, tr("Welcome to noderaft", "Добро пожаловать в noderaft"), 26f, 0xFFFFFFFF, 500)
+        text(note.id, tr("Welcome", "Привет"), 0f, 0f, tr("Welcome to Noderaft", "Добро пожаловать в Noderaft"), 26f, 0xFFFFFFFF, 500)
         val tips = if (app.maket.ui.I18n.ru) listOf(
             "Нажмите на объект, чтобы выбрать его",
             "Перетащите, чтобы переместить",

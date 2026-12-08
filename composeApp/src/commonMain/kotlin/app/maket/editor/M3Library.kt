@@ -777,7 +777,7 @@ private val StaticLibrary: List<LibItem> = listOf(
     item("drawer", LibCategory.PICKERS, "Navigation drawer", "Навигационное меню", "Side panel with destinations", "Боковая панель разделов") {
         val f = frame("Navigation drawer", 0f, 0f, 300f, 360f, fill = M3.surfaceLow, effects = elevation(1))
         nodes[nodes.lastIndex] = nodes.last().copy(cornerRadii = listOf(0f, 16f, 16f, 0f))
-        text("Title", 28f, 24f, "noderaft", f, 14f, 500, M3.onSurfaceVariant)
+        text("Title", 28f, 24f, "Noderaft", f, 14f, 500, M3.onSurfaceVariant)
         listOf(Icons.Outlined.Home to tr("Home", "Главная"), Icons.Outlined.Star to tr("Starred", "Избранное"), Icons.Outlined.Notifications to tr("Updates", "Обновления"), Icons.Outlined.Settings to tr("Settings", "Настройки")).forEachIndexed { i, (ic, l) ->
             val r = frame("Item", 12f, 60f + i * 56f, 276f, 56f, f, fill = if (i == 0) M3.secondaryContainer else null, radius = 28f)
             icon(ic, 16f, 16f, r, if (i == 0) M3.onSecondaryContainer else M3.onSurfaceVariant)

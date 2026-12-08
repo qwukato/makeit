@@ -91,7 +91,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Spacer(Modifier.height(0.dp))
-                UpdateCard()
+                UpdateCard(onOpen = { about = true })
                 SegmentedGroup(color = MaterialTheme.colorScheme.surfaceBright, title = tr("Appearance", "Оформление")) {
                     item {
                         SegmentedItem(tr("Theme", "Тема"), icon = Icons.Outlined.DarkMode, below = {
