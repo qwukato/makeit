@@ -487,6 +487,8 @@ private fun LayersList(
                     .pointerInput(n.id) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            // Clicking a layer hands the keyboard back to the editor, like Figma
+                            state.focusEditor?.invoke()
                             val mods = currentEvent.keyboardModifiers
                             val mouse = down.type == androidx.compose.ui.input.pointer.PointerType.Mouse
                             // Desktop: right click opens the layer menu at once
@@ -685,6 +687,11 @@ private fun LayerMenu(state: EditorState, n: Node, expanded: Boolean, onDismiss:
         containerColor = colors.surfaceContainerHigh,
         offset = androidx.compose.ui.unit.DpOffset(16.dp, 0.dp),
     ) {
+        if (isDesktopPlatform) {
+            // The same Figma-style menu as on the canvas
+            DesktopContextMenu(state, null, 640.dp, onDismiss = onDismiss, onInsertImage = { state.pickImage?.invoke() })
+            return@DropdownMenu
+        }
         Column(Modifier.width(248.dp)) {
             app.maket.ui.components.ConnectedIcons(listOf(
                 app.maket.ui.components.ConnectedIcon(androidx.compose.material.icons.Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { state.renamingId = n.id }),

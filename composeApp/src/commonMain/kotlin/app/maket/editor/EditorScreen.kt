@@ -292,6 +292,7 @@ fun EditorScreen(
             .onKeyEvent { handleShortcut(state, it, ::insertImage) }
     ) {
         val expanded = maxWidth >= 840.dp
+        val maxMenuHeight = (maxHeight - 24.dp).coerceAtLeast(240.dp)
         val density = LocalDensity.current
         val onCanvasFocus = {
             focusManager.clearFocus()
@@ -301,10 +302,22 @@ fun EditorScreen(
             }
             Unit
         }
+        SideEffect { state.focusEditor = onCanvasFocus }
+        // Keys that reach the window with nothing focused (say, right after a dialog closed) still work
+        androidx.compose.runtime.DisposableEffect(state) {
+            app.maket.platform.WindowKeys.handler = { e -> handleShortcut(state, e, ::insertImage) }
+            onDispose { app.maket.platform.WindowKeys.handler = null }
+        }
         val menu: @Composable (Offset) -> Unit = { pos ->
             Box(Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }) {
-                DropdownMenu(expanded = state.contextMenuAt != null, onDismissRequest = { state.contextMenuAt = null }, shape = MaterialTheme.shapes.extraLarge, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    ActionMenu(state, compact = !expanded, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
+                val desktopMenu = isDesktopPlatform && expanded
+                DropdownMenu(
+                    expanded = state.contextMenuAt != null, onDismissRequest = { state.contextMenuAt = null },
+                    shape = if (desktopMenu) RoundedCornerShape(18.dp) else MaterialTheme.shapes.extraLarge,
+                    containerColor = if (desktopMenu) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    if (desktopMenu) DesktopContextMenu(state, pos, maxMenuHeight, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
+                    else ActionMenu(state, compact = !expanded, onDismiss = { state.contextMenuAt = null }, onInsertImage = ::insertImage)
                 }
             }
         }
@@ -1066,6 +1079,15 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
         "Ctrl+B" to tr("Bold text", "Жирный текст"),
         "Ctrl+Shift+E" to tr("Export", "Экспорт"),
         "F1" to tr("This list", "Этот список"),
+        tr("Right click", "Правая кнопка") to tr("Every action for the layer, like Figma", "Все действия со слоем, как в Figma"),
+        "Backspace / Delete" to tr("Delete selection", "Удалить выделенное"),
+        "Esc" to tr("Deselect, leave text or points", "Снять выделение, выйти из текста или точек"),
+        "Ctrl+Shift+R" to tr("Paste to replace", "Вставить с заменой"),
+        "Ctrl+Shift+A" to tr("Select inverse", "Инвертировать выделение"),
+        "\\" to tr("Select parent", "Выбрать родителя"),
+        tr("Ctrl+arrows (+Shift)", "Ctrl+стрелки (+Shift)") to tr("Resize by 1 (10) px", "Размер на 1 (10) px"),
+        "Ctrl+Shift+X" to tr("Strikethrough", "Зачёркнутый"),
+        "Alt+, / ." to tr("Letter spacing", "Межбуквенный интервал"),
         "Ctrl+/" to tr("Quick actions: find any command", "Быстрые действия: найти любую команду"),
         "Ctrl+Shift+V" to tr("Paste in place", "Вставить на то же место"),
         "Ctrl+Shift+K" to tr("Place image", "Вставить картинку"),
@@ -1148,7 +1170,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
     if (e.key == Key.Tab && !ctrl) { state.selectSibling(if (shift) -1 else 1); return true }
     if (ctrl) {
         when (e.key) {
-            Key.R -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.RIGHT) else if (state.selection.size == 1) state.renamingId = state.selection.first() else if (state.selection.size > 1) state.renamingMany = true else return false
+            Key.R -> if (shift && !alt) state.pasteReplace() else if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.RIGHT) else if (state.selection.size == 1) state.renamingId = state.selection.first() else if (state.selection.size > 1) state.renamingMany = true else return false
             Key.S -> state.toast(tr("Saved — Noderaft saves by itself", "Сохранено — Noderaft сохраняет сам"))
             Key.B -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("bold") { n -> if (n.type == NodeType.TEXT) n.copy(fontWeight = if (n.fontWeight >= 600) 400 else 700) else n } else return false
             Key.Slash, Key.P -> state.quickActionsOpen = true
@@ -1161,17 +1183,24 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             } else return false
             Key.K -> if (alt) state.saveSelectionAsComponent() else if (shift) insertImage() else return false
             Key.L -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.LEFT) else if (shift) state.toggleLocked() else return false
+            Key.DirectionLeft -> state.resizeBy(-step, 0f)
+            Key.DirectionRight -> state.resizeBy(step, 0f)
+            Key.DirectionUp -> state.resizeBy(0f, -step)
+            Key.DirectionDown -> state.resizeBy(0f, step)
             Key.Z -> if (shift) state.redo() else state.undo()
             Key.Y -> state.redo()
+            Key.Delete, Key.Backspace -> if (state.selection.isNotEmpty()) state.deleteSelection() else return false
+        Key.Backslash -> state.selectParent()
+        Key.Comma, Key.Period -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) state.letterSpacingBy(if (e.key == Key.Period) 0.5f else -0.5f) else return false
             Key.C -> if (alt) state.copyStyle() else state.copy()
-            Key.X -> state.cut()
+            Key.X -> if (shift && state.selectedNodes.any { it.type == NodeType.TEXT }) state.toggleStrike() else state.cut()
             Key.V -> if (alt) state.pasteStyle() else if (shift) state.pasteInPlace() else state.paste()
             Key.D -> state.duplicate()
             Key.T -> if (alt && state.selectedNodes.any { it.type == NodeType.TEXT }) setTextAlign(state, TextAlignment.CENTER) else if (alt) state.tidyUp() else return false
             Key.E -> if (shift) { if (state.selection.isNotEmpty()) state.openDock(Section.EXPORT) } else state.flatten()
             Key.O -> if (shift) state.outlineStroke() else return false
             Key.M -> if (alt) state.useAsMask() else return false
-            Key.A -> state.selectAll()
+            Key.A -> if (shift) state.selectInverse() else state.selectAll()
             Key.G -> when {
                 alt -> state.wrapInFrame()
                 shift -> state.ungroup()

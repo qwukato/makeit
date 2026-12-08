@@ -184,6 +184,8 @@ class EditorState(initial: Document) {
     var quickActionsOpen by mutableStateOf(false)
     /** F1: the keyboard shortcuts list */
     var shortcutsOpen by mutableStateOf(false)
+    /** Gives the keyboard back to the editor (so Backspace deletes layers, not a field's text). */
+    var focusEditor: (() -> Unit)? = null
     /** Cursor sub-mode: normal, add-to-selection, area (marquee) or view-only. */
     var selectMode by mutableStateOf(SelectMode.NORMAL)
     /** Variants of the cursor tool are showing above the bar. */
@@ -814,8 +816,20 @@ class EditorState(initial: Document) {
     private fun snapCandidates(exclude: Set<String>, parentId: String?): List<Rect> {
         val map = nodeMap
         val ctx = map.frameContext(parentId)
+        // Groups (and hugging auto layouts) around what moves grow with it: snapping to them would make a layer
+        // stick to its own old edges — the cause of the odd pulls and hair-thin gaps
+        val skip = exclude.toMutableSet()
+        for (id in exclude) {
+            var p = map[id]?.parentId
+            var guard = 0
+            while (p != null && guard++ < 64) {
+                val n = map[p] ?: break
+                if (n.type == NodeType.GROUP || n.layout != null) skip += p
+                p = n.parentId
+            }
+        }
         val list = nodes.filter {
-            it.id !in exclude && it.visible && map.isEffectivelyVisible(it) && map.frameContext(it.parentId) == ctx
+            it.id !in skip && it.visible && map.isEffectivelyVisible(it) && map.frameContext(it.parentId) == ctx
         }.map { it.bounds() }.toMutableList()
         ctx?.let { map[it] }?.let { list += it.bounds() }
         return list
@@ -946,9 +960,9 @@ class EditorState(initial: Document) {
 
     private fun pixel(v: Float) = if (settings.snapToPixels) v.roundToInt().toFloat() else v
 
-    fun snapPoint(world: Offset, parentId: String?): Offset {
+    fun snapPoint(world: Offset, parentId: String?, exclude: Set<String> = emptySet()): Offset {
         val p = Offset(pixel(world.x), pixel(world.y))
-        val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), snapCandidates(emptySet(), parentId))
+        val r = computeSnap(Rect(p, p), listOf(p.x), listOf(p.y), snapCandidates(exclude, parentId))
         setGuidesWithFeedback(r.guides)
         return Offset(p.x + r.dx, p.y + r.dy)
     }
@@ -1112,8 +1126,13 @@ class EditorState(initial: Document) {
             snapCandidates(exclude, ctxParent),
             spacing = true,
         )
-        setGuidesWithFeedback(snap.guides)
-        d += Offset(snap.dx, snap.dy)
+        // Shift locks the drag to one axis: magnets mustn't push it off that line
+        val lockX = shift && d.x == 0f
+        val lockY = shift && d.y == 0f
+        // Guides about the x axis: vertical alignment lines and horizontal gap markers
+        fun aboutX(g: Guide) = if (g.kind == 0) g.a.x == g.b.x else g.a.y == g.b.y
+        setGuidesWithFeedback(snap.guides.filter { g -> !(lockX && aboutX(g)) && !(lockY && !aboutX(g)) })
+        d += Offset(if (lockX) 0f else snap.dx, if (lockY) 0f else snap.dy)
         // Vector magnet: corners, edge midpoints and path points of rotated / vector shapes.
         // Only when nothing lined up already, so it never breaks a clean alignment.
         if (settings.smartGuides && snap.guides.isEmpty()) run {
@@ -1255,6 +1274,8 @@ class EditorState(initial: Document) {
             }
         }
         // Snapping & pixel rounding for unrotated boxes
+        var edgeSnapX = false
+        var edgeSnapY = false
         if (rot == 0f) {
             val cands = snapCandidates(
                 dragIds.flatMap { dragStartNodes.descendantIds(it) + it }.toSet(),
@@ -1269,17 +1290,23 @@ class EditorState(initial: Document) {
             val cur = Rect(origin.x + min(l, r), origin.y + min(t, b), origin.x + max(l, r), origin.y + max(t, b))
             val snap = if (keepAspect) SnapResult(0f, 0f, emptyList()) else computeSnap(cur, xs, ys, cands)
             setGuidesWithFeedback(snap.guides)
-            if (hx == -1) l = pixel(origin.x + l + snap.dx) - origin.x
-            if (hx == 1) r = pixel(origin.x + r + snap.dx) - origin.x
-            if (hy == -1) t = pixel(origin.y + t + snap.dy) - origin.y
-            if (hy == 1) b = pixel(origin.y + b + snap.dy) - origin.y
+            // A snapped edge lands exactly on its target (rounding it afterwards left half-pixel gaps)
+            val sx = snap.dx != 0f
+            val sy = snap.dy != 0f
+            edgeSnapX = sx; edgeSnapY = sy
+            fun px(v: Float, snapped: Boolean) = if (snapped) v else pixel(v)
+            if (hx == -1) l = px(origin.x + l + snap.dx, sx) - origin.x
+            if (hx == 1) r = px(origin.x + r + snap.dx, sx) - origin.x
+            if (hy == -1) t = px(origin.y + t + snap.dy, sy) - origin.y
+            if (hy == 1) b = px(origin.y + b + snap.dy, sy) - origin.y
         }
         // Square magnet: width and height pull together when nearly equal
         if (settings.smartGuides && !keepAspect) {
             val th = 6f * density / scale
             val cw = abs(r - l)
             val ch = abs(b - t)
-            val snapped = cw > 1f && abs(cw - ch) < th
+            // Never fights an edge that already lined up with something
+            val snapped = cw > 1f && abs(cw - ch) < th && !(if (hy != 0) edgeSnapY else edgeSnapX)
             if (snapped) {
                 if (hy != 0) {
                     if (hy == 1) b = t + (if (b >= t) cw else -cw) else t = b - (if (b >= t) cw else -cw)
@@ -1495,7 +1522,8 @@ class EditorState(initial: Document) {
         if (!gestureActive) return
         val p0 = dragStartWorld
         val parent = frameAt(p0, emptySet())
-        var p1 = snapPoint(world, parent?.id)
+        // Never snap to the shape being drawn itself
+        var p1 = snapPoint(world, parent?.id, setOfNotNull(creatingId))
         val existing = creatingId?.let { id -> nodes.firstOrNull { it.id == id } }
         val node: Node
         if (createTool == Tool.LINE || createTool == Tool.ARROW) {
@@ -1721,6 +1749,40 @@ class EditorState(initial: Document) {
         if (roots.isEmpty()) return
         commitCoalesced("paste-here", nodes.translateSubtrees(roots, w.x - b.left, w.y - b.top))
     }
+
+    /** Figma's "Paste to replace" (Ctrl+Shift+R): the clipboard takes the place of the selection. */
+    fun pasteReplace() {
+        val old = nodeMap.topLevelOf(selection)
+        val b = selectionBounds
+        if (old.isEmpty() || b == null || Clipboard.nodes.isEmpty()) { paste(); return }
+        val parent = nodeMap[old.first()]?.parentId
+        paste()
+        val roots = nodeMap.topLevelOf(selection)
+        val nb = selectionBounds ?: return
+        var list = nodes.removeWithDescendants(old.toSet()).translateSubtrees(roots, b.left - nb.left, b.top - nb.top)
+        if (parent != null && list.any { it.id == parent }) list = list.map { if (it.id in roots) it.copy(parentId = parent) else it }
+        commitCoalesced("paste-replace", list)
+        selection = roots.toSet()
+    }
+
+    /** Ctrl+Shift+A: everything next to the selection that isn't selected. */
+    fun selectInverse() {
+        val parent = selectedNodes.firstOrNull()?.parentId
+        selection = nodes.filter { it.parentId == parent && it.visible && !it.locked && it.id !in selection }.map { it.id }.toSet()
+    }
+
+    /** Ctrl+arrows: resize the selection by [dw] × [dh] (Shift: by 10), like Figma. */
+    fun resizeBy(dw: Float, dh: Float) {
+        val roots = nodeMap.topLevelOf(selection)
+        if (roots.isEmpty()) return
+        commitCoalesced("resize-keys", nodes.map { n ->
+            if (n.id in roots && n.type != NodeType.GROUP && n.rotation == 0f) n.withSize(max(1f, n.w + dw), max(1f, n.h + dh)) else n
+        })
+    }
+
+    /** Ctrl+Shift+X strikethrough, Alt+, / Alt+. letter spacing on text layers. */
+    fun toggleStrike() = updateSelected("strike") { n -> if (n.type == NodeType.TEXT) n.copy(textDecoration = n.textDecoration xor 2) else n }
+    fun letterSpacingBy(d: Float) { updateSelected("letterSpacing") { n -> if (n.type == NodeType.TEXT) n.copy(letterSpacing = n.letterSpacing + d) else n }; refitTexts() }
 
     /** Ctrl+Shift+V: pastes exactly where the copied layers were. */
     fun pasteInPlace() {

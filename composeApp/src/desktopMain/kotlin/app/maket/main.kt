@@ -93,6 +93,7 @@ private fun runApp() = application {
         title = "Noderaft",
         icon = MaketIcon,
         state = windowState,
+        onKeyEvent = { app.maket.platform.WindowKeys.handler?.invoke(it) ?: false },
     ) {
         window.minimumSize = Dimension(480, 560)
         androidx.compose.runtime.DisposableEffect(window) {

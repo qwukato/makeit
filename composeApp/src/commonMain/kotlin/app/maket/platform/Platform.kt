@@ -162,3 +162,9 @@ expect fun deviceName(): String
 
 /** Android: lets broadcast packets in while the link is open. No-op on desktop. */
 expect fun wifiLink(on: Boolean)
+
+
+/** Shortcuts for key presses that reach the desktop window itself (nothing inside had focus). */
+object WindowKeys {
+    var handler: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null
+}

@@ -15,6 +15,9 @@ AppPublisher=Noderaft
 AppPublisherURL=https://t.me/noderaft
 AppSupportURL=https://github.com/qwukato/noderaft/issues
 AppUpdatesURL=https://github.com/qwukato/noderaft/releases
+AppCopyright=Noderaft · @qwukato
+VersionInfoVersion={#AppVer}
+VersionInfoDescription=Noderaft setup
 DefaultDirName={autopf}\Noderaft
 DefaultGroupName=Noderaft
 DisableProgramGroupPage=yes
@@ -22,12 +25,8 @@ DisableDirPage=yes
 DisableReadyPage=yes
 DisableWelcomePage=no
 UsePreviousTasks=yes
-AppCopyright=Noderaft · @qwukato
-VersionInfoVersion={#AppVer}
-VersionInfoDescription=Noderaft setup
-UninstallFilesDir={app}\uninstall
+; Just for the current user: no UAC prompt and no extra "for all users?" window
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\out
@@ -35,49 +34,63 @@ OutputBaseFilename=noderaft-setup
 SetupIconFile=..\composeApp\icons\noderaft.ico
 UninstallDisplayIcon={app}\Noderaft.exe
 UninstallDisplayName=Noderaft
+UninstallFilesDir={app}\uninstall
 WizardStyle=modern
 WizardSizePercent=110
 WizardImageFile=wizard.bmp,wizard-2x.bmp
-WizardSmallImageFile=small.bmp,small-2x.bmp
 WizardImageStretch=yes
 Compression=lzma2/ultra64
 SolidCompression=yes
 CloseApplications=force
-ChangesAssociations=yes
 RestartApplications=no
-ShowLanguageDialog=auto
+ChangesAssociations=yes
+ShowLanguageDialog=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Messages]
-english.WelcomeLabel1=Welcome to Noderaft
-english.WelcomeLabel2=Design interfaces on your phone, finish them on your desktop.%n%n•  Figma-style shortcuts, right-click menus and quick actions (Ctrl+/)%n•  Designs move between phone and computer over Wi-Fi%n•  Updates install by themselves from inside the app%n%nNoderaft [ver] will be installed for you only — no administrator needed.
-russian.WelcomeLabel1=Добро пожаловать в Noderaft
-russian.WelcomeLabel2=Рисуйте интерфейсы на телефоне, доделывайте на компьютере.%n%n•  Горячие клавиши и меню правой кнопки как в Figma, быстрые действия (Ctrl+/)%n•  Дизайны переходят между телефоном и компьютером по Wi-Fi%n•  Обновления ставятся сами, прямо из приложения%n%nNoderaft [ver] установится только для вас — права администратора не нужны.
-english.FinishedHeadingLabel=Noderaft is ready
-russian.FinishedHeadingLabel=Noderaft готов
-english.FinishedLabel=Noderaft is installed. Find it in the Start menu or on your desktop.%n%nTip: open Phone ⇄ Computer on both devices to move designs over Wi-Fi.
-russian.FinishedLabel=Noderaft установлен. Он в меню «Пуск» и на рабочем столе.%n%nСовет: откройте «Телефон ⇄ Компьютер» на обоих устройствах, чтобы переносить дизайны по Wi-Fi.
-english.SelectTasksLabel2=Pick what you'd like, then press Install.
-russian.SelectTasksLabel2=Выберите, что нужно, и нажмите «Установить».
+english.WelcomeLabel1=Noderaft
+russian.WelcomeLabel1=Noderaft
+english.WelcomeLabel2=Design interfaces on your phone, finish them on your desktop.%n%n•  Figma-style shortcuts and right-click menus%n•  Designs move between phone and computer over Wi-Fi%n•  Updates install by themselves%n%nVersion [ver] · installs just for you, no administrator needed.
+russian.WelcomeLabel2=Рисуйте интерфейсы на телефоне, доделывайте на компьютере.%n%n•  Горячие клавиши и правая кнопка мыши как в Figma%n•  Дизайны переходят между телефоном и компьютером по Wi-Fi%n•  Обновления ставятся сами%n%nВерсия [ver] · ставится только для вас, без прав администратора.
+english.WizardSelectTasks=Almost there
+russian.WizardSelectTasks=Почти готово
+english.SelectTasksDesc=A couple of options, then Install.
+russian.SelectTasksDesc=Пара настроек — и можно устанавливать.
+english.SelectTasksLabel2=
+russian.SelectTasksLabel2=
+english.WizardInstalling=Installing Noderaft
+russian.WizardInstalling=Устанавливаем Noderaft
+english.InstallingLabel=This takes a few seconds.
+russian.InstallingLabel=Это займёт несколько секунд.
+english.FinishedHeadingLabel=All set
+russian.FinishedHeadingLabel=Готово
+english.FinishedLabel=Noderaft is installed — it's in the Start menu and on your desktop.%n%nTip: open Phone ⇄ Computer on both devices to move designs over Wi-Fi.
+russian.FinishedLabel=Noderaft установлен — он в меню «Пуск» и на рабочем столе.%n%nСовет: откройте «Телефон ⇄ Компьютер» на обоих устройствах, чтобы переносить дизайны по Wi-Fi.
 english.ConfirmUninstall=Remove Noderaft from this computer?
 russian.ConfirmUninstall=Удалить Noderaft с этого компьютера?
+english.UninstallStatusLabel=Removing Noderaft…
+russian.UninstallStatusLabel=Удаляем Noderaft…
 english.UninstalledAll=Noderaft has been removed. Thanks for trying it!
 russian.UninstalledAll=Noderaft удалён. Спасибо, что попробовали!
 
 [CustomMessages]
-english.AssocTask=Open .noderaft files with Noderaft (double click a design sent from your phone)
+english.AssocTask=Open .noderaft files in Noderaft (double click a design sent from your phone)
 russian.AssocTask=Открывать файлы .noderaft в Noderaft (двойной клик по дизайну с телефона)
-english.OpenChannel=Open the Noderaft channel in Telegram
-russian.OpenChannel=Открыть канал Noderaft в Telegram
-english.Integration=Integration:
-russian.Integration=Интеграция:
+english.Integration=Files:
+russian.Integration=Файлы:
 english.DesignFile=Noderaft design
 russian.DesignFile=Дизайн Noderaft
-english.DeleteData=Also delete your designs, styles and settings?%n%nChoose No to keep them — they'll be there if you install Noderaft again.
-russian.DeleteData=Удалить также ваши дизайны, стили и настройки?%n%nНажмите «Нет», чтобы оставить их — они появятся снова, если установить Noderaft ещё раз.
+english.KeepTitle=Keep your designs?
+russian.KeepTitle=Оставить ваши дизайны?
+english.KeepText=Your designs, styles and settings can stay on this computer — they'll be back if you install Noderaft again.
+russian.KeepText=Дизайны, стили и настройки могут остаться на компьютере — они вернутся, если снова установить Noderaft.
+english.KeepButton=Keep them
+russian.KeepButton=Оставить
+english.DeleteButton=Delete everything
+russian.DeleteButton=Удалить всё
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -99,7 +112,6 @@ Name: "{autodesktop}\Noderaft"; Filename: "{app}\Noderaft.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\Noderaft.exe"; Description: "{cm:LaunchProgram,Noderaft}"; Flags: nowait postinstall skipifsilent
-Filename: "https://t.me/noderaft"; Description: "{cm:OpenChannel}"; Flags: postinstall shellexec skipifsilent unchecked nowait
 ; In-app updates run the setup silently with /RELAUNCH=1: open the new version straight away
 Filename: "{app}\Noderaft.exe"; Flags: nowait; Check: ShouldRelaunch
 
@@ -107,7 +119,6 @@ Filename: "{app}\Noderaft.exe"; Flags: nowait; Check: ShouldRelaunch
 const
   { Material 3 lavender (TColor is $BBGGRR) }
   ColSurface = $FFF7FE;      { #FEF7FF }
-  ColContainer = $FAF0F3;    { #F3F0FA-ish surface container }
   ColPrimary = $A45067;      { #6750A4 }
   ColOnSurface = $221B1D;    { #1D1B22 }
   ColVariant = $564549;      { #49454F }
@@ -117,73 +128,65 @@ begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
-procedure PaintForm(F: TSetupForm);
+{ The header without the small picture: one calm strip with the page title }
+procedure StyleHeader(Panel: TPanel; Img: TBitmapImage; Name, Desc: TNewStaticText);
 begin
-  F.Color := ColSurface;
-  F.Font.Name := 'Segoe UI';
+  Panel.Color := ColSurface;
+  Img.Visible := False;
+  Name.Font.Color := ColOnSurface;
+  Name.Width := Panel.Width - Name.Left - ScaleX(24);
+  Desc.Font.Color := ColVariant;
+  Desc.Width := Panel.Width - Desc.Left - ScaleX(24);
 end;
 
 procedure InitializeWizard;
 begin
-  PaintForm(WizardForm);
-  WizardForm.MainPanel.Color := ColContainer;
+  WizardForm.Color := ColSurface;
   WizardForm.WelcomePage.Color := ColSurface;
   WizardForm.InnerPage.Color := ColSurface;
   WizardForm.FinishedPage.Color := ColSurface;
   WizardForm.Bevel.Visible := False;
   WizardForm.Bevel1.Visible := False;
-  WizardForm.PageNameLabel.Font.Color := ColOnSurface;
-  WizardForm.PageNameLabel.Font.Size := 12;
-  WizardForm.PageDescriptionLabel.Font.Color := ColVariant;
-  WizardForm.WelcomeLabel1.Font.Color := ColPrimary;
-  WizardForm.WelcomeLabel1.Font.Size := 18;
-  WizardForm.WelcomeLabel2.Font.Color := ColOnSurface;
-  WizardForm.WelcomeLabel2.Font.Size := 10;
-  WizardForm.FinishedHeadingLabel.Font.Color := ColPrimary;
-  WizardForm.FinishedHeadingLabel.Font.Size := 18;
-  WizardForm.FinishedLabel.Font.Color := ColOnSurface;
-  WizardForm.FinishedLabel.Font.Size := 10;
+  StyleHeader(WizardForm.MainPanel, WizardForm.WizardSmallBitmapImage, WizardForm.PageNameLabel, WizardForm.PageDescriptionLabel);
   WizardForm.TasksList.Color := ColSurface;
   WizardForm.RunList.Color := ColSurface;
-  WizardForm.ProgressGauge.Height := ScaleY(6);
+  WizardForm.WelcomeLabel1.Font.Color := ColPrimary;
+  WizardForm.WelcomeLabel2.Font.Color := ColOnSurface;
+  WizardForm.FinishedHeadingLabel.Font.Color := ColPrimary;
+  WizardForm.FinishedLabel.Font.Color := ColOnSurface;
 end;
 
-{ One click: skip the folder page and go straight from the options to installing }
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if CurPageID = wpSelectTasks then
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
-  else if CurPageID = wpFinished then
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonFinish);
-end;
-
-procedure InitializeUninstallProgressForm;
-begin
-  UninstallProgressForm.Color := ColSurface;
-  UninstallProgressForm.MainPanel.Color := ColContainer;
-  UninstallProgressForm.InnerPage.Color := ColSurface;
-  UninstallProgressForm.Bevel.Visible := False;
-  UninstallProgressForm.Bevel1.Visible := False;
-  UninstallProgressForm.PageNameLabel.Font.Color := ColOnSurface;
-  UninstallProgressForm.PageNameLabel.Font.Size := 12;
-  UninstallProgressForm.PageDescriptionLabel.Font.Color := ColVariant;
-  UninstallProgressForm.ProgressBar.Height := ScaleY(6);
-end;
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+{ Big titles get room to breathe: the text under them moves down instead of being cut off }
+procedure BigTitle(Title, Body: TNewStaticText; Below: TControl);
 var
-  Dir: String;
+  Shift: Integer;
 begin
-  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+  Title.Font.Size := 20;
+  Title.Font.Style := [fsBold];
+  Title.WordWrap := True;
+  Title.Height := ScaleY(44);
+  Shift := (Title.Top + Title.Height + ScaleY(12)) - Body.Top;
+  if Shift > 0 then
   begin
-    Dir := ExpandConstant('{userappdata}\Makeit');
-    if DirExists(Dir) then
-      if MsgBox(CustomMessage('DeleteData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-        DelTree(Dir, True, True, True);
+    Body.Top := Body.Top + Shift;
+    if Below <> nil then Below.Top := Below.Top + Shift;
   end;
 end;
 
-{ Earlier versions came as an .msi (named Makeit or Noderaft): remove it quietly so there is only one Noderaft. }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpWelcome then
+  begin
+    BigTitle(WizardForm.WelcomeLabel1, WizardForm.WelcomeLabel2, nil);
+    WizardForm.WelcomeLabel2.Height := WizardForm.WelcomePage.Height - WizardForm.WelcomeLabel2.Top - ScaleY(12);
+  end
+  else if CurPageID = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
+  else if CurPageID = wpFinished then
+    BigTitle(WizardForm.FinishedHeadingLabel, WizardForm.FinishedLabel, WizardForm.RunList);
+end;
+
+{ Earlier versions came as an .msi (named Makeit or Noderaft): remove it out of sight so there is only one Noderaft }
 procedure RemoveOldMsi(Root: Integer; Key: String);
 var
   Names: TArrayOfString;
@@ -196,7 +199,11 @@ begin
          RegQueryStringValue(Root, Key + '\' + Names[I], 'UninstallString', Uninst) then
         if ((CompareText(DisplayName, 'Noderaft') = 0) or (CompareText(DisplayName, 'Makeit') = 0)) and
            (Pos('msiexec', Lowercase(Uninst)) > 0) then
-          Exec('msiexec.exe', '/x ' + Names[I] + ' /passive /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code);
+        begin
+          if not Exec('msiexec.exe', '/x ' + Names[I] + ' /qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+            { Installed for all users: needs one admin confirmation, still without an extra window }
+            ShellExec('runas', 'msiexec.exe', '/x ' + Names[I] + ' /qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code);
+        end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -205,5 +212,28 @@ begin
   begin
     RemoveOldMsi(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall');
     RemoveOldMsi(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall');
+  end;
+end;
+
+procedure InitializeUninstallProgressForm;
+begin
+  UninstallProgressForm.Color := ColSurface;
+  UninstallProgressForm.InnerPage.Color := ColSurface;
+  UninstallProgressForm.Bevel.Visible := False;
+  UninstallProgressForm.Bevel1.Visible := False;
+  StyleHeader(UninstallProgressForm.MainPanel, UninstallProgressForm.WizardSmallBitmapImage, UninstallProgressForm.PageNameLabel, UninstallProgressForm.PageDescriptionLabel);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Dir: String;
+begin
+  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+  begin
+    Dir := ExpandConstant('{userappdata}\Makeit');
+    if DirExists(Dir) then
+      if TaskDialogMsgBox(CustomMessage('KeepTitle'), CustomMessage('KeepText'), mbConfirmation, MB_YESNO,
+           [CustomMessage('KeepButton'), CustomMessage('DeleteButton')], 0) = IDNO then
+        DelTree(Dir, True, True, True);
   end;
 end;
