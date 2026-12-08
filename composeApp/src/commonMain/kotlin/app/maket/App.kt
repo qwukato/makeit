@@ -147,6 +147,7 @@ fun App() {
                         },
                         settings = settings,
                         onSettingsChange = updateSettings,
+                        onFilesChanged = { scope.launch { refresh() } },
                     )
                     Screen.Settings -> SettingsScreen(settings, updateSettings, onBack = { screen = Screen.Home })
                     is Screen.Editor -> EditorScreen(

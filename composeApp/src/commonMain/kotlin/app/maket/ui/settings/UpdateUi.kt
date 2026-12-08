@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
@@ -68,13 +70,13 @@ fun UpdateCard(onOpen: () -> Unit = {}) {
         contentColor = if (available) colors.onPrimaryContainer else colors.onSurface,
         modifier = Modifier.fillMaxWidth().animateContentSize(),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MaketLogo(48.dp)
-                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                MaketLogo(40.dp)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
                         if (available) tr("Update available", "Доступно обновление") else "${AppInfo.NAME} ${AppInfo.VERSION}",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
                         when {
@@ -97,11 +99,19 @@ fun UpdateCard(onOpen: () -> Unit = {}) {
             // Up to date: what this version brought, one tap away
             if (!available && u != null && u.version == AppInfo.VERSION && u.notes.isNotEmpty()) {
                 var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                TextButton(onClick = { open = !open }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) {
-                    Text(if (open) tr("Hide what’s new", "Скрыть, что нового") else tr("What’s new in ${u.version}", "Что нового в ${u.version}"))
+                // A small pill under the title row, lined up with the text
+                Surface(
+                    onClick = { open = !open }, shape = CircleShape, color = colors.surfaceContainerHigh,
+                    modifier = Modifier.padding(start = 54.dp, top = 8.dp),
+                ) {
+                    Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("What’s new in ${u.version}", "Что нового в ${u.version}"), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chev")
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.padding(start = 2.dp).size(18.dp).graphicsLayer { rotationZ = rot }, tint = colors.primary)
+                    }
                 }
                 AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    Column {
+                    Column(Modifier.padding(start = 54.dp, top = 8.dp)) {
                         u.notes.forEach { line ->
                             Row(Modifier.padding(vertical = 3.dp)) {
                                 Box(Modifier.padding(top = 8.dp).size(6.dp).clip(CircleShape).background(colors.primary))

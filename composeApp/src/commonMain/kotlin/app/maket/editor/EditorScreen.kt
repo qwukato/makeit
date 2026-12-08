@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -531,6 +532,7 @@ fun EditorScreen(
     if (state.stylesOpen) StylesSheet(state) { state.stylesOpen = false }
     state.htmlPreviewId?.let { id -> HtmlPreviewSheet(state, id) { state.htmlPreviewId = null } }
     NoticeCard(state)
+    if (state.versionsOpen) VersionsSheet(state) { state.versionsOpen = false }
     // Dev mode code editor, full screen; keeps showing its last target while it slides away
     var lastCode by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     state.codeEditor?.let { lastCode = it }
@@ -637,6 +639,7 @@ private fun FloatingTopBar(
                             if (v) { state.dockSection = Section.CODE; if (state.selection.isNotEmpty()) state.dockOpen = true }
                         }
                         CheckItem(tr("Tips", "Подсказки"), settings.showHints) { onSettingsChange(settings.copy(showHints = it)) }
+                        MenuRow(Icons.Outlined.History, tr("Version history", "История версий"), onClick = act { state.versionsOpen = true })
                         if (isDesktopPlatform) {
                             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = colors.outlineVariant)
                             MenuRow(Icons.Outlined.Keyboard, tr("Keyboard shortcuts", "Горячие клавиши"), onClick = act { onShortcuts() })
@@ -1339,6 +1342,59 @@ internal fun NoticeCard(state: EditorState) {
                         ) { Text(tr("Open", "Открыть")) }
                         else Spacer(Modifier.width(8.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+
+/** Version history: earlier copies of this file (saved every 10 minutes of work), one tap to bring one back. */
+@Composable
+private fun VersionsSheet(state: EditorState, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var stamps by remember { mutableStateOf<List<Long>?>(null) }
+    LaunchedEffect(Unit) { stamps = app.maket.data.Repository.listVersions(state.document.id) }
+    app.maket.ui.components.FloatingSheet(onDismissRequest = onDismiss) {
+        Text(tr("Version history", "История версий"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 4.dp))
+        Text(
+            tr("A copy is kept every 10 minutes of work. Restoring can be undone.", "Копия сохраняется каждые 10 минут работы. Восстановление можно отменить."),
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        val list = stamps
+        if (list != null && list.isEmpty()) {
+            Text(tr("No earlier versions yet", "Ранних версий пока нет"), color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            list.orEmpty().forEachIndexed { i, t ->
+                val last = list!!.lastIndex
+                val shape = RoundedCornerShape(
+                    topStart = if (i == 0) 20.dp else 6.dp, topEnd = if (i == 0) 20.dp else 6.dp,
+                    bottomStart = if (i == last) 20.dp else 6.dp, bottomEnd = if (i == last) 20.dp else 6.dp,
+                )
+                Row(
+                    Modifier.fillMaxWidth().clip(shape).background(colors.surfaceBright).clickable {
+                        scope.launch {
+                            app.maket.data.Repository.loadVersion(state.document.id, t)?.let { state.restoreVersion(it) }
+                            onDismiss()
+                        }
+                    }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.History, null, tint = colors.primary)
+                    val d = (app.maket.platform.nowMillis() - t) / 60_000L
+                    Text(
+                        when {
+                            d < 1 -> tr("Just now", "Только что")
+                            d < 60 -> tr("$d min ago", "$d мин назад")
+                            d < 60 * 24 -> tr("${d / 60} h ago", "${d / 60} ч назад")
+                            else -> tr("${d / 1440} days ago", "${d / 1440} дн назад")
+                        },
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 16.dp),
+                    )
+                    Text(tr("Restore", "Вернуть"), style = MaterialTheme.typography.labelLarge, color = colors.primary)
                 }
             }
         }

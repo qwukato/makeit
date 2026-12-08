@@ -405,6 +405,20 @@ class EditorState(initial: Document) {
         updateFlags()
     }
 
+    /** Version history: open sheet. */
+    var versionsOpen by mutableStateOf(false)
+
+    /** Brings back an earlier version of this file (Undo returns to the current one). */
+    fun restoreVersion(old: Document) {
+        finishTextEditing()
+        checkpoint()
+        document = old.copy(id = document.id, name = document.name)
+        fixState()
+        selection = emptySet()
+        toast(tr("Version restored — Undo brings your latest back", "Версия восстановлена — «Отменить» вернёт последнюю"))
+        Haptics.play(Haptic.CONFIRM)
+    }
+
     private fun fixState() {
         if (document.pages.none { it.id == pageId }) pageId = document.pages.first().id
         val ids = page.nodes.map { it.id }.toSet()

@@ -158,8 +158,9 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
                     if (total.getDistance() > viewConfiguration.touchSlop) moved = true
                     if (moved) {
                         // Follows the finger, but heavier the further it turns (rubber band)
-                        val ny = startYaw + 140f * kotlin.math.tanh(total.x / (size.width * 0.55f))
-                        val np = (startPitch - 70f * kotlin.math.tanh(total.y / (size.height * 0.9f))).coerceIn(-70f, 70f)
+                        // Turns the way the finger goes: right → right, down → down
+                        val ny = startYaw - 150f * kotlin.math.tanh(total.x / (size.width * 0.55f))
+                        val np = (startPitch + 75f * kotlin.math.tanh(total.y / (size.height * 0.9f))).coerceIn(-75f, 75f)
                         val dt = ((c.uptimeMillis - lastT).coerceAtLeast(1L)) / 1000f
                         vYaw = vYaw * 0.5f + ((ny - yaw) / dt) * 0.5f
                         vPitch = vPitch * 0.5f + ((np - pitch) / dt) * 0.5f
@@ -175,8 +176,8 @@ fun MaketLogo3D(height: Dp = 220.dp, modifier: Modifier = Modifier) {
                 } else {
                     // Tap: a little nudge that the spring brings back
                     Haptics.play(Haptic.TICK)
-                    vYaw += 520f
-                    vPitch -= 140f
+                    vYaw -= 520f
+                    vPitch += 140f
                 }
             }
         },
@@ -231,11 +232,16 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
     val front = rot(0f, 0f, -1f)
     val frontVisible = front.z < 0f
 
+    // A soft lavender glow behind
+    drawCircle(
+        androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x559A82DB), Color(0x00D0BCFF)), center = Offset(cx0, cy0), radius = size.height * 0.62f),
+        radius = size.height * 0.62f, center = Offset(cx0, cy0),
+    )
     // Soft shadow under the object
     drawOval(Color(0x33210044), topLeft = Offset(cx0 - size.height * 0.26f, cy0 + size.height * 0.4f), size = androidx.compose.ui.geometry.Size(size.height * 0.52f, size.height * 0.07f))
 
     // Walls of the merged silhouette, back to front
-    class Wall(val path: Path, val depth: Float, val color: Color)
+    class Wall(val path: Path, val depth: Float, val color: Color, val front: Offset, val back: Offset)
     val walls = ArrayList<Wall>()
     val zf = -DEPTH / 2f; val zb = DEPTH / 2f
     for (poly in CONTOURS) {
@@ -248,7 +254,8 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
             val len = sqrt(ex * ex + ey * ey)
             if (len < 0.01f) continue
             val n = rot(sign * ey / len, -sign * ex / len, 0f)
-            if (n.z > 0.01f) continue
+            // Generous culling threshold: walls at grazing angles used to pop in and out (the flicker)
+            if (n.z > 0.3f) continue
             val p1 = rot(a.x, a.y, zf); val p2 = rot(b.x, b.y, zf); val p3 = rot(b.x, b.y, zb); val p4 = rot(a.x, a.y, zb)
             val diffuse = max(0f, -(n.x * lx + n.y * ly + n.z * lz))
             val shade = 0.42f + 0.5f * diffuse
@@ -258,11 +265,18 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
             val base = lerp(Color(piece.color), Color(0xFF2A1260), 0.25f)
             val col = Color(base.red * shade, base.green * shade, base.blue * shade, 1f)
             val path = Path().apply { val s1 = scr(p1); moveTo(s1.x, s1.y); scr(p2).let { lineTo(it.x, it.y) }; scr(p3).let { lineTo(it.x, it.y) }; scr(p4).let { lineTo(it.x, it.y) }; close() }
-            walls += Wall(path, (p1.z + p2.z + p3.z + p4.z) / 4f, col)
+            walls += Wall(path, (p1.z + p2.z + p3.z + p4.z) / 4f, col, scr(p1), scr(p4))
         }
     }
     walls.sortByDescending { it.depth }
-    for (w in walls) { drawPath(w.path, w.color); drawPath(w.path, w.color, style = Stroke(width = 1.4f)) }
+    for (w in walls) {
+        // Lighter at the front edge, deeper toward the back: reads as a thick, polished piece
+        val brush = if ((w.front - w.back).getDistance() > 1f)
+            androidx.compose.ui.graphics.Brush.linearGradient(listOf(lerp(w.color, Color.White, 0.12f), lerp(w.color, Color.Black, 0.25f)), start = w.front, end = w.back)
+        else androidx.compose.ui.graphics.SolidColor(w.color)
+        drawPath(w.path, brush)
+        drawPath(w.path, brush, style = Stroke(width = 1.4f))
+    }
 
     // The visible cap: the exact flat logo (back side darker), lit and with a moving gloss
     val capZ = if (frontVisible) zf else zb
@@ -273,17 +287,32 @@ private fun DrawScope.drawMark3D(yawDeg: Float, pitchDeg: Float) {
     for (p in PIECES) drawPath(piecePath(p), if (frontVisible) Color(p.color) else lerp(Color(p.color), Color(0xFF1D1033), 0.45f))
     // Light: darker when turned away, a soft sheen sliding across as it turns
     drawPath(SILHOUETTE, Color.Black.copy(alpha = (0.28f * (1f - diffuse)).coerceIn(0f, 0.3f)))
-    val gx = -MW * 0.9f + (yawDeg % 360f + 360f) % 360f / 360f * MW * 1.8f
+    // Gloss band and hot spot follow the turn smoothly (sin, never a wrap-around jump)
+    val gx = -sin(yw) * MW * 0.75f
     drawPath(
         SILHOUETTE,
         androidx.compose.ui.graphics.Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0f), 0.5f to Color.White.copy(alpha = 0.22f), 1f to Color.White.copy(alpha = 0f),
-            start = Offset(gx - 120f, -MH / 2f), end = Offset(gx + 120f, MH / 2f),
+            0f to Color.White.copy(alpha = 0f), 0.5f to Color.White.copy(alpha = 0.18f), 1f to Color.White.copy(alpha = 0f),
+            start = Offset(gx - 110f, -MH / 2f), end = Offset(gx + 110f, MH / 2f),
         ),
+    )
+    val hot = Offset(-90f - sin(yw) * MW * 0.35f, -110f + sin(pt) * MH * 0.3f)
+    drawPath(
+        SILHOUETTE,
+        androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0f)), center = hot, radius = 170f),
     )
     drawPath(
         SILHOUETTE,
-        androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 1f to Color.Transparent, startY = -MH / 2f, endY = MH / 2f),
+        androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.White.copy(alpha = 0.08f), 1f to Color.Black.copy(alpha = 0.10f), startY = -MH / 2f, endY = MH / 2f),
+    )
+    // A thin bright rim along the edge, as on a bevelled glossy piece
+    drawPath(
+        SILHOUETTE,
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.25f)),
+            start = Offset(-MW / 2f, -MH / 2f), end = Offset(MW / 2f, MH / 2f),
+        ),
+        style = Stroke(width = 3.5f),
     )
     drawContext.canvas.restore()
 }

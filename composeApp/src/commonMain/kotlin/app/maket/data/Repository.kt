@@ -1,5 +1,7 @@
 package app.maket.data
 
+import app.maket.platform.nowMillis
+
 import app.maket.model.Document
 import app.maket.model.DocumentMeta
 import app.maket.platform.appDataDir
@@ -65,12 +67,72 @@ object Repository {
         writeLock.withLock {
             writeTextFile(docPath(clean.id), json.encodeToString(Document.serializer(), clean))
             writeTextFile(metaPath(clean.id), json.encodeToString(DocumentMeta.serializer(), DocumentMeta(clean.id, clean.name, clean.updatedAt)))
+            snapshot(clean)
         }
     }
 
+    private fun versionsDir(id: String) = appDataDir() + "/versions/$id"
+
+    /** Version history: a copy every 10 minutes of editing, the last 15 kept. */
+    private fun snapshot(doc: Document) {
+        val dir = versionsDir(doc.id)
+        val stamps = listFileNames(dir).mapNotNull { it.removeSuffix(".json").takeIf { n -> n != it }?.toLongOrNull() }.sorted()
+        val now = nowMillis()
+        if (stamps.isNotEmpty() && now - stamps.last() < 10 * 60_000L) return
+        writeTextFile("$dir/$now.json", json.encodeToString(Document.serializer(), doc))
+        (stamps + now).dropLast(15).forEach { deleteFile("$dir/$it.json") }
+    }
+
+    /** Saved versions of a file, newest first (times in ms). */
+    suspend fun listVersions(id: String): List<Long> = withContext(ioDispatcher) {
+        listFileNames(versionsDir(id)).mapNotNull { it.removeSuffix(".json").takeIf { n -> n != it }?.toLongOrNull() }.sortedDescending()
+    }
+
+    suspend fun loadVersion(id: String, stamp: Long): Document? = withContext(ioDispatcher) {
+        readTextFile("${versionsDir(id)}/$stamp.json")?.let { runCatching { json.decodeFromString(Document.serializer(), it) }.getOrNull() }
+    }
+
+    private val trashDir get() = appDataDir() + "/trash"
+
+    /** Moves a file to the trash (kept 30 days, restorable). */
     suspend fun delete(id: String) = withContext(ioDispatcher) {
+        val doc = readTextFile(docPath(id))
+        val meta = readTextFile(metaPath(id))?.let { runCatching { json.decodeFromString(DocumentMeta.serializer(), it) }.getOrNull() }
+        if (doc != null && meta != null) {
+            writeTextFile("$trashDir/$id.json", doc)
+            writeTextFile("$trashDir/$id.meta", json.encodeToString(TrashedMeta.serializer(), TrashedMeta(meta.id, meta.name, meta.updatedAt, nowMillis())))
+        }
         deleteFile(docPath(id))
         deleteFile(metaPath(id))
+    }
+
+    /** Files in the trash, newest deletion first; ones older than 30 days are removed for good. */
+    suspend fun listTrash(): List<TrashedMeta> = withContext(ioDispatcher) {
+        val limit = nowMillis() - 30L * 24 * 3600 * 1000
+        listFileNames(trashDir).filter { it.endsWith(".meta") }.mapNotNull { name ->
+            readTextFile("$trashDir/$name")?.let { runCatching { json.decodeFromString(TrashedMeta.serializer(), it) }.getOrNull() }
+        }.filter { m ->
+            if (m.deletedAt < limit) { deleteFile("$trashDir/${m.id}.json"); deleteFile("$trashDir/${m.id}.meta"); false } else true
+        }.sortedByDescending { it.deletedAt }
+    }
+
+    suspend fun loadTrashed(id: String): Document? = withContext(ioDispatcher) {
+        readTextFile("$trashDir/$id.json")?.let { runCatching { json.decodeFromString(Document.serializer(), it) }.getOrNull() }
+    }
+
+    /** Puts a file back where it was. */
+    suspend fun restore(id: String) = withContext(ioDispatcher) {
+        val doc = readTextFile("$trashDir/$id.json") ?: return@withContext
+        val m = readTextFile("$trashDir/$id.meta")?.let { runCatching { json.decodeFromString(TrashedMeta.serializer(), it) }.getOrNull() } ?: return@withContext
+        writeTextFile(docPath(id), doc)
+        writeTextFile(metaPath(id), json.encodeToString(DocumentMeta.serializer(), DocumentMeta(m.id, m.name, m.updatedAt)))
+        deleteFile("$trashDir/$id.json")
+        deleteFile("$trashDir/$id.meta")
+    }
+
+    suspend fun deleteForever(id: String) = withContext(ioDispatcher) {
+        deleteFile("$trashDir/$id.json")
+        deleteFile("$trashDir/$id.meta")
     }
 
     fun loadSettings(): AppSettings =
@@ -81,6 +143,9 @@ object Repository {
         writeTextFile(settingsPath, json.encodeToString(AppSettings.serializer(), s))
     }
 }
+
+@kotlinx.serialization.Serializable
+data class TrashedMeta(val id: String, val name: String, val updatedAt: Long, val deletedAt: Long)
 
 /** Drops embedded images no longer used by any node. */
 fun Document.pruned(): Document {

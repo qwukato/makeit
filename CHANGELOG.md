@@ -2,6 +2,13 @@
 
 A short list of what changed in each version. The newest version is at the top.
 
+## 1.6.0
+
+- **Trash:** deleted files wait 30 days and can be restored
+- **Version history:** go back to an earlier copy of a file (⋮ → Version history)
+- **A nicer 3D logo:** glossy, turns the way you drag, no flicker
+- A more compact version card in Settings, smoother tab titles, and more
+
 ## 1.5.2
 
 - **The app is now called Noderaft**, with a capital N

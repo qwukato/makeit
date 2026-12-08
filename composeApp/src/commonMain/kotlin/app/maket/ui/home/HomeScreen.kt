@@ -153,7 +153,10 @@ fun HomeScreen(
     onDelete: (String) -> Unit,
     settings: app.maket.data.AppSettings,
     onSettingsChange: (app.maket.data.AppSettings) -> Unit,
+    onFilesChanged: () -> Unit = {},
 ) {
+    var trash by remember { mutableStateOf(false) }
+    app.maket.editor.FullScreenPage(trash, onBack = { trash = false }) { TrashScreen(onBack = { trash = false }, onChanged = onFilesChanged) }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     app.maket.platform.PlatformBackHandler(tab != 0) { tab = 0 }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -206,7 +209,8 @@ fun HomeScreen(
         targetState = tab,
         transitionSpec = {
             // M3 "fade through" between destinations
-            (fadeIn(androidx.compose.animation.core.tween(210, delayMillis = 90)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(210, delayMillis = 90), initialScale = 0.96f))
+            // Pure fade: scaling made the big titles shimmer as text re-snapped to pixels
+            fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 80))
                 .togetherWith(fadeOut(androidx.compose.animation.core.tween(90)))
         },
         label = "home-tabs",
@@ -224,6 +228,9 @@ fun HomeScreen(
             topBar = {
                 app.maket.ui.components.PixelTopBar("Noderaft", null, scroll) {
                     app.maket.ui.components.Tip(tr("Search files", "Поиск файлов")) { IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, tr("Search files", "Поиск файлов")) } }
+                    app.maket.ui.components.Tip(tr("Trash", "Корзина")) {
+                        IconButton(onClick = { Haptics.play(Haptic.TICK); trash = true }) { Icon(Icons.Outlined.Delete, tr("Trash", "Корзина")) }
+                    }
                     if (docs.isNotEmpty()) IconButton(onClick = { Haptics.play(Haptic.TICK); selecting = true }) {
                         Icon(Icons.Outlined.Checklist, tr("Select files", "Выбрать файлы"))
                     }
@@ -364,7 +371,7 @@ fun HomeScreen(
         val n = picked.size
         ConfirmDialog(
             tr("Delete $n files?", "Удалить файлы ($n)?"),
-            tr("They will be deleted permanently.", "Они будут удалены без возможности восстановления."),
+            tr("They’ll go to the trash for 30 days.", "Они попадут в корзину на 30 дней."),
             tr("Delete", "Удалить"),
             onConfirm = { picked.toList().forEach(onDelete); deletingMany = false; endSelect() },
             onDismiss = { deletingMany = false },
@@ -373,7 +380,7 @@ fun HomeScreen(
     deleting?.let { m ->
         ConfirmDialog(
             tr("Delete file?", "Удалить файл?"),
-            tr("“${m.name}” will be deleted permanently.", "«${m.name}» будет удалён без возможности восстановления."),
+            tr("“${m.name}” will go to the trash for 30 days.", "«${m.name}» попадёт в корзину на 30 дней."),
             tr("Delete", "Удалить"),
             onConfirm = { onDelete(m.id) },
             onDismiss = { deleting = null },
@@ -730,7 +737,7 @@ private fun DocCard(
 }
 
 @Composable
-private fun Thumbnail(doc: Document, pad: androidx.compose.ui.unit.Dp = 12.dp) {
+internal fun Thumbnail(doc: Document, pad: androidx.compose.ui.unit.Dp = 12.dp) {
     val page = doc.pages.firstOrNull() ?: return
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val cache = remember(doc.id) { ImageCache() }
