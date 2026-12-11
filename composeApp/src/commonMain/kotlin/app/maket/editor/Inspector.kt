@@ -2595,6 +2595,7 @@ private fun PrototypeBody(state: EditorState, n: Node) {
         GroupLabel(tr("Animation", "Анимация"))
         ChipRow(
             listOf(
+                app.maket.model.ProtoAnim.SMART to tr("Smart animate", "Умная"),
                 app.maket.model.ProtoAnim.SLIDE_LEFT to tr("Slide in", "Выезд"),
                 app.maket.model.ProtoAnim.PUSH to tr("Push", "Сдвиг"),
                 app.maket.model.ProtoAnim.SLIDE_UP to tr("Slide up", "Снизу"),

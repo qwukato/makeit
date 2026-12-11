@@ -251,7 +251,7 @@ enum class ProtoTrigger { TAP, LONG_PRESS }
 enum class ProtoAction { NAVIGATE, BACK, TOGGLE_LAYER, OPEN_URL }
 
 @Serializable
-enum class ProtoAnim { INSTANT, DISSOLVE, SLIDE_LEFT, SLIDE_UP, PUSH, SCALE }
+enum class ProtoAnim { INSTANT, DISSOLVE, SLIDE_LEFT, SLIDE_UP, PUSH, SCALE, SMART }
 
 @Serializable
 data class Reaction(

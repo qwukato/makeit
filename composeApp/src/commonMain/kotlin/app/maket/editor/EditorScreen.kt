@@ -288,10 +288,8 @@ fun EditorScreen(
         }
     }
 
-    if (state.presenting) {
-        PlayScreen(state) { state.presenting = false }
-        return
-    }
+    // Play mode grows in over the editor and fades back out
+    PlayOverlay(state)
 
     BoxWithConstraints(
         Modifier
@@ -653,8 +651,25 @@ private fun FloatingTopBar(
                     fun act(a: () -> Unit): () -> Unit = { Haptics.play(Haptic.CLICK); more = false; a() }
                     app.maket.ui.components.DragMenuScope(slide) {
                     Column(Modifier.width(272.dp)) {
+                        // The main thing here: run the design (a filled button, apart from the rest)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).height(56.dp)
+                                .clip(RoundedCornerShape(20.dp)).background(colors.primary)
+                                .clickable(onClick = act { state.finishTextEditing(); state.presenting = true })
+                                .padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(colors.onPrimary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp), tint = colors.onPrimary)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(tr("Play", "Запустить"), style = MaterialTheme.typography.titleSmall, color = colors.onPrimary)
+                                Text(tr("Try the design as an app", "Попробовать дизайн как приложение"), style = MaterialTheme.typography.bodySmall, color = colors.onPrimary.copy(alpha = 0.8f), maxLines = 1)
+                            }
+                            if (isDesktopPlatform) Text("Ctrl+Alt+↵", style = MaterialTheme.typography.labelSmall, color = colors.onPrimary.copy(alpha = 0.7f))
+                        }
                         app.maket.ui.components.ConnectedIcons(listOf(
-                            app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Play", "Запустить"), onClick = act { state.finishTextEditing(); state.presenting = true }),
                             app.maket.ui.components.ConnectedIcon(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { onRename() }),
                             app.maket.ui.components.ConnectedIcon(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() }),
                             app.maket.ui.components.ConnectedIcon(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = act { state.zoomToFit() }),
@@ -1157,6 +1172,8 @@ private fun setTextAlign(state: EditorState, a: TextAlignment) =
 
 private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> Unit): Boolean {
     if (state.editingTextId != null) return false
+    // Play mode has its own keys
+    if (state.presenting) return false
     if (e.key == Key.Spacebar) {
         state.spaceDown = e.type == KeyEventType.KeyDown
         return true
