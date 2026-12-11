@@ -265,6 +265,10 @@ class EditorState(initial: Document) {
     val tree: Map<String?, List<Node>> by derivedStateOf { buildTree(page.nodes) }
     val selectedNodes: List<Node> by derivedStateOf { page.nodes.filter { it.id in selection } }
     val selectionBounds: Rect? by derivedStateOf { unionBounds(selectedNodes) }
+    /** Whether any layer on the page blurs what's behind it (only then must the renderer remember painted layers). */
+    val hasBackdropBlur: Boolean by derivedStateOf {
+        page.nodes.any { n -> n.effects.any { it.visible && it.type == app.maket.model.EffectType.BACKGROUND_BLUR } }
+    }
 
     fun toast(text: String) {
         messages.tryEmit(text)
@@ -529,7 +533,9 @@ class EditorState(initial: Document) {
         return list.map { n ->
             if (n.type != NodeType.TEXT) n
             else {
-                val r = m.layoutNode(n)
+                // Unchanged text layers are the same objects as before: their measurement is reused
+                // (re-measuring every text on each drag frame was a big part of the lag with many layers)
+                val r = m.layoutNodeCached(n)
                 val nw = if (n.autoWidth) r.size.width.toFloat() else n.w
                 val nh = r.size.height.toFloat()
                 if (nw != n.w || nh != n.h) n.copy(w = nw, h = nh) else n
@@ -1500,7 +1506,8 @@ class EditorState(initial: Document) {
                 NodeType.LINE -> emptyList()
                 // Like Figma: new text is black on light backgrounds and white on dark ones
                 NodeType.TEXT -> listOf(Fill(if (isDarkAt(Offset(x + 1f, y + 1f))) 0xFFFFFFFF else 0xFF1D1B20))
-                else -> listOf(Fill(0xFFD9D9D9))
+                // The accent (wallpaper / Windows accent / lavender): Figma's light grey vanished on light frames
+                else -> listOf(Fill(DesignColors.shapeFill))
             },
             strokes = if (type == NodeType.LINE) listOf(StrokeStyle(0xFF1D1B20, 2f)) else emptyList(),
             arrowEnd = tool == Tool.ARROW,

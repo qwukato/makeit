@@ -211,7 +211,7 @@ fun LayersPanel(state: EditorState, modifier: Modifier = Modifier, onItemChosen:
             }
         }
         // Pages: one row of chips, long-press a chip for its actions
-        androidx.compose.foundation.lazy.LazyRow(
+        app.maket.ui.components.LazyRow(
             modifier = Modifier.fadingEdges(horizontal = true, start = 12.dp, end = 24.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -337,6 +337,8 @@ private fun LayersList(
     var dragStart by remember { mutableFloatStateOf(0f) }
     var dropTarget by remember { mutableStateOf<Pair<String, DropZone>?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var lastClickId by remember { mutableStateOf<String?>(null) }
+    var lastClickAt by remember { mutableStateOf(0L) }
     var pressedId by remember { mutableStateOf<String?>(null) }
     var anchorId by remember { mutableStateOf<String?>(null) }
     // Figma's list selection: tap = this layer; Ctrl/⌘ or "select several" mode = add or remove; Shift = range
@@ -495,6 +497,12 @@ private fun LayersList(
                             if (mouse && currentEvent.buttons.isSecondaryPressed) {
                                 down.consume()
                                 if (n.id !in state.selection) state.selection = setOf(n.id)
+                                // Open on release: the release can't then close the fresh menu
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    ev.changes.forEach { it.consume() }
+                                    if (ev.changes.none { it.pressed }) break
+                                }
                                 menuFor = n.id
                                 return@awaitEachGesture
                             }
@@ -522,7 +530,17 @@ private fun LayersList(
                             pressedId = null
                             if (released != null) {
                                 // Ended before the hold: a tap (or the list scrolled)
-                                if (!moved && !handled) onTapLatest(n, mods.isCtrlPressed || mods.isMetaPressed, mods.isShiftPressed)
+                                if (!moved && !handled) {
+                                    // Double click renames (desktop); a separate tap detector swallowed every click
+                                    val now = down.uptimeMillis
+                                    if (mouse && lastClickId == n.id && now - lastClickAt < viewConfiguration.doubleTapTimeoutMillis) {
+                                        lastClickId = null
+                                        onRename(n)
+                                    } else {
+                                        lastClickId = n.id; lastClickAt = now
+                                        onTapLatest(n, mods.isCtrlPressed || mods.isMetaPressed, mods.isShiftPressed)
+                                    }
+                                }
                                 return@awaitEachGesture
                             }
                             // Held (or dragged with the mouse): pick the layer up
@@ -573,10 +591,6 @@ private fun LayersList(
                             dropVisual = null
                         }
                     }
-                    .then(if (isDesktopPlatform) Modifier.pointerInput(n.id) {
-                        // Double-click renames on desktop
-                        detectTapGestures(onDoubleTap = { onRename(n) })
-                    } else Modifier)
                     .padding(start = (8 + row.depth * 16).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

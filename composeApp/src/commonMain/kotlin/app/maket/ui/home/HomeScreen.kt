@@ -749,28 +749,57 @@ private fun DocCard(
 @Composable
 internal fun Thumbnail(doc: Document, pad: androidx.compose.ui.unit.Dp = 12.dp) {
     val page = doc.pages.firstOrNull() ?: return
-    val measurer = rememberTextMeasurer(cacheSize = 32)
-    val cache = remember(doc.id) { ImageCache() }
-    val tree = remember(page) { buildTree(page.nodes) }
+    val measurer = rememberTextMeasurer(cacheSize = 8)
     val bounds = remember(page) { unionBounds(page.nodes.filter { it.parentId == null && it.visible }) }
     val bg = if (page.background != 0L) page.background.toColor() else MaterialTheme.colorScheme.surfaceContainerHighest
     if (bounds == null) {
         MaketMark(28.dp, MaterialTheme.colorScheme.outlineVariant)
         return
     }
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     Canvas(Modifier.fillMaxSize().background(bg)) {
-        val padPx = pad.toPx()
-        val s = min((size.width - padPx * 2) / maxOf(bounds.width, 1f), (size.height - padPx * 2) / maxOf(bounds.height, 1f))
-        val ox = (size.width - bounds.width * s) / 2f
-        val oy = (size.height - bounds.height * s) / 2f
-        val env = RenderEnv(measurer, doc.images, cache, background = bg, pixelScale = s)
-        withTransform({
-            translate(ox, oy)
-            scale(s, s, Offset.Zero)
-            translate(-bounds.left, -bounds.top)
-        }) {
-            drawNodes(tree[null].orEmpty(), tree, env)
+        val w = size.width.toInt()
+        val h = size.height.toInt()
+        if (w <= 0 || h <= 0) return@Canvas
+        // Painted once into a small picture of exactly this size, then reused: lists of designs scroll
+        // and animate without redrawing whole documents, and full-size photos aren't kept decoded
+        val key = ThumbKey(doc.id, doc.updatedAt, w, h, bg.value, pad.value)
+        val bmp = ThumbCache.get(key) ?: run {
+            val img = androidx.compose.ui.graphics.ImageBitmap(w, h)
+            val canvas = androidx.compose.ui.graphics.Canvas(img)
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, canvas, size) {
+                val padPx = pad.toPx()
+                val s = min((size.width - padPx * 2) / maxOf(bounds.width, 1f), (size.height - padPx * 2) / maxOf(bounds.height, 1f))
+                val ox = (size.width - bounds.width * s) / 2f
+                val oy = (size.height - bounds.height * s) / 2f
+                val tree = buildTree(page.nodes)
+                val env = RenderEnv(measurer, doc.images, ImageCache(), background = bg, pixelScale = s,
+                    trackBackdrop = page.nodes.any { n -> n.effects.any { it.visible && it.type == app.maket.model.EffectType.BACKGROUND_BLUR } })
+                withTransform({
+                    translate(ox, oy)
+                    scale(s, s, Offset.Zero)
+                    translate(-bounds.left, -bounds.top)
+                }) {
+                    drawNodes(tree[null].orEmpty(), tree, env)
+                }
+            }
+            ThumbCache.put(key, img)
+            img
         }
+        drawImage(bmp)
+    }
+}
+
+private data class ThumbKey(val id: String, val updated: Long, val w: Int, val h: Int, val bg: ULong, val pad: Float)
+
+/** The last few dozen thumbnails, as small pictures. */
+private object ThumbCache {
+    private val map = LinkedHashMap<ThumbKey, androidx.compose.ui.graphics.ImageBitmap>()
+    fun get(k: ThumbKey) = map.remove(k)?.also { map[k] = it }
+    fun put(k: ThumbKey, v: androidx.compose.ui.graphics.ImageBitmap) {
+        map.keys.filter { it.id == k.id && it != k }.forEach { map.remove(it) } // older versions of this design
+        map[k] = v
+        while (map.size > 48) map.remove(map.keys.first())
     }
 }
 

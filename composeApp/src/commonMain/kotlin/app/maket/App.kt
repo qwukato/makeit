@@ -61,6 +61,9 @@ fun App() {
     val baseDensity = androidx.compose.ui.platform.LocalDensity.current
     val scaled = androidx.compose.ui.unit.Density(baseDensity.density * settings.uiScale.coerceIn(0.75f, 1.3f), baseDensity.fontScale)
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
+    // New layers and library pieces follow the wallpaper / Windows accent when dynamic colour is on
+    val designScheme = app.maket.ui.theme.designScheme(settings.dynamicColor)
+    LaunchedEffect(designScheme) { app.maket.editor.DesignColors.update(designScheme) }
     MaketTheme(mode = settings.theme, dynamic = settings.dynamicColor) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         app.maket.ui.components.SheetHost {

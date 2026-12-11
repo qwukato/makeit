@@ -138,8 +138,9 @@ fun SettingsScreen(
                         item {
                             SwitchRowItem(
                                 Icons.Outlined.Palette,
-                                tr("Wallpaper colors", "Цвета обоев"),
-                                tr("Use Material You colors from your wallpaper instead of lavender", "Брать цвета из обоев (Material You) вместо лавандовой темы"),
+                                if (app.maket.platform.isDesktopPlatform) tr("Accent colour", "Акцентный цвет") else tr("Wallpaper colors", "Цвета обоев"),
+                                if (app.maket.platform.isDesktopPlatform) tr("Use the Windows accent colour for the app and new layers instead of lavender", "Брать акцентный цвет Windows для приложения и новых объектов вместо лавандового")
+                                else tr("Use Material You colors from your wallpaper for the app and new layers instead of lavender", "Брать цвета из обоев (Material You) для приложения и новых объектов вместо лавандовой темы"),
                                 settings.dynamicColor,
                             ) { onChange(settings.copy(dynamicColor = it)) }
                         }

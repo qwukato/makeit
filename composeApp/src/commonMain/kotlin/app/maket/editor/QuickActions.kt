@@ -100,6 +100,7 @@ internal fun quickCommands(state: EditorState, insertImage: () -> Unit, showShor
         QuickCommand(tr("Place image", "Вставить картинку"), "Ctrl+Shift+K", true) { insertImage() },
         QuickCommand(tr("Export", "Экспорт"), "Ctrl+Shift+E", sel) { state.openDock(Section.EXPORT) },
         QuickCommand(tr("Version history", "История версий"), "", true) { state.versionsOpen = true },
+        QuickCommand(tr("Play prototype", "Запустить прототип"), "Ctrl+Alt+Enter", true) { state.finishTextEditing(); state.presenting = true },
         QuickCommand(tr("Zoom to fit", "Показать всё"), "Shift+1", true) { state.zoomToFit() },
         QuickCommand(tr("Zoom to selection", "К выделенному"), "Shift+2", sel) { state.zoomToSelection() },
         QuickCommand(tr("Zoom to 100%", "Масштаб 100%"), "Shift+0", true) { state.zoomTo100() },

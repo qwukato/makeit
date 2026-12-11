@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import app.maket.ui.components.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -245,7 +245,7 @@ private fun LibraryGrid(
                 }
                 items(list.size, key = { list[it].key }) { i ->
                     val entry = list[i]
-                    val nodes = remember(entry.key) { prepare(entry.build(Offset.Zero), measurer) }
+                    val nodes = remember(entry.key, DesignColors.roles) { prepare(entry.build(Offset.Zero).themed(), measurer) }
                     ComponentTile(entry.title(), entry.note(), nodes, measurer, onClick = {
                         state.insertLibraryItem(entry)
                         if (compact) onClose()
@@ -421,7 +421,7 @@ private fun ShapesGrid(state: EditorState, query: String, compact: Boolean, onCl
         }
         items(list.size, key = { list[it].key }) { i ->
             val sh = list[i]
-            val nodes = remember(sh.key) { listOf(sh.build(100f)) }
+            val nodes = remember(sh.key, DesignColors.roles) { listOf(sh.build(100f)).themed() }
             ShapeTile(sh.title(), nodes, measurer) {
                 state.insertNodes(listOf(sh.build(160f)), sh.title())
                 state.toast(tr("${sh.title()} added", "Добавлено: ${sh.title()}"))

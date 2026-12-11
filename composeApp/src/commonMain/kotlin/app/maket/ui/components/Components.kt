@@ -1,5 +1,8 @@
 package app.maket.ui.components
 
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.LazyRow as FoundationLazyRow
+import androidx.compose.foundation.horizontalScroll as foundationHorizontalScroll
 import androidx.compose.ui.composed
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -626,8 +629,84 @@ private fun Modifier.rightClickInput(action: (androidx.compose.ui.geometry.Offse
             ) {
                 val p = e.changes.first().position
                 e.changes.forEach { it.consume() }
+                // Act on release, so the release can't close the menu that just opened
+                while (true) {
+                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    ev.changes.forEach { it.consume() }
+                    if (ev.changes.none { it.pressed }) break
+                }
                 action(p)
             }
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Horizontal rows that a mouse wheel can scroll (desktop): Compose only moves them with Shift+wheel
+// or a touchpad swipe, so a plain wheel did nothing over chips, presets, tabs…
+
+/** Turns vertical wheel steps over a horizontal list into a smooth horizontal glide. */
+fun Modifier.wheelHorizontal(state: androidx.compose.foundation.gestures.ScrollableState): Modifier =
+    if (!app.maket.platform.isDesktopPlatform) this else androidx.compose.ui.composed {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val pending = androidx.compose.runtime.remember { floatArrayOf(0f) }
+        val job = androidx.compose.runtime.remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+        val step = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
+        this.pointerInput(state) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent()
+                    if (e.type != androidx.compose.ui.input.pointer.PointerEventType.Scroll) continue
+                    val c = e.changes.firstOrNull() ?: continue
+                    if (c.isConsumed) continue
+                    val d = c.scrollDelta
+                    // Touchpads already send x; a wheel sends y (with or without Shift)
+                    val v = if (kotlin.math.abs(d.y) > kotlin.math.abs(d.x)) d.y else 0f
+                    if (v == 0f) continue
+                    val fine = v != kotlin.math.round(v)
+                    val px = v * (if (fine) 40f else step)
+                    if ((px > 0 && !state.canScrollForward) || (px < 0 && !state.canScrollBackward)) continue
+                    c.consume()
+                    pending[0] += px
+                    if (job[0]?.isActive != true) job[0] = scope.launch {
+                        var last = 0L
+                        while (kotlin.math.abs(pending[0]) > 0.5f) {
+                            androidx.compose.runtime.withFrameNanos { now ->
+                                val dt = if (last == 0L) 1f / 120f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+                                last = now
+                                val k = 1f - kotlin.math.exp(-dt / 0.06f)
+                                val s = pending[0] * k
+                                pending[0] -= s
+                                state.dispatchRawDelta(s)
+                            }
+                        }
+                        pending[0] = 0f
+                    }
+                }
+            }
+        }
+    }
+
+/** Drop-in for foundation's horizontalScroll that also follows the mouse wheel on desktop. */
+fun Modifier.horizontalScroll(
+    state: androidx.compose.foundation.ScrollState,
+    enabled: Boolean = true,
+    reverseScrolling: Boolean = false,
+): Modifier = this.wheelHorizontal(state).foundationHorizontalScroll(state, enabled, reverseScrolling = reverseScrolling)
+
+/** Drop-in for LazyRow that also follows the mouse wheel on desktop. */
+@androidx.compose.runtime.Composable
+fun LazyRow(
+    modifier: Modifier = Modifier,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    reverseLayout: Boolean = false,
+    horizontalArrangement: androidx.compose.foundation.layout.Arrangement.Horizontal =
+        if (!reverseLayout) androidx.compose.foundation.layout.Arrangement.Start else androidx.compose.foundation.layout.Arrangement.End,
+    verticalAlignment: androidx.compose.ui.Alignment.Vertical = androidx.compose.ui.Alignment.Top,
+    userScrollEnabled: Boolean = true,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) = FoundationLazyRow(
+    modifier = modifier.wheelHorizontal(state), state = state, contentPadding = contentPadding, reverseLayout = reverseLayout,
+    horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, userScrollEnabled = userScrollEnabled, content = content,
+)

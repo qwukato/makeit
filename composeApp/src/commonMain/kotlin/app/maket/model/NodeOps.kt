@@ -1,6 +1,7 @@
 package app.maket.model
 
 import androidx.compose.ui.geometry.Offset
+import app.maket.editor.Contour
 import app.maket.editor.pointContour
 import app.maket.editor.segContours
 import androidx.compose.ui.geometry.Rect
@@ -77,10 +78,17 @@ fun Node.hitSelf(p: Offset, tol: Float): Boolean {
     return when (type) {
         NodeType.LINE, NodeType.PATH -> {
             if (segs.isEmpty() && points.size < 2) return false
-            // Hit the real curve: flattened outline, filled area for closed shapes
-            val contours = if (segs.isNotEmpty()) segContours(0f, 0f) else listOf(pointContour(0f, 0f))
-            val polys = contours.map { c -> c.segs.flatMap { it.samples } }
             val sw = (strokes.firstOrNull { it.visible }?.width ?: 1f) / 2f
+            // Far from the box: no need to look at the curve (hover tests every layer on each mouse move)
+            val pad = tol + sw + 4f
+            if (l.x < -pad || l.y < -pad || l.x > w + pad || l.y > h + pad) return false
+            // Hit the real curve: flattened outline (worked out once per layer version), filled area for closed shapes
+            @Suppress("UNCHECKED_CAST")
+            val cached = cachedFx as? Pair<List<Contour>, List<List<Offset>>>
+            val (contours, polys) = cached ?: run {
+                val cs = if (segs.isNotEmpty()) segContours(0f, 0f) else listOf(pointContour(0f, 0f))
+                (cs to cs.map { c -> c.segs.flatMap { it.samples } }).also { cachedFx = it }
+            }
             val filled = (segs.isNotEmpty() || (type == NodeType.PATH && closed)) && fills.any { it.visible }
             if (filled && polys.pointInside(l)) return true
             polys.any { poly -> poly.zipWithNext().any { (a, b) -> distToSegment(l, a, b) <= tol + sw } } ||

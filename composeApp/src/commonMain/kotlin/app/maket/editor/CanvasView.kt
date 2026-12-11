@@ -1,5 +1,6 @@
 package app.maket.editor
 
+import androidx.compose.ui.geometry.Rect
 import app.maket.model.bounds
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -206,7 +207,13 @@ fun EditorCanvas(
         ) {
             drawRect(bg)
             if (state.scale >= 8f) drawPixelGrid(state, if (bg.luminanceApprox() < 0.5f) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f))
-            val env = RenderEnv(measurer, state.document.images, state.imageCache, hiddenTextId = state.editingTextId, background = bg, pixelScale = state.scale)
+            // The visible world rectangle: layers outside it are skipped (the biggest win with many objects)
+            val s = state.scale
+            val view = Rect(-state.offset.x / s, -state.offset.y / s, (size.width - state.offset.x) / s, (size.height - state.offset.y) / s)
+            val env = RenderEnv(
+                measurer, state.document.images, state.imageCache, hiddenTextId = state.editingTextId, background = bg, pixelScale = state.scale,
+                view = view, trackBackdrop = state.hasBackdropBlur,
+            )
             val tree = state.tree
             withTransform({
                 translate(state.offset.x, state.offset.y)
@@ -364,6 +371,14 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         }
 
         if (ev0.buttons.isSecondaryPressed) {
+            down.consume()
+            // The menu opens when the button comes up: opened on the press, the release that follows
+            // could land outside the fresh popup and close it straight away
+            while (true) {
+                val ev = awaitPointerEvent()
+                ev.changes.forEach { it.consume() }
+                if (ev.changes.none { it.pressed }) break
+            }
             val hit = state.hitTest(startWorld, false)?.let { state.selectable(it, ctrl) }
             // Like Figma: right click on a layer picks it, on empty canvas clears the selection
             if (hit == null) state.selection = emptySet()

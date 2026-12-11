@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -142,3 +143,64 @@ fun MaketTheme(
 }
 
 private fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
+
+// ---------------------------------------------------------------------------------------------
+// Accent schemes: the lavender M3 scheme turned to another hue. Every tone (light/dark, container,
+// surface tint) stays where Material 3 puts it, so any accent — Windows', a picked one — looks right.
+
+private fun hsl(c: Color): FloatArray {
+    val r = c.red; val g = c.green; val b = c.blue
+    val mx = maxOf(r, g, b); val mn = minOf(r, g, b)
+    val l = (mx + mn) / 2f
+    if (mx == mn) return floatArrayOf(0f, 0f, l)
+    val d = mx - mn
+    val s = if (l > 0.5f) d / (2f - mx - mn) else d / (mx + mn)
+    var h = when (mx) {
+        r -> (g - b) / d + (if (g < b) 6f else 0f)
+        g -> (b - r) / d + 2f
+        else -> (r - g) / d + 4f
+    }
+    h *= 60f
+    return floatArrayOf(h, s, l)
+}
+
+private fun fromHsl(h: Float, s: Float, l: Float, a: Float): Color {
+    fun f(n: Int): Float {
+        val k = (n + h / 30f) % 12f
+        val aa = s * minOf(l, 1f - l)
+        return l - aa * maxOf(-1f, minOf(k - 3f, 9f - k, 1f))
+    }
+    return Color(f(0).coerceIn(0f, 1f), f(8).coerceIn(0f, 1f), f(4).coerceIn(0f, 1f), a)
+}
+
+private val LavenderHue = hsl(Color(0xFF6750A4))[0]
+
+/** The lavender scheme in the hue of [accent] (ARGB). A greyish accent keeps lavender. */
+fun accentScheme(accent: Long, dark: Boolean): ColorScheme {
+    val base = if (dark) LavenderDark else LavenderLight
+    val a = hsl(Color(accent.toInt()))
+    if (a[1] < 0.12f) return base
+    val delta = a[0] - LavenderHue
+    fun Color.t(): Color { val x = hsl(this); return fromHsl((x[0] + delta + 360f) % 360f, x[1], x[2], alpha) }
+    return base.copy(
+        primary = base.primary.t(), onPrimary = base.onPrimary.t(), primaryContainer = base.primaryContainer.t(),
+        onPrimaryContainer = base.onPrimaryContainer.t(), inversePrimary = base.inversePrimary.t(),
+        secondary = base.secondary.t(), onSecondary = base.onSecondary.t(), secondaryContainer = base.secondaryContainer.t(),
+        onSecondaryContainer = base.onSecondaryContainer.t(),
+        tertiary = base.tertiary.t(), onTertiary = base.onTertiary.t(), tertiaryContainer = base.tertiaryContainer.t(),
+        onTertiaryContainer = base.onTertiaryContainer.t(),
+        background = base.background.t(), onBackground = base.onBackground.t(), surface = base.surface.t(), onSurface = base.onSurface.t(),
+        surfaceVariant = base.surfaceVariant.t(), onSurfaceVariant = base.onSurfaceVariant.t(), surfaceTint = base.surfaceTint.t(),
+        inverseSurface = base.inverseSurface.t(), inverseOnSurface = base.inverseOnSurface.t(),
+        outline = base.outline.t(), outlineVariant = base.outlineVariant.t(),
+        surfaceBright = base.surfaceBright.t(), surfaceDim = base.surfaceDim.t(),
+        surfaceContainerLowest = base.surfaceContainerLowest.t(), surfaceContainerLow = base.surfaceContainerLow.t(),
+        surfaceContainer = base.surfaceContainer.t(), surfaceContainerHigh = base.surfaceContainerHigh.t(),
+        surfaceContainerHighest = base.surfaceContainerHighest.t(),
+    )
+}
+
+/** The light scheme new layers and library pieces take their colours from: wallpaper/accent when that's on, else lavender. */
+@Composable
+fun designScheme(dynamic: Boolean): ColorScheme =
+    (if (dynamic) app.maket.platform.dynamicColorScheme(false) else null) ?: LavenderLight

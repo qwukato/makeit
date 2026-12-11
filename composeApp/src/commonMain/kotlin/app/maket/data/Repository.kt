@@ -31,6 +31,9 @@ data class AppSettings(
     val uiScale: Float = 0.92f,
     /** The update version whose banner on the home screen was closed. */
     val dismissedUpdate: String = "",
+    /** Desktop side panels, in dp (dragged by their edges). */
+    val layersWidth: Float = 272f,
+    val propertiesWidth: Float = 320f,
 )
 
 object Repository {

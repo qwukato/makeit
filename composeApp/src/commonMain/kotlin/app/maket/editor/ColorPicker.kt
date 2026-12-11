@@ -6,7 +6,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import app.maket.ui.components.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
@@ -324,9 +324,19 @@ fun ColorPickerContent(
                 .map { it.toArgbLong() }.distinct()
         }.orEmpty()
         if (wallpaper.isNotEmpty()) {
-            SwatchSection(app.maket.ui.tr("From your wallpaper", "Цвета обоев")) {
+            SwatchSection(
+                if (app.maket.platform.isDesktopPlatform) app.maket.ui.tr("Windows accent", "Акцент Windows")
+                else app.maket.ui.tr("From your wallpaper", "Цвета обоев")
+            ) {
                 wallpaper.forEach { c -> ColorSwatch(c.toColor(), size = 30.dp) { update(c.toColor().toHsv().copy(a = currentHsv.a)) } }
             }
+        }
+        // Material 3 roles (the lavender baseline): primary, containers, surfaces, outline
+        SwatchSection(app.maket.ui.tr("Material 3", "Material 3")) {
+            listOf(
+                0xFF6750A4, 0xFFEADDFF, 0xFF4F378B, 0xFF625B71, 0xFFE8DEF8, 0xFF7D5260, 0xFFFFD8E4,
+                0xFFFEF7FF, 0xFFF3EDF7, 0xFFE6E0E9, 0xFF1D1B20, 0xFF49454F, 0xFF79747E, 0xFFCAC4D0, 0xFFB3261E,
+            ).forEach { c -> ColorSwatch(c.toColor(), size = 30.dp) { update(c.toColor().toHsv().copy(a = currentHsv.a)) } }
         }
         if (documentColors.isNotEmpty()) {
             SwatchSection(app.maket.ui.tr("In this file", "В документе")) {

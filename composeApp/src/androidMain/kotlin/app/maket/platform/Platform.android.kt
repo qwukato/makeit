@@ -589,3 +589,5 @@ actual fun wifiLink(on: Boolean) {
         }
     }
 }
+
+actual val resizeHorizontalPointer: androidx.compose.ui.input.pointer.PointerIcon = androidx.compose.ui.input.pointer.PointerIcon.Default

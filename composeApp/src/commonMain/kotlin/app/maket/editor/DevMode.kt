@@ -1,7 +1,7 @@
 package app.maket.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import app.maket.ui.components.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column

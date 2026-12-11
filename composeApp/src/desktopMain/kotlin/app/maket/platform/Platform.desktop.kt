@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.height
 
 actual val isDesktopPlatform: Boolean = true
 
-actual val supportsDynamicColor: Boolean = false
+actual val supportsDynamicColor: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("win")
 
 actual fun nowMillis(): Long = System.currentTimeMillis()
 
@@ -147,7 +147,9 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-actual fun dynamicColorScheme(dark: Boolean): ColorScheme? = null
+/** Windows has no wallpaper palette, but it has an accent colour: the lavender scheme turned to its hue. */
+actual fun dynamicColorScheme(dark: Boolean): ColorScheme? =
+    androidx.compose.runtime.remember(dark) { Dwm.accent()?.let { app.maket.ui.theme.accentScheme(it, dark) } }
 
 private val roboto: FontFamily by lazy {
     fun load(name: String, weight: FontWeight): androidx.compose.ui.text.font.Font? {
@@ -516,7 +518,18 @@ actual fun onWindowColors(background: Long, foreground: Long, dark: Boolean) {
 internal object Dwm {
     private interface Api : com.sun.jna.Library {
         fun DwmSetWindowAttribute(hwnd: com.sun.jna.Pointer, attr: Int, value: com.sun.jna.Pointer, size: Int): Int
+        fun DwmGetColorizationColor(color: com.sun.jna.ptr.IntByReference, opaque: com.sun.jna.ptr.IntByReference): Int
     }
+
+    /** The Windows accent colour (ARGB), read once. */
+    private val accentColor: Long? by lazy {
+        val a = api ?: return@lazy null
+        runCatching {
+            val c = com.sun.jna.ptr.IntByReference(); val o = com.sun.jna.ptr.IntByReference()
+            if (a.DwmGetColorizationColor(c, o) == 0) (c.value.toLong() and 0xFFFFFFL) or 0xFF000000L else null
+        }.getOrNull()
+    }
+    fun accent(): Long? = accentColor
     private val api: Api? by lazy {
         if (!System.getProperty("os.name").orEmpty().lowercase().contains("win")) null
         else runCatching { com.sun.jna.Native.load("dwmapi", Api::class.java) }.getOrNull()
@@ -550,3 +563,6 @@ internal object Dwm {
 actual fun deviceName(): String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Computer"
 
 actual fun wifiLink(on: Boolean) {}
+
+actual val resizeHorizontalPointer: androidx.compose.ui.input.pointer.PointerIcon =
+    androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR))

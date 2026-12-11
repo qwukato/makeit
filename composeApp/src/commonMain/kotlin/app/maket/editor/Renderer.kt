@@ -115,6 +115,19 @@ fun Node.displayText(): String = when (textCase) {
     else -> text
 }
 
+/** The node's own text layout, measured once per node version (the measurer's own cache holds only a few). */
+fun TextMeasurer.layoutNodeCached(node: Node): TextLayoutResult {
+    if (node.cachedLayoutBy === this) (node.cachedLayout as? TextLayoutResult)?.let { return it }
+    val r = layoutNode(node)
+    node.cachedLayout = r
+    node.cachedLayoutBy = this
+    return r
+}
+
+/** The outline in world space, built once per node version. Read-only: copy before transforming it. */
+fun Node.outlineCached(): Path =
+    (cachedOutline as? Path) ?: outline().also { cachedOutline = it }
+
 fun TextMeasurer.layoutNode(node: Node, maxWidthOverride: Float? = null): TextLayoutResult {
     // Fixed width boxes must lay out at exactly that width, otherwise centre/right alignment is lost
     val constraints = if (node.autoWidth && maxWidthOverride == null) Constraints()
@@ -153,6 +166,10 @@ class RenderEnv(
     val background: Color = Color.Transparent,
     /** World units → device pixels, so blurred layers are rendered at full resolution. */
     val pixelScale: Float = 1f,
+    /** The visible part of the world: layers wholly outside it aren't painted at all. Null = paint everything. */
+    val view: Rect? = null,
+    /** Only when some layer blurs what is behind it do painted layers need to be remembered. */
+    val trackBackdrop: Boolean = true,
 ) {
     /** Everything painted so far, in order — background blur re-paints it blurred. */
     val drawn = mutableListOf<Node>()
@@ -576,7 +593,7 @@ fun DrawScope.drawNodes(list: List<Node>, tree: Map<String?, List<Node>>, env: R
             val rest = list.subList(i + 1, list.size)
             val c = n.center()
             val clip = if (n.type == NodeType.TEXT || n.type == NodeType.GROUP || n.type == NodeType.FRAME && tree[n.id].orEmpty().isNotEmpty())
-                Path().apply { addRect(subtreeBounds(n, tree)) } else n.outline()
+                Path().apply { addRect(subtreeBounds(n, tree)) } else n.outlineCached()
             withTransform({
                 rotate(n.rotation, c)
                 clipPath(clip)
@@ -591,9 +608,33 @@ fun DrawScope.drawNodes(list: List<Node>, tree: Map<String?, List<Node>>, env: R
     }
 }
 
+/**
+ * Everything a layer can paint, in world space: its box (turned, if rotated) plus room for strokes,
+ * shadows and blur. Generous on purpose — it only decides what is certainly off screen.
+ */
+fun Node.paintBounds(): Rect {
+    val box = if (rotation == 0f) Rect(x, y, x + w, y + h) else {
+        val c = center()
+        val r = kotlin.math.hypot(w, h) / 2f
+        Rect(c.x - r, c.y - r, c.x + r, c.y + r)
+    }
+    var m = 2f
+    for (s in strokes) if (s.visible) m = max(m, s.width * 2f + 2f)
+    if (type == NodeType.LINE || type == NodeType.PATH) m += 24f // arrow heads, round caps
+    for (e in allEffects()) if (e.visible) m = max(m, e.blur * 3f + abs(e.x) + abs(e.y) + abs(e.spread) + 4f)
+    if (type == NodeType.TEXT) m += max(w, h) * 0.1f + 8f // italics and tall glyphs can spill out
+    return box.inflate(m)
+}
+
 /** Draws [node] and its subtree. [tree] maps parent id to ordered children. */
 fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEnv, parentAlpha: Float = 1f) {
     if (!node.visible) return
+    // Off screen: a leaf, or a frame that clips its children, can be skipped whole
+    val view = env.view
+    if (view != null && node.blend == app.maket.model.LayerBlend.NORMAL &&
+        (node.type != NodeType.GROUP && (node.type != NodeType.FRAME || node.clip)) &&
+        !node.paintBounds().overlaps(view)
+    ) return
     val alpha = (parentAlpha * node.opacity).coerceIn(0f, 1f)
     if (alpha <= 0.001f) return
     val fx = node.allEffects()
@@ -612,7 +653,7 @@ fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEn
             c.restore()
         }
     } else body()
-    if (!env.inBackdrop && node.type != NodeType.GROUP && node.type != NodeType.FRAME) env.drawn += node
+    if (env.trackBackdrop && !env.inBackdrop && node.type != NodeType.GROUP && node.type != NodeType.FRAME) env.drawn += node
 }
 
 private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>, tree: Map<String?, List<Node>>, env: RenderEnv, alpha: Float) {
@@ -622,7 +663,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
             drawNodes(tree[node.id].orEmpty(), tree, env, alpha)
         }
         NodeType.FRAME -> {
-            val path = node.outline()
+            val path = node.outlineCached()
             drawBackgroundBlur(node, path, fx, tree, env)
             rotate(node.rotation, c) {
                 drawDropShadows(node, fx, alpha)
@@ -631,7 +672,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                 drawInnerShadows(node, path, fx, alpha)
             }
             // The frame's own paint is part of what children with background blur see
-            if (!env.inBackdrop) env.drawn += node.copy(id = node.id + "#fill", effects = emptyList(), shadow = null, strokes = emptyList())
+            if (env.trackBackdrop && !env.inBackdrop) env.drawn += node.copy(id = node.id + "#fill", effects = emptyList(), shadow = null, strokes = emptyList())
             val kids = tree[node.id].orEmpty()
             if (kids.isNotEmpty()) {
                 if (node.clip) {
@@ -653,7 +694,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
         NodeType.TEXT -> {
             if (node.id == env.hiddenTextId) return
             rotate(node.rotation, c) { scale(if (node.flipX) -1f else 1f, if (node.flipY) -1f else 1f, c) {
-                val layout = env.measurer.layoutNode(node)
+                val layout = env.measurer.layoutNodeCached(node)
                 val tl = Offset(node.x, node.y)
                 val sh = fx.firstOrNull { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }?.let {
                     // The mirror would flip the shadow too; keep it falling the same way as everywhere else
@@ -693,7 +734,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
             } }
         }
         NodeType.IMAGE -> {
-            val path = node.outline()
+            val path = node.outlineCached()
             drawBackgroundBlur(node, path, fx, tree, env)
             rotate(node.rotation, c) {
                 drawDropShadows(node, fx, alpha)
@@ -704,7 +745,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
             }
         }
         else -> {
-            val path = node.outline()
+            val path = node.outlineCached()
             drawBackgroundBlur(node, path, fx, tree, env)
             rotate(node.rotation, c) {
                 drawDropShadows(node, fx, alpha)
@@ -720,7 +761,7 @@ fun buildTree(nodes: List<Node>): Map<String?, List<Node>> = nodes.groupBy { it.
 fun fitTextNodes(list: List<Node>, m: TextMeasurer): List<Node> = list.map { n ->
     if (n.type != NodeType.TEXT) n
     else {
-        val r = m.layoutNode(n)
+        val r = m.layoutNodeCached(n)
         val nw = if (n.autoWidth) r.size.width.toFloat() else n.w
         val nh = r.size.height.toFloat()
         if (nw != n.w || nh != n.h) n.copy(w = nw, h = nh) else n

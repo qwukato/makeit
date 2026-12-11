@@ -140,6 +140,18 @@ android {
 compose.desktop {
     application {
         mainClass = "app.maket.MainKt"
+        // A leaner JVM: the heap gives unused memory back to Windows while idle, strings are de-duplicated,
+        // and the JIT's code cache is capped. Nothing about how the app looks changes.
+        jvmArgs += listOf(
+            "-XX:+UseG1GC",
+            "-XX:G1PeriodicGCInterval=8000",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=25",
+            "-XX:+UseStringDeduplication",
+            "-XX:ReservedCodeCacheSize=96m",
+            "-XX:MaxMetaspaceSize=192m",
+            "-Xss1m",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
             packageName = "Noderaft"

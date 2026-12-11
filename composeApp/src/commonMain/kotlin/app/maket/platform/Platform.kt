@@ -168,3 +168,6 @@ expect fun wifiLink(on: Boolean)
 object WindowKeys {
     var handler: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null
 }
+
+/** The ↔ cursor for dragging panel edges (desktop). */
+expect val resizeHorizontalPointer: androidx.compose.ui.input.pointer.PointerIcon

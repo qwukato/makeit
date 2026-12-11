@@ -230,9 +230,39 @@ data class Node(
     val blend: LayerBlend = LayerBlend.NORMAL,
     // Auto layout (frames)
     val layout: AutoLayout? = null,
+    /** Prototype: what happens when this layer is tapped (or held) in Play mode. */
+    val reaction: Reaction? = null,
 ) {
     val isContainer: Boolean get() = type == NodeType.FRAME || type == NodeType.GROUP
+
+    // Render caches. A node never changes (every edit makes a copy), so what is worked out once for it
+    // stays right; they are not saved and take no part in equals / copy.
+    @kotlinx.serialization.Transient internal var cachedOutline: Any? = null
+    @kotlinx.serialization.Transient internal var cachedLayout: Any? = null
+    @kotlinx.serialization.Transient internal var cachedLayoutBy: Any? = null
+    @kotlinx.serialization.Transient internal var cachedFx: Any? = null
 }
+
+/** Prototype (Play mode) — Figma's interactions, kept simple. */
+@Serializable
+enum class ProtoTrigger { TAP, LONG_PRESS }
+
+@Serializable
+enum class ProtoAction { NAVIGATE, BACK, TOGGLE_LAYER, OPEN_URL }
+
+@Serializable
+enum class ProtoAnim { INSTANT, DISSOLVE, SLIDE_LEFT, SLIDE_UP, PUSH, SCALE }
+
+@Serializable
+data class Reaction(
+    val trigger: ProtoTrigger = ProtoTrigger.TAP,
+    val action: ProtoAction = ProtoAction.NAVIGATE,
+    /** Frame to open (NAVIGATE) or layer to show / hide (TOGGLE_LAYER). */
+    val target: String? = null,
+    val url: String = "",
+    val anim: ProtoAnim = ProtoAnim.SLIDE_LEFT,
+    val duration: Int = 300,
+)
 
 @Serializable
 data class Page(

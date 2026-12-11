@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import app.maket.ui.components.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -225,7 +225,7 @@ fun InsertSheet(state: EditorState, onInsertImage: () -> Unit, onImportSvg: () -
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(popular, key = { it.key }) { item ->
-                    val nodes = remember(item.key) { fitTextNodes(item.build(Offset.Zero), measurer).normalized() }
+                    val nodes = remember(item.key, DesignColors.roles) { fitTextNodes(item.build(Offset.Zero).themed(), measurer).normalized() }
                     MiniComponent(item.title(), nodes, measurer) { done { state.insertLibraryItem(item) } }
                 }
             }

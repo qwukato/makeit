@@ -1,5 +1,11 @@
 package app.maket.editor
 
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import androidx.compose.material.icons.outlined.Search
 import app.maket.model.TextAlignment
 import androidx.compose.runtime.SideEffect
@@ -200,6 +206,9 @@ fun EditorScreen(
     var renamingDoc by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(true) }
+    // Side panel widths (desktop): dragged live by their edges, remembered between sessions
+    var layersW by remember { mutableStateOf(settings.layersWidth) }
+    var propsW by remember { mutableStateOf(settings.propertiesWidth) }
     var inserting by remember { mutableStateOf(false) }
     var actionSheet by remember { mutableStateOf(false) }
 
@@ -280,7 +289,7 @@ fun EditorScreen(
     }
 
     if (state.presenting) {
-        PresentScreen(state) { state.presenting = false }
+        PlayScreen(state) { state.presenting = false }
         return
     }
 
@@ -331,14 +340,18 @@ fun EditorScreen(
         val content: @Composable () -> Unit = {
             Row(Modifier.fillMaxSize().imePadding()) {
                 if (expanded && showLayersPanel) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(272.dp).fillMaxHeight()) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(layersW.dp).fillMaxHeight()) {
                         Column(Modifier.statusBarsPadding()) {
                             // The floating top bar lives over the canvas, not here: just a small gap
                             Spacer(Modifier.height(12.dp))
                             LayersPanel(state, Modifier.fillMaxSize())
                         }
                     }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    PanelSplitter(
+                        onDrag = { dx -> layersW = (layersW + dx).coerceIn(200f, 520f) },
+                        onDone = { onSettingsChange(settings.copy(layersWidth = layersW)) },
+                        onReset = { layersW = 272f; onSettingsChange(settings.copy(layersWidth = 272f)) },
+                    )
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     EditorCanvas(state, Modifier.fillMaxSize(), onCanvasFocus = onCanvasFocus, contextMenu = menu)
@@ -509,8 +522,12 @@ fun EditorScreen(
                     }
                 }
                 if (expanded) {
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(320.dp).fillMaxHeight()) {
+                    PanelSplitter(
+                        onDrag = { dx -> propsW = (propsW - dx).coerceIn(260f, 560f) },
+                        onDone = { onSettingsChange(settings.copy(propertiesWidth = propsW)) },
+                        onReset = { propsW = 320f; onSettingsChange(settings.copy(propertiesWidth = 320f)) },
+                    )
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(propsW.dp).fillMaxHeight()) {
                         DesignPanel(state, compact = false, modifier = Modifier.fillMaxSize().statusBarsPadding())
                     }
                 }
@@ -614,7 +631,7 @@ private fun FloatingTopBar(
                 listOfNotNull(
                     app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.Undo, tr("Undo", "Отменить"), enabled = state.canUndo, onClick = { state.undo() }),
                     app.maket.ui.components.ConnectedIcon(Icons.AutoMirrored.Outlined.Redo, tr("Redo", "Повторить"), enabled = state.canRedo, onClick = { state.redo() }),
-                    if (expanded) app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = { state.finishTextEditing(); state.presenting = true }) else null,
+                    if (expanded) app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Play", "Запустить"), onClick = { state.finishTextEditing(); state.presenting = true }) else null,
                 ),
                 height = 44.dp, fill = false, itemWidth = 48.dp,
             )
@@ -637,7 +654,7 @@ private fun FloatingTopBar(
                     app.maket.ui.components.DragMenuScope(slide) {
                     Column(Modifier.width(272.dp)) {
                         app.maket.ui.components.ConnectedIcons(listOf(
-                            app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Present", "Презентация"), onClick = act { state.finishTextEditing(); state.presenting = true }),
+                            app.maket.ui.components.ConnectedIcon(Icons.Outlined.PlayArrow, tr("Play", "Запустить"), onClick = act { state.finishTextEditing(); state.presenting = true }),
                             app.maket.ui.components.ConnectedIcon(Icons.Outlined.Edit, tr("Rename", "Переименовать"), onClick = act { onRename() }),
                             app.maket.ui.components.ConnectedIcon(MaketIcons.Image, tr("Place image", "Картинка"), onClick = act { onInsertImage() }),
                             app.maket.ui.components.ConnectedIcon(MaketIcons.Size, tr("Zoom to fit", "Показать всё"), onClick = act { state.zoomToFit() }),
@@ -695,7 +712,7 @@ private fun FrameStrip(state: EditorState) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val fs by androidx.compose.animation.core.animateFloatAsState(if (listState.canScrollBackward) 1f else 0f, Motion.effects(), label = "fs")
     val fe by androidx.compose.animation.core.animateFloatAsState(if (listState.canScrollForward) 1f else 0f, Motion.effects(), label = "fe")
-    androidx.compose.foundation.lazy.LazyRow(
+    app.maket.ui.components.LazyRow(
         state = listState,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1174,6 +1191,7 @@ private fun handleShortcut(state: EditorState, e: KeyEvent, insertImage: () -> U
             Key.S -> state.toast(tr("Saved — Noderaft saves by itself", "Сохранено — Noderaft сохраняет сам"))
             Key.B -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("bold") { n -> if (n.type == NodeType.TEXT) n.copy(fontWeight = if (n.fontWeight >= 600) 400 else 700) else n } else return false
             Key.Slash, Key.P -> state.quickActionsOpen = true
+            Key.Enter -> if (alt) { state.finishTextEditing(); state.presenting = true } else return false
             Key.I -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("italic") { n -> if (n.type == NodeType.TEXT) n.copy(italic = !n.italic) else n } else insertImage()
             Key.U -> if (state.selectedNodes.any { it.type == NodeType.TEXT }) state.updateSelected("underline") { n -> if (n.type == NodeType.TEXT) n.copy(textDecoration = n.textDecoration xor 1) else n } else return false
             Key.Period, Key.Comma -> if (shift && state.selectedNodes.any { it.type == NodeType.TEXT }) {
@@ -1491,5 +1509,43 @@ private fun VersionsSheet(state: EditorState, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+/**
+ * The line between a side panel and the canvas. It looks like the usual divider, but its edge can be
+ * dragged to make the panel wider or narrower (double click: back to the default width).
+ */
+@Composable
+private fun PanelSplitter(onDrag: (Float) -> Unit, onDone: () -> Unit, onReset: () -> Unit) {
+    val density = LocalDensity.current
+    var hot by remember { mutableStateOf(false) }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val colors = MaterialTheme.colorScheme
+    val lineColor by androidx.compose.animation.animateColorAsState(
+        if (hot || hovered) colors.primary else colors.outlineVariant, label = "splitter",
+    )
+    Box(Modifier.fillMaxHeight().width(1.dp).zIndex(2f)) {
+        Box(Modifier.fillMaxHeight().width(if (hot || hovered) 2.dp else 1.dp).align(Alignment.Center).background(lineColor))
+        Box(
+            Modifier.fillMaxHeight().requiredWidth(10.dp).align(Alignment.Center)
+                .hoverable(interaction)
+                .pointerHoverIcon(app.maket.platform.resizeHorizontalPointer)
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { onReset() })
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { hot = true },
+                        onDragEnd = { hot = false; onDone() },
+                        onDragCancel = { hot = false; onDone() },
+                    ) { ch, dx ->
+                        ch.consume()
+                        onDrag(with(density) { dx.toDp().value })
+                    }
+                },
+        )
     }
 }

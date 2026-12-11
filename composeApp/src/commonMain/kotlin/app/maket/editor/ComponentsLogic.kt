@@ -30,7 +30,7 @@ fun List<Node>.withFreshIds(newParent: String?): List<Node> {
 /** Places ready-made nodes (top-left at 0,0) at the centre of the view, inside the frame under it if any. */
 fun EditorState.insertNodes(raw: List<Node>, name: String? = null, libKey: String? = null, libProps: Map<String, String> = emptyMap()) {
     if (raw.isEmpty()) return
-    val prepared = fitTexts(raw).normalized()
+    val prepared = fitTexts(raw.themed()).normalized()
     val roots = prepared.filter { r -> prepared.none { it.id == r.parentId } }
     val b = unionBounds(roots) ?: return
     val center = toWorld(canvasCenter())
@@ -105,7 +105,7 @@ fun EditorState.switchVariant(rootId: String, item: LibItem) {
     val root = nodeMap[rootId] ?: return
     val ids = setOf(rootId) + nodes.descendantIds(rootId)
     val oldTexts = nodes.filter { it.id in ids && it.type == NodeType.TEXT }.map { it.text }
-    val built = item.build(Offset(root.x, root.y))
+    val built = item.build(Offset(root.x, root.y)).themed()
     var ti = 0
     val withTexts = built.map { n ->
         if (n.type == NodeType.TEXT && ti < oldTexts.size) n.copy(text = oldTexts[ti++]) else n
@@ -134,7 +134,7 @@ fun EditorState.swapIcon(iconId: String) {
 fun EditorState.setComponentProps(rootId: String, comp: ParamComponent, props: Map<String, String>, coalesceKey: String?) {
     val root = nodeMap[rootId] ?: return
     val ids = setOf(rootId) + nodes.descendantIds(rootId)
-    val built = comp.build(Offset(root.x, root.y), props.filterKeys { !it.startsWith("_") })
+    val built = comp.build(Offset(root.x, root.y), props.filterKeys { !it.startsWith("_") }).themed()
     val rootNew = built.first { r -> built.none { it.id == r.parentId } }
     var adjusted = built.map {
         if (it.id == rootNew.id) it.copy(
