@@ -647,7 +647,7 @@ private fun Modifier.rightClickInput(action: (androidx.compose.ui.geometry.Offse
 
 /** Turns vertical wheel steps over a horizontal list into a smooth horizontal glide. */
 fun Modifier.wheelHorizontal(state: androidx.compose.foundation.gestures.ScrollableState): Modifier =
-    if (!app.maket.platform.isDesktopPlatform) this else androidx.compose.ui.composed {
+    if (!app.maket.platform.isDesktopPlatform) this else this.composed {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val pending = androidx.compose.runtime.remember { floatArrayOf(0f) }
         val job = androidx.compose.runtime.remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
