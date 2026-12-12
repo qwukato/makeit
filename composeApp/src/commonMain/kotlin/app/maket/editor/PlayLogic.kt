@@ -112,7 +112,7 @@ private val passiveKeys = setOf("p-progress", "p-loading", "divider")
 /** Components that are pressable as a whole (a button, a chip, a card, a field). */
 private val wholeKeys = setOf(
     "p-button", "p-icon-button", "p-fab", "p-chip", "p-card", "p-checkbox", "p-switch", "p-text-field",
-    "search", "tf-error", "banner", "snackbar",
+    "search", "tf-error", "banner",
 )
 
 private val M3_TEXT_BUTTON_NAMES = setOf("Action", "Confirm", "Cancel", "Undo", "Button")
@@ -153,9 +153,17 @@ fun playHit(nodes: List<Node>, frameId: String, w: Offset): PlayHit? {
     val chain = hitChain(nodes, frameId, w)
     if (chain.isEmpty()) return null
     val tree = buildTree(nodes)
-    val root = chain.lastOrNull { it.libKey != null }
     val reactive = chain.firstOrNull { it.reaction != null }
-    val hit = resolveHit(nodes, tree, chain, root, reactive, w) ?: return null
+    // A component placed inside another (a switch in a sheet): the innermost one that reacts here
+    val roots = chain.filter { it.libKey != null }
+    var hit: PlayHit? = null
+    for (r in roots) {
+        val h = resolveHit(nodes, tree, chain, r, reactive, w) ?: continue
+        if (hit == null) hit = h
+        if (h.feedback) { hit = h; break }
+    }
+    if (roots.isEmpty()) hit = resolveHit(nodes, tree, chain, null, reactive, w)
+    if (hit == null) return null
     // The interaction that a tap runs: the part's own or the nearest one above it
     val from = chain.indexOfFirst { it.id == hit.unit.id }.coerceAtLeast(0)
     hit.reaction = chain.drop(from).firstOrNull { it.reaction != null }?.reaction ?: reactive?.reaction
@@ -230,7 +238,7 @@ private fun componentHit(nodes: List<Node>, tree: Map<String?, List<Node>>, chai
     }
     val below = chain.takeWhile { it.id != root.id }
     // Buttons, chips, switches, fields: pressed as a whole wherever the finger lands
-    if (key in wholeKeys && key != "p-card" && key != "search" && key != "snackbar" && key != "banner") {
+    if (key in wholeKeys && key != "p-card" && key != "search" && key != "banner") {
         val c = if (root.hasShape()) root else tree[root.id].orEmpty().filter { (it.type == NodeType.FRAME || it.type == NodeType.RECT) && it.hasShape() && it.w >= root.w * 0.5f }.maxByOrNull { it.w * it.h }
         return PlayHit(root, root, c, emptyList())
     }
@@ -599,7 +607,7 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
             val chevron = (listOf(unit) + subtree(nodes, unit)).lastOrNull { it.type == NodeType.PATH && (it.name.contains("Expand") || it.name.contains("Arrow") || it.name.contains("Keyboard")) }
             if (chevron != null) return TapOutcome(nodes.map { if (it.id == chevron.id) it.copy(rotation = if (it.rotation == 0f) 180f else 0f) else it }, consumed = true)
         }
-        "snackbar", "dialog", "banner", "tooltip" -> if (root != null && (unit.id != root.id || key == "snackbar" || key == "banner")) {
+        "snackbar", "dialog", "banner", "tooltip" -> if (root != null && (unit.id != root.id || key == "banner")) {
             // Its action dismisses it
             return TapOutcome(nodes.map { if (it.id == root.id) it.copy(visible = false) else it }, consumed = true)
         }
