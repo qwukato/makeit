@@ -517,7 +517,9 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
         fun walk(n: Node, path: String) {
             m[path] = n
             val seen = HashMap<String, Int>()
-            tree[n.id].orEmpty().forEach { c -> val i = seen.getOrElse(c.name) { 0 }; seen[c.name] = i + 1; walk(c, "$path\u0001${c.name}#$i") }
+            // Parts match by kind and order (the 1st icon, the 2nd text…), not by name: items carry
+            // different icons ("Icon / Home", "Icon / Star") that are still the same part
+            tree[n.id].orEmpty().forEach { c -> val k = c.type.name; val i = seen.getOrElse(k) { 0 }; seen[k] = i + 1; walk(c, "$path\u0001$k#$i") }
         }
         walk(root, "")
         m
@@ -729,11 +731,14 @@ private fun tapDate(nodes: List<Node>, root: Node, unit: Node): List<Node> {
     val curIsToday = today != null && dist(today.box().center, cur.box().center) < 6f
     val cc = unit.box().center
     val head = nodes.firstOrNull { it.parentId == root.id && it.name == "Headline" }
-    val col = ((unit.x - root.x - 12f) / 44f).let { kotlin.math.round(it).toInt() }.coerceIn(0, 6)
+    // The weekday follows from the one shown now: as many days on as the columns moved
+    fun col(n: Node) = ((n.x - root.x - 12f) / 44f).let { kotlin.math.round(it).toInt() }
     val ru = head?.text?.contains("авг") == true
+    val names = if (ru) listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс") else listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    val wd0 = names.indexOfFirst { head?.text?.startsWith(it) == true }.coerceAtLeast(0)
+    val wd = ((wd0 + col(unit) - col(cur)) % 7 + 7) % 7
     val day = unit.text.trim()
-    val headText = if (ru) listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")[col] + ", $day авг."
-    else listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[col] + ", Aug $day"
+    val headText = if (ru) names[wd] + ", $day авг." else names[wd] + ", Aug $day"
     return nodes.map { n ->
         when (n.id) {
             dot.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
