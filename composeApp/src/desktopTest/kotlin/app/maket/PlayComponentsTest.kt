@@ -35,9 +35,9 @@ import app.maket.editor.buildTree
 import app.maket.editor.drawNodes
 import app.maket.editor.fitTextNodes
 import app.maket.editor.playHit
-import app.maket.editor.pressScaleFor
+import app.maket.editor.squishOf
+import app.maket.editor.drawStateLayer
 import app.maket.editor.pressedLook
-import app.maket.editor.stateLayerRect
 import app.maket.editor.tapComponent
 import app.maket.editor.startProps
 import app.maket.model.Node
@@ -74,6 +74,8 @@ class PlayComponentsTest {
         "side-sheet" to (0.86f to 0.44f), "snackbar" to (0.85f to 0.5f), "dialog" to (0.8f to 0.82f),
         "chip-input" to (0.9f to 0.5f), "topbar" to (0.08f to 0.5f), "icon-buttons" to (0.38f to 0.5f),
         "bottom-app-bar" to (0.3f to 0.5f), "list" to (0.5f to 0.5f),
+        "time-picker" to (0.79f to 0.667f), "badges" to (0.22f to 0.6f), "m3e-search-app-bar" to (0.45f to 0.5f),
+        "tooltip" to (0.2f to 0.85f), "card-elevated" to (0.15f to 0.9f), "card-outlined" to (0.5f to 0.3f), "m3e-carousel" to (0.75f to 0.5f),
     )
 
     @Test
@@ -112,11 +114,12 @@ class PlayComponentsTest {
                                     val n1 = after1?.nodes ?: nodes0
                                     val hit2 = playHit(n1, frame.id, w)
                                     val n2 = hit2?.let { tapComponent(n1, it, w, fit).nodes } ?: n1
+                                    val hit2s = "unit2=${hit2?.unit?.name ?: "-"} items2=${hit2?.items?.size ?: 0}"
                                     fun sig(l: List<Node>) = l.filter { it.visible }.joinToString { "${it.x.toInt()},${it.y.toInt()},${it.w.toInt()},${it.fills.map { f -> f.color }},${it.strokes.map { s -> s.color }},${it.rotation}" }
                                     val changed = sig(n1) != sig(nodes0)
                                     report.appendLine(
                                         "${item.key.padEnd(30)} unit=${hit?.unit?.name ?: "-"} items=${hit?.items?.size ?: 0} container=${hit?.container?.name ?: "-"} " +
-                                            "changed=$changed back=${after1?.back} edit=${after1?.edit != null} consumed=${after1?.consumed}"
+                                            "changed=$changed back=${after1?.back} edit=${after1?.edit != null} consumed=${after1?.consumed} feedback=${hit?.feedback} $hit2s"
                                     )
                                     listOf(nodes0 to null, pressed to hit, n1 to null, n2 to null) to Pair(frame, w)
                                 }
@@ -131,17 +134,13 @@ class PlayComponentsTest {
                                             Canvas(Modifier.fillMaxSize().background(Color(0xFFEDE7F3)).border(1.dp, Color(0xFFD0C8DA))) {
                                                 val k = minOf(2f, (size.width - 8f) / frame.w, (size.height - 8f) / frame.h)
                                                 val tree = buildTree(list)
-                                                val scales = if (h != null) mapOf(h.unit.id to pressScaleFor(h)) else emptyMap()
+                                                val sq = h?.let { squishOf(list, it) }
+                                                val scales = if (sq != null) mapOf(sq) else emptyMap()
                                                 val env = RenderEnv(m, emptyMap(), cache, pixelScale = k, scales = scales)
                                                 translate((size.width - frame.w * k) / 2f, (size.height - frame.h * k) / 2f) {
                                                     scale(k, k, Offset.Zero) {
                                                         drawNodes(tree[null].orEmpty(), tree, env)
-                                                        if (h != null) {
-                                                            val (r, rad) = stateLayerRect(list, h)
-                                                            clipPath(Path().apply { addRoundRect(RoundRect(r, CornerRadius(rad, rad))) }) {
-                                                                drawRect(Color.Black.copy(alpha = 0.12f), r.topLeft, r.size)
-                                                            }
-                                                        }
+                                                        if (h != null) drawStateLayer(list, h, 0.12f, sq)
                                                         if (i == 0) drawCircle(Color(0xFFE91E63), 4f / k, tapW)
                                                     }
                                                 }

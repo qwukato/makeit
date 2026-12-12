@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -412,11 +414,11 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     fun placement(f: Node, size: Size): Placement {
         val k = (size.minDimension / 900f).coerceIn(0.8f, 2.5f)
         val pad = 24f * k
-        val top = 76f * k
+        val bottom = 96f * k
         val vw = size.width - pad * 2
-        val vh = size.height - top - pad * 2
+        val vh = size.height - bottom - pad * 2
         val s = min(vw / f.w.coerceAtLeast(1f), vh / f.h.coerceAtLeast(1f)).coerceAtMost(4f)
-        return Placement(s, (size.width - f.w * s) / 2f, top + pad + (vh - f.h * s) / 2f)
+        return Placement(s, (size.width - f.w * s) / 2f, pad + (vh - f.h * s) / 2f)
     }
 
     /** Everything as drawn this frame: glides, spinning indicators and the pressed look. */
@@ -521,7 +523,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                                 if (pressHit === hit) pressHit = null
                             }
                             scope.launch { delay(90); rippleAlpha.animateTo(0f, tween(320)) }
-                            if (long || (moved && !slider)) return@awaitEachGesture
+                            if (long || moved) return@awaitEachGesture
                             Haptics.play(Haptic.CLICK)
                             val out = tapComponent(nodesNow.value, hit, w0, ::fit)
                             if (out.nodes !== nodesNow.value) change(out.nodes)
@@ -536,8 +538,9 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                 val base = shown()
                 val tree = buildTree(base)
                 val ph = pressHit
-                val squish = if (ph != null) 1f - (1f - pressScaleFor(ph)) * pressProg.value else 1f
-                val env = RenderEnv(measurer, state.document.images, state.imageCache, scales = if (ph != null && squish != 1f) mapOf(ph.unit.id to squish) else emptyMap())
+                val sq0 = ph?.let { squishOf(base, it) }
+                val sq = sq0?.let { (id, k) -> id to (1f - (1f - k) * pressProg.value) }
+                val env = RenderEnv(measurer, state.document.images, state.imageCache, scales = if (sq != null && sq.second != 1f) mapOf(sq) else emptyMap())
                 val tr0 = trans
                 if (tr0 == null) {
                     val f = base.firstOrNull { it.id == current } ?: return@Canvas
@@ -546,22 +549,11 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                     // Feedback on the current frame: hover and press state layers, ripple, hotspot flash
                     withTransform({ translate(pl.ox, pl.oy); scale(pl.s, pl.s, Offset.Zero); translate(-f.x, -f.y) }) {
                         fun layer(h: PlayHit, alpha: Float, ripple: Boolean) {
-                            val (r, rad) = stateLayerRect(base, h)
-                            val tint = stateColor(base.firstOrNull { it.id == (h.container ?: h.unit).id } ?: h.unit)
-                            val k = if (ph != null && h.unit.id == ph.unit.id) squish else 1f
-                            val unitNow = base.firstOrNull { it.id == h.unit.id } ?: h.unit
-                            withTransform({ if (k != 1f) scale(k, k, unitNow.center()) }) {
-                                val path = androidx.compose.ui.graphics.Path().apply {
-                                    addRoundRect(androidx.compose.ui.geometry.RoundRect(r, androidx.compose.ui.geometry.CornerRadius(rad, rad)))
-                                }
-                                clipPath(path) {
-                                    drawRect(tint.copy(alpha = alpha), r.topLeft, r.size)
-                                    if (ripple) drawCircle(tint.copy(alpha = 0.12f * rippleAlpha.value), radius = max(r.width, r.height) * 1.2f * rippleGrow.value, center = rippleAt)
-                                }
-                            }
+                            drawStateLayer(base, h, alpha, if (ph != null && h.unit.id == ph.unit.id) sq else null,
+                                ripple = if (ripple) rippleAt else null, rippleGrow = rippleGrow.value, rippleAlpha = rippleAlpha.value)
                         }
                         val hh = hoverHit
-                        if (ph != null && (rippleAlpha.value > 0.01f || pressProg.value > 0.01f)) layer(ph, 0.10f * max(rippleAlpha.value, pressProg.value.coerceIn(0f, 1f)), ripple = true)
+                        if (ph != null && (rippleAlpha.value > 0.01f || pressProg.value > 0.01f)) layer(ph, 0.10f * pressProg.value.coerceIn(0f, 1f), ripple = true)
                         else if (hh != null) layer(hh, 0.08f, ripple = false)
                         val fl = max(flash.value, if (showHotspots) 1f else 0f)
                         if (fl > 0.01f) {
@@ -643,93 +635,115 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
         PlayControls(
             frames = frames, current = current, name = nodes.firstOrNull { it.id == current }?.name.orEmpty(),
             canBack = stack.size > 1, showHotspots = showHotspots, framesMenu = framesMenu,
-            onFramesMenu = { framesMenu = it }, onClose = onClose, onBack = { back() },
+            onFramesMenu = { framesMenu = it }, onClose = onClose, onPrev = { if (stack.size > 1) back() else step(-1) },
             onPick = { id -> if (id != current) navigate(id, ProtoAnim.DISSOLVE, 240, forward = true) },
             onNext = { step(1) }, onHotspots = { showHotspots = !showHotspots }, onRestart = { restart() },
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
 
 /**
- * The floating controls of Play mode: stop, back, the frame you're on (tap for every frame),
- * next, "show what can be pressed" and restart — one compact pill at the top.
+ * The floating controls of Play mode, an M3 Expressive floating toolbar at the bottom (where the thumb
+ * is): stop, previous (or back), the frame you're on (tap for every frame), next, "show what can be
+ * pressed" and restart.
  */
 @Composable
 private fun PlayControls(
     frames: List<Node>, current: String?, name: String, canBack: Boolean, showHotspots: Boolean, framesMenu: Boolean,
-    onFramesMenu: (Boolean) -> Unit, onClose: () -> Unit, onBack: () -> Unit, onPick: (String) -> Unit,
+    onFramesMenu: (Boolean) -> Unit, onClose: () -> Unit, onPrev: () -> Unit, onPick: (String) -> Unit,
     onNext: () -> Unit, onHotspots: () -> Unit, onRestart: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 8.dp,
-        modifier = modifier.safeDrawingPadding().padding(top = 12.dp),
+    val idx = frames.indexOfFirst { it.id == current }
+    Row(
+        modifier.safeDrawingPadding().padding(bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tip(tr("Stop · Esc", "Остановить · Esc")) {
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Stop", "Остановить")) }
+        // Stop: its own round button, apart from the toolbar
+        Tip(tr("Stop · Esc", "Остановить · Esc")) {
+            Surface(onClick = onClose, shape = CircleShape, color = colors.primaryContainer, shadowElevation = 6.dp, modifier = Modifier.size(56.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, tr("Stop", "Остановить"), tint = colors.onPrimaryContainer) }
             }
-            AnimatedVisibility(canBack, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-                Tip(tr("Back · Backspace", "Назад · Backspace")) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+        }
+        Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
+            Row(Modifier.height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tip(if (canBack) tr("Back · ←", "Назад · ←") else tr("Previous frame · ←", "Предыдущий фрейм · ←")) {
+                    IconButton(onClick = onPrev, enabled = canBack || idx > 0) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
                 }
-            }
-            Box {
-                val idx = frames.indexOfFirst { it.id == current }
-                Row(
-                    Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(colors.secondaryContainer)
-                        .clickable { onFramesMenu(true) }.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(name.ifEmpty { "—" }, style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (frames.size > 1 && idx >= 0) Text("  ${idx + 1}/${frames.size}", style = MaterialTheme.typography.labelMedium, color = colors.onSecondaryContainer.copy(alpha = 0.7f))
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
-                }
-                DropdownMenu(framesMenu, { onFramesMenu(false) }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
-                    frames.forEachIndexed { i, item ->
-                        val on = item.id == current
-                        Row(
-                            Modifier.widthIn(min = 240.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
-                                .background(if (on) colors.secondaryContainer else Color.Transparent)
-                                .clickable { onFramesMenu(false); onPick(item.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(24.dp))
-                            Text(item.name, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    Row(
+                        Modifier.widthIn(min = 120.dp, max = 280.dp).height(48.dp).clip(CircleShape).background(colors.secondaryContainer)
+                            .clickable { onFramesMenu(true) }.padding(start = 18.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text(name.ifEmpty { "—" }, style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (frames.size > 1 && idx >= 0) Text(
+                                tr("Frame ${idx + 1} of ${frames.size}", "Фрейм ${idx + 1} из ${frames.size}"),
+                                style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer.copy(alpha = 0.72f), maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
+                    }
+                    DropdownMenu(framesMenu, { onFramesMenu(false) }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                        frames.forEachIndexed { i, item ->
+                            val on = item.id == current
+                            Row(
+                                Modifier.widthIn(min = 240.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(if (on) colors.secondaryContainer else Color.Transparent)
+                                    .clickable { onFramesMenu(false); onPick(item.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(24.dp))
+                                Text(item.name, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
-            }
-            Spacer(Modifier.width(4.dp))
-            Tip(tr("Next frame · →", "Следующий фрейм · →")) {
-                IconButton(onClick = onNext, enabled = frames.indexOfFirst { it.id == current } < frames.size - 1) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Next", "Дальше"))
+                Tip(tr("Next frame · →", "Следующий фрейм · →")) {
+                    IconButton(onClick = onNext, enabled = idx < frames.size - 1) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Next", "Дальше")) }
                 }
-            }
-            Tip(tr("Show what can be pressed · H", "Показать, что можно нажать · H")) {
-                IconButton(onClick = onHotspots) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(if (showHotspots) colors.primary else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.onPrimary else colors.onSurfaceVariant) }
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(colors.outlineVariant))
+                Tip(tr("Show what can be pressed · H", "Показать, что можно нажать · H")) {
+                    IconButton(onClick = onHotspots) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(if (showHotspots) colors.primary else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.onPrimary else colors.onSurfaceVariant) }
+                    }
                 }
-            }
-            Tip(tr("Restart · R", "Заново · R")) {
-                IconButton(onClick = onRestart) { Icon(Icons.Outlined.Replay, tr("Restart", "Заново")) }
+                Tip(tr("Restart · R", "Заново · R")) {
+                    IconButton(onClick = onRestart) { Icon(Icons.Outlined.Replay, tr("Restart", "Заново")) }
+                }
             }
         }
     }
 }
 
-/** Ripple / hover colour: white on dark fills, black on light ones (M3 state layers). */
-private fun stateColor(n: Node): Color {
-    val c = n.fills.firstOrNull { it.visible }?.color ?: return Color.Black
-    val r = ((c shr 16) and 0xFF) / 255f
-    val g = ((c shr 8) and 0xFF) / 255f
-    val b = (c and 0xFF) / 255f
-    return if (0.299f * r + 0.587f * g + 0.114f * b < 0.5f) Color.White else Color.Black
+/**
+ * The M3 state layer of [hit] in world coordinates: the part's own shape tinted with its content colour
+ * (a label's, an icon's), squished along with it, with the ripple spreading inside from the finger.
+ */
+internal fun DrawScope.drawStateLayer(
+    nodes: List<Node>, hit: PlayHit, alpha: Float, squish: Pair<String, Float>?,
+    ripple: Offset? = null, rippleGrow: Float = 0f, rippleAlpha: Float = 0f,
+) {
+    val sl = stateLayer(nodes, hit) ?: return
+    val tint = Color(sl.color)
+    val k = squish?.second ?: 1f
+    val c = squish?.let { (id, _) -> nodes.firstOrNull { it.id == id }?.center() }
+    withTransform({ if (k != 1f && c != null) scale(k, k, c) }) {
+        clipPath(sl.shape) {
+            if (alpha > 0.001f) drawPath(sl.shape, tint.copy(alpha = alpha))
+            if (ripple != null && rippleAlpha > 0.01f) {
+                val b = sl.shape.getBounds()
+                drawCircle(tint.copy(alpha = 0.12f * rippleAlpha), radius = max(b.width, b.height) * 1.1f * rippleGrow, center = ripple)
+            }
+        }
+    }
 }
 
 /** One frame at its place on screen, optionally moved / scaled / faded for a transition. */

@@ -1,10 +1,14 @@
 package app.maket.editor
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import app.maket.model.Fill
 import app.maket.model.Node
 import app.maket.model.NodeType
+import app.maket.model.Pt
 import app.maket.model.StrokeStyle
 import app.maket.model.bounds
 import app.maket.model.descendantIds
@@ -34,6 +38,8 @@ class PlayHit(
     val container: Node?,
     /** The unit's siblings of the same kind (itself included), in order; empty when it stands alone. */
     val items: List<Node>,
+    /** Whether pressing shows anything (state layer, squish): containers such as bars and sheets don't. */
+    val feedback: Boolean = true,
 ) {
     val index: Int get() = items.indexOfFirst { it.id == unit.id }
 }
@@ -72,6 +78,8 @@ fun hitChain(nodes: List<Node>, frameId: String, w: Offset): List<Node> {
 /** Siblings that look like one kind of thing: same type, about the same size across the row. */
 private fun sameKind(a: Node, b: Node): Boolean {
     if (a.type != b.type) return false
+    // Texts are items only when they're the same kind of label (tabs, days, hours)
+    if (a.type == NodeType.TEXT && (a.name != b.name || a.fontSize != b.fontSize)) return false
     val dh = abs(a.h - b.h)
     val dw = abs(a.w - b.w)
     return (dh <= 2f && (a.type != NodeType.TEXT || dw <= max(a.w, b.w))) || (dw <= 2f && dh <= max(a.h, b.h) * 0.5f)
@@ -79,15 +87,51 @@ private fun sameKind(a: Node, b: Node): Boolean {
 
 private fun itemsAround(n: Node, tree: Map<String?, List<Node>>): List<Node> {
     val sibs = tree[n.parentId].orEmpty().filter { it.visible && sameKind(it, n) }
-    return if (sibs.size >= 2) sibs else emptyList()
+    // Same-named siblings win over look-alikes (a rail's items, not its FAB of the same height)
+    val named = sibs.filter { it.name == n.name }
+    val list = if (named.size >= 2 && named.size < sibs.size && !n.name.startsWith("Icon")) named else sibs
+    return if (list.size >= 2) list else emptyList()
 }
 
-private fun Node.hasShape() = fills.any { it.visible } || strokes.any { it.visible && it.width > 0f }
+private fun Node.hasShape() = fills.any { it.visible && (it.color ushr 24) > 8L } || strokes.any { it.visible && it.width > 0f }
 
 /** A switch's look: a pill about 52×32 with a round thumb inside. */
 fun Node.isSwitchLike(tree: Map<String?, List<Node>>): Boolean =
     type == NodeType.FRAME && w in 40f..64f && h in 24f..40f && cornerRadius >= h / 2f - 1f &&
         tree[id].orEmpty().any { it.type == NodeType.ELLIPSE || (it.w == it.h && it.cornerRadius >= it.w / 2f - 0.5f) }
+
+/** Components that show progress and don't react to touch. */
+private val passiveKeys = setOf("p-progress", "p-loading", "divider")
+
+/** Components that are pressable as a whole (a button, a chip, a card, a field). */
+private val wholeKeys = setOf(
+    "p-button", "p-icon-button", "p-fab", "p-chip", "p-card", "p-checkbox", "p-switch", "p-text-field",
+    "search", "tf-error", "banner", "snackbar",
+)
+
+private val M3_TEXT_BUTTON_NAMES = setOf("Action", "Confirm", "Cancel", "Undo", "Button")
+
+/** A text that works as a text button (a dialog's "Delete", a snackbar's "Undo", "Learn more"). */
+private fun Node.isTextButton(): Boolean {
+    if (type != NodeType.TEXT || fontWeight < 500) return false
+    val c = fills.firstOrNull { it.visible }?.color ?: return false
+    return name in M3_TEXT_BUTTON_NAMES || c == role(M3.primary) || c == role(M3.inversePrimary)
+}
+
+/** A part inside a bigger component that's a control on its own: a button, an icon button, a chip, an avatar. */
+private fun Node.isControlIn(root: Node): Boolean = when {
+    !visible -> false
+    type == NodeType.PATH -> name.startsWith("Icon") && w <= 48f
+    type == NodeType.TEXT -> isTextButton()
+    type == NodeType.FRAME || type == NodeType.RECT || type == NodeType.ELLIPSE ->
+        hasShape() && w >= 16f && h >= 16f && h <= 100f && w * h < root.w * root.h * 0.6f && (cornerRadius > 0f || cornerRadii.any { it > 0f } || type == NodeType.ELLIPSE) &&
+            name !in setOf("Handle", "Badge", "Dot", "Outline", "Active indicator", "Drag handle", "Selector", "Centre", "Today", "Selected", "Media")
+    else -> false
+}
+
+/** Navigation rail (static): its slots are icon + label pairs laid out by hand. */
+private fun railIcons(nodes: List<Node>, root: Node): List<Node> =
+    nodes.filter { it.parentId == root.id && it.type == NodeType.PATH && it.name.startsWith("Icon") }.sortedBy { it.y }
 
 /** Finds what reacts under [w]: a layer with an interaction, else the part of a library component. */
 fun playHit(nodes: List<Node>, frameId: String, w: Offset): PlayHit? {
@@ -95,30 +139,51 @@ fun playHit(nodes: List<Node>, frameId: String, w: Offset): PlayHit? {
     if (chain.isEmpty()) return null
     val tree = buildTree(nodes)
     val root = chain.lastOrNull { it.libKey != null }
+    val key = root?.libKey
     val reactive = chain.firstOrNull { it.reaction != null }
+    if (root != null && key in passiveKeys && reactive == null) return null
     // A switch anywhere (a side sheet's filters, say) is its own unit
     chain.firstOrNull { it.isSwitchLike(tree) }?.let { sw -> return PlayHit(root, sw, sw, emptyList()) }
     if (reactive != null && (root == null || chain.indexOf(reactive) >= chain.indexOf(root))) {
         return PlayHit(root, reactive, if (reactive.hasShape()) reactive else null, emptyList())
     }
     if (root == null) return reactive?.let { PlayHit(null, it, if (it.hasShape()) it else null, emptyList()) }
+    // Sliders and text fields react as a whole
+    if (key == "p-slider" || key == "p-text-field" || key == "tf-error") return PlayHit(root, root, null, emptyList())
+    // A rail's slot: the icon of the nearest destination
+    if (key == "rail") {
+        val fab = chain.firstOrNull { it.parentId == root.id && it.type == NodeType.FRAME }
+        if (fab == null || chain.indexOf(fab) < 0) {
+            val icons = railIcons(nodes, root)
+            val near = icons.minByOrNull { abs(it.y + it.h / 2f + 14f - w.y) }
+            if (near != null && abs(near.y + near.h / 2f + 14f - w.y) < 40f) return PlayHit(root, near, null, icons)
+        }
+    }
     // The outermost repeated part below the root: a nav item, a tab, a row, a segment, a day…
     val below = chain.takeWhile { it.id != root.id }
     var unit: Node = root
     var items: List<Node> = emptyList()
     for (n in below.asReversed()) {
         val its = itemsAround(n, tree)
-        if (its.isNotEmpty() && (n.type == NodeType.FRAME || n.type == NodeType.GROUP || n.type == NodeType.TEXT ||
+        if (its.isNotEmpty() && (n.type == NodeType.FRAME || n.type == NodeType.GROUP || n.type == NodeType.TEXT || n.type == NodeType.ELLIPSE ||
                 (n.type == NodeType.PATH && n.name.startsWith("Icon")))
         ) { unit = n; items = its; break }
     }
     if (reactive != null && unit.id != reactive.id && chain.indexOf(reactive) > chain.indexOf(unit)) {
         return PlayHit(root, reactive, if (reactive.hasShape()) reactive else null, emptyList())
     }
+    // A button inside a card, a search pill in a bar, a dialog's action: the deepest control under the finger
+    if (unit.id == root.id) {
+        val ctl = below.firstOrNull { it.isControlIn(root) && (key !in wholeKeys || (it.type != NodeType.PATH && it.type != NodeType.TEXT)) }
+        if (ctl != null) return PlayHit(root, ctl, if (ctl.type != NodeType.TEXT && ctl.type != NodeType.PATH) ctl else null, emptyList())
+        if (key !in wholeKeys) return PlayHit(root, root, null, emptyList(), feedback = false)
+    }
     val container = when {
-        unit.hasShape() && unit.type != NodeType.TEXT && !(unit.type == NodeType.PATH) -> unit
-        // An item whose shape is a child (a navigation item's indicator pill)
-        else -> tree[unit.id].orEmpty().firstOrNull { it.type == NodeType.FRAME && it.hasShape() && it.w >= unit.w * 0.5f }
+        unit.hasShape() && unit.type != NodeType.TEXT && unit.type != NodeType.PATH -> unit
+        // An item whose shape is a child (a navigation item's indicator pill, a field's outline)
+        else -> tree[unit.id].orEmpty()
+            .filter { (it.type == NodeType.FRAME || it.type == NodeType.RECT) && it.hasShape() && it.w >= unit.w * 0.5f && it.h >= 20f }
+            .maxByOrNull { it.w * it.h }
     }
     return PlayHit(root, unit, container, items)
 }
@@ -127,77 +192,152 @@ fun playHit(nodes: List<Node>, frameId: String, w: Offset): PlayHit? {
 
 /** How strongly the unit shrinks while pressed (Material 3 Expressive "squish"). */
 fun pressScaleFor(hit: PlayHit): Float = when {
-    hit.root?.libKey in setOf("p-card", "card-elevated", "card-filled", "card-outlined", "dialog", "sheet", "side-sheet", "m3e-carousel") && hit.unit.id == hit.root?.id -> 0.985f
+    hit.root?.libKey in setOf("p-card", "dialog", "sheet", "side-sheet") && hit.unit.id == hit.root?.id -> 0.985f
     hit.unit.w > 240f || hit.unit.h > 160f -> 0.98f
+    hit.unit.type == NodeType.TEXT -> 0.96f
     else -> 0.94f
+}
+
+/** The checkbox box / radio ring a row is built around (the row reacts, the control shows it). */
+private fun smallControl(nodes: List<Node>, hit: PlayHit, tree: Map<String?, List<Node>>): Node? {
+    val byId = nodes.associateBy { it.id }
+    hit.container?.let { byId[it.id] }?.let { c -> if (c.w <= 26f && c.h <= 26f) return c }
+    val u = byId[hit.unit.id] ?: return null
+    val kids = tree[u.id].orEmpty()
+    if (kids.none { it.type == NodeType.TEXT }) return null
+    return kids.firstOrNull { it.w in 16f..26f && it.h in 16f..26f && (it.type == NodeType.FRAME || it.type == NodeType.ELLIPSE || it.type == NodeType.RECT) }
+}
+
+/** What shrinks while pressed and to what scale; null when nothing should (fields, sliders, bars). */
+fun squishOf(nodes: List<Node>, hit: PlayHit): Pair<String, Float>? {
+    if (!hit.feedback) return null
+    val key = hit.root?.libKey
+    if (key == "p-slider" || key == "p-text-field" || key == "tf-error" || key == "tabs") return null
+    val tree = buildTree(nodes)
+    if (hit.unit.isSwitchLike(tree)) return null
+    smallControl(nodes, hit, tree)?.let { return it.id to 0.86f }
+    return hit.unit.id to pressScaleFor(hit)
+}
+
+/** The colour content is drawn in (a label, an icon): what M3 tints state layers with. */
+private fun contentColor(n: Node, tree: Map<String?, List<Node>>): Long {
+    fun own(x: Node): Long? = if (x.type == NodeType.TEXT || x.type == NodeType.PATH)
+        (x.fills.firstOrNull { it.visible }?.color ?: x.strokes.firstOrNull { it.visible }?.color) else null
+    own(n)?.let { return it }
+    fun walk(x: Node): Long? {
+        for (k in tree[x.id].orEmpty()) {
+            if (!k.visible) continue
+            own(k)?.let { return it }
+            walk(k)?.let { return it }
+        }
+        return null
+    }
+    return walk(n) ?: role(M3.onSurface)
+}
+
+/** The M3 state layer for a pressed / hovered part: its shape (world coordinates) and tint. */
+class StateLayer(val shape: Path, val color: Long)
+
+fun stateLayer(nodes: List<Node>, hit: PlayHit): StateLayer? {
+    if (!hit.feedback) return null
+    val key = hit.root?.libKey
+    if (key == "p-slider") return null
+    val byId = nodes.associateBy { it.id }
+    val tree = buildTree(nodes)
+    val u = byId[hit.unit.id] ?: hit.unit
+    val c = hit.container?.let { byId[it.id] }
+    fun circle(cc: Offset, r: Float) = Path().apply { addOval(Rect(cc.x - r, cc.y - r, cc.x + r, cc.y + r)) }
+    fun pill(r: Rect, rad: Float) = Path().apply { addRoundRect(RoundRect(r, CornerRadius(rad, rad))) }
+    if (u.isSwitchLike(tree)) {
+        val th = tree[u.id].orEmpty().firstOrNull { it.w == it.h } ?: u
+        val on = th.box().center.x > u.x + u.w / 2f
+        return StateLayer(circle(th.box().center, 20f), if (on) role(M3.primary) else role(M3.onSurface))
+    }
+    smallControl(nodes, hit, tree)?.let { ctl ->
+        val col = ctl.fills.firstOrNull { it.visible }?.color ?: ctl.strokes.firstOrNull { it.visible }?.color ?: role(M3.onSurface)
+        return StateLayer(circle(ctl.box().center, 20f), col)
+    }
+    val tint = contentColor(c ?: u, tree)
+    if (key == "rail" && u.type == NodeType.PATH) {
+        val cc = u.box().center
+        return StateLayer(pill(Rect(cc.x - 28f, cc.y - 16f, cc.x + 28f, cc.y + 16f), 16f), tint)
+    }
+    if (key == "tabs" && u.type == NodeType.TEXT) {
+        val r = hit.root?.let { byId[it.id] } ?: u
+        return StateLayer(Path().apply { addRect(Rect(u.x, r.y, u.x + u.w, r.y + r.h - 1f)) }, tint)
+    }
+    if (c != null) return StateLayer(c.outline(), tint)
+    if (u.type == NodeType.TEXT) {
+        val b = u.box()
+        if (u.text.trim().length <= 2) return StateLayer(circle(b.center, 22f), tint)
+        return StateLayer(pill(Rect(b.left - 12f, b.center.y - 20f, b.right + 12f, b.center.y + 20f), 20f), tint)
+    }
+    if (u.type == NodeType.PATH || (u.w <= 48f && u.h <= 48f)) {
+        val r = max(20f, max(u.w, u.h) / 2f + 8f)
+        return StateLayer(circle(u.box().center, r), tint)
+    }
+    return StateLayer(u.outline(), tint)
 }
 
 /**
  * The pressed look at [p] (0 = resting, 1 = fully pressed): round containers morph toward a squarer
- * shape (M3 Expressive buttons), a switch's thumb grows, a slider's handle narrows.
+ * shape and inner corners of joined buttons round off (M3 Expressive), a pressed button in a standard
+ * button group widens while its neighbours give way, a switch's thumb grows, a slider's handle narrows.
  */
 fun pressedLook(nodes: List<Node>, hit: PlayHit, p: Float): List<Node> {
-    if (p <= 0.001f) return nodes
+    if (p <= 0.001f || !hit.feedback) return nodes
     val c = hit.container
-    val tree by lazy { buildTree(nodes) }
+    val tree = buildTree(nodes)
     val thumbId = if (c != null && c.isSwitchLike(tree)) tree[c.id].orEmpty().firstOrNull { it.w == it.h }?.id else null
     val handleId = if (hit.root?.libKey == "p-slider") nodes.firstOrNull { it.parentId == hit.root.id && it.name == "Handle" }?.id else null
-    return nodes.map { n ->
+    // Standard button group: the pressed button takes 15% more width from its neighbours
+    val widths = HashMap<String, Pair<Float, Float>>() // id → (dx, dw)
+    val root = hit.root
+    if (root?.libKey == "p-button-group" && c?.id == hit.unit.id && hit.items.size >= 2 &&
+        (root.libProps["type"] ?: componentFor("p-button-group")?.defaults?.get("type")) == "standard"
+    ) {
+        val its = hit.items.sortedBy { it.x }
+        val i = its.indexOfFirst { it.id == hit.unit.id }
+        val d = hit.unit.w * 0.15f * p
+        val l = its.getOrNull(i - 1)
+        val r = its.getOrNull(i + 1)
         when {
-            n.id == thumbId -> {
-                val d = n.w + (28f - n.w) * p
-                n.copy(x = n.x + (n.w - d) / 2f, y = n.y + (n.h - d) / 2f, w = d, h = d, cornerRadius = d / 2f)
-            }
-            n.id == handleId -> { val nw = n.w - 2f * p; n.copy(x = n.x + (n.w - nw) / 2f, w = nw) }
-            c != null && n.id == c.id && thumbId == null && n.type != NodeType.ELLIPSE -> {
-                val full = min(n.w, n.h) / 2f
-                val r = n.cornerRadius
-                // Pill / circle → rounded square; squarer shapes soften a little less
-                val target = if (r >= full - 1f) max(min(n.w, n.h) * 0.26f, 8f) else r * 0.75f
-                n.copy(cornerRadius = r + (target - r) * p, cornerRadii = if (n.cornerRadii.size == 4) n.cornerRadii.map { it + (target - it) * p } else n.cornerRadii)
-            }
+            l != null && r != null -> { widths[hit.unit.id] = -d / 2f to d; widths[l.id] = 0f to -d / 2f; widths[r.id] = d / 2f to -d / 2f }
+            r != null -> { widths[hit.unit.id] = 0f to d; widths[r.id] = d to -d }
+            l != null -> { widths[hit.unit.id] = -d to d; widths[l.id] = 0f to -d }
+        }
+    }
+    // Content inside a resized button stays centred in it
+    val shift = HashMap<String, Float>()
+    for ((id, wd) in widths) for (k in nodes.descendantIds(id)) shift[k] = wd.first + wd.second / 2f
+    return nodes.map { n ->
+        val wd = widths[n.id]
+        val m = when {
+            wd != null -> n.copy(x = n.x + wd.first, w = n.w + wd.second)
+            shift[n.id] != null -> n.copy(x = n.x + shift[n.id]!!)
             else -> n
         }
-    }
-}
-
-/** The state-layer shape for [hit] in [nodes] (after the press look): an outline to clip to. */
-fun stateLayerRect(nodes: List<Node>, hit: PlayHit): Pair<Rect, Float> {
-    val byId = nodes.associateBy { it.id }
-    val c = hit.container?.let { byId[it.id] }
-    if (c != null) {
-        // Small toggles (checkbox box, radio dot, switch thumb) get the round 40 dp target around them
-        val tree = buildTree(nodes)
-        if (c.isSwitchLike(tree)) {
-            val th = tree[c.id].orEmpty().firstOrNull { it.w == it.h } ?: c
-            val cc = th.box().center
-            return Rect(cc.x - 20f, cc.y - 20f, cc.x + 20f, cc.y + 20f) to 20f
+        when {
+            m.id == thumbId -> {
+                val d = m.w + (28f - m.w) * p
+                m.copy(x = m.x + (m.w - d) / 2f, y = m.y + (m.h - d) / 2f, w = d, h = d, cornerRadius = d / 2f)
+            }
+            m.id == handleId -> { val nw = m.w - 2f * p; m.copy(x = m.x + (m.w - nw) / 2f, w = nw) }
+            c != null && m.id == c.id && thumbId == null && m.type != NodeType.ELLIPSE && min(m.w, m.h) > 26f && m.w <= 240f && m.h <= 160f -> {
+                val full = min(m.w, m.h) / 2f
+                val pillT = max(min(m.w, m.h) * 0.26f, 8f)
+                if (m.cornerRadii.size == 4 && m.cornerRadii.distinct().size > 1) {
+                    // Joined buttons: outer corners square off a little, inner ones round off
+                    m.copy(cornerRadii = m.cornerRadii.map { r -> val t = if (r >= full - 1f) max(pillT, full * 0.6f) else full * 0.7f; r + (t - r) * p })
+                } else if (m.cornerRadius > 0f) {
+                    val r = m.cornerRadius
+                    val t = if (r >= full - 1f) pillT else r * 0.8f
+                    m.copy(cornerRadius = r + (t - r) * p)
+                } else m
+            }
+            else -> m
         }
-        if (c.w <= 26f && c.h <= 26f) {
-            val cc = c.box().center
-            return Rect(cc.x - 20f, cc.y - 20f, cc.x + 20f, cc.y + 20f) to 20f
-        }
-        val r = if (c.cornerRadii.size == 4) c.cornerRadii.average().toFloat() else c.cornerRadius
-        return c.box() to r
     }
-    val u = byId[hit.unit.id] ?: hit.unit
-    // Radio / checkbox rows: the target circle around the control at the start of the row
-    val tree = buildTree(nodes)
-    tree[u.id].orEmpty().firstOrNull { it.w in 16f..26f && it.h in 16f..26f && it.type != NodeType.TEXT }?.let { ctl ->
-        val cc = ctl.box().center
-        return Rect(cc.x - 20f, cc.y - 20f, cc.x + 20f, cc.y + 20f) to 20f
-    }
-    if (u.type == NodeType.PATH || (u.w <= 48f && u.h <= 48f)) {
-        val cc = u.box().center
-        val r = max(20f, max(u.w, u.h) / 2f + 8f)
-        return Rect(cc.x - r, cc.y - r, cc.x + r, cc.y + r) to r
-    }
-    if (u.type == NodeType.TEXT) {
-        val b = u.box()
-        val r = min(20f, (b.height + 16f) / 2f)
-        return Rect(b.left - 12f, b.top - 8f, b.right + 12f, b.bottom + 8f) to r
-    }
-    return u.box() to min(16f, u.cornerRadius.takeIf { it > 0f } ?: 12f)
 }
 
 // ------------------------------------------------------------------ taps
@@ -245,14 +385,26 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     if (items.size < 2) return nodes
     val subs = items.map { subtree(nodes, it) }
     val looks = subs.map { styleOf(it) }
+    // The selected item: the one that stands out — with extra parts (a check, a dot), bolder text,
+    // a filled container in an accent colour. With two items the "most common look" can't tell.
+    val accents = setOf(M3.primary, M3.secondaryContainer, M3.primaryContainer, M3.onPrimary, M3.onSecondaryContainer).map { role(it) }.toSet()
+    fun score(i: Int): Int {
+        val sub = subs[i]
+        val behind = nodes.count { o -> o.parentId == items[i].parentId && items.none { it.id == o.id } && o.visible && o.type != NodeType.TEXT && o.name != "Today" && o.hasShape() && o.box().let { b -> val sb = items[i].box(); b.left >= sb.left - 16f && b.right <= sb.right + 16f && b.top >= sb.top - 16f && b.bottom <= sb.bottom + 16f } }
+        return sub.size * 100 + behind * 1000 + sub.sumOf { n -> (if (n.fills.any { it.visible && it.color in accents }) 10 else 0) + n.fontWeight / 100 }
+    }
     val counts = looks.groupingBy { it }.eachCount()
-    val plainLook = counts.maxByOrNull { it.value }?.key ?: return nodes
-    val selIdx = looks.indexOfFirst { it != plainLook }
     val tapIdx = items.indexOfFirst { it.id == tapped.id }
-    if (selIdx < 0 || tapIdx < 0 || selIdx == tapIdx) return nodes
+    val maxCount = counts.values.maxOrNull() ?: return nodes
+    val selIdx = if (maxCount >= 2 && counts.values.count { it == maxCount } == 1) {
+        val plainLook = counts.entries.first { it.value == maxCount }.key
+        items.indices.filter { looks[it] != plainLook }.maxByOrNull { score(it) } ?: -1
+    } else items.indices.maxByOrNull { score(it) } ?: -1
+    if (selIdx < 0 || tapIdx < 0 || selIdx == tapIdx || looks[tapIdx] == looks[selIdx] && subs[tapIdx].size == subs[selIdx].size) return nodes
+    val plainIdx = if (looks[tapIdx] != looks[selIdx]) tapIdx else items.indices.first { looks[it] != looks[selIdx] }
     val sel = subs[selIdx]
     val tap = subs[tapIdx]
-    val plain = subs[looks.indexOf(plainLook)]
+    val plain = subs[plainIdx]
     val byName = { list: List<Node>, root: Node ->
         val m = HashMap<String, Node>()
         val tree = buildTree(list)
@@ -266,14 +418,15 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     }
     val selMap = byName(sel, items[selIdx])
     val tapMap = byName(tap, tapped)
-    val plainMap = byName(plain, items[looks.indexOf(plainLook)])
+    val plainMap = byName(plain, items[plainIdx])
     val changes = HashMap<String, Node>()
     // Same parts: swap their looks
     for ((path, s) in selMap) {
         val t = tapMap[path] ?: continue
         val pl = plainMap[path] ?: t
-        changes[t.id] = t.copy(fills = s.fills, strokes = s.strokes, fontWeight = s.fontWeight, effects = s.effects)
-        changes[s.id] = s.copy(fills = pl.fills, strokes = pl.strokes, fontWeight = pl.fontWeight, effects = pl.effects)
+        val sameFrames = s.type == NodeType.FRAME && t.type == NodeType.FRAME
+        changes[t.id] = t.copy(fills = s.fills, strokes = s.strokes, fontWeight = s.fontWeight, effects = s.effects, layout = if (sameFrames) s.layout else t.layout)
+        changes[s.id] = s.copy(fills = pl.fills, strokes = pl.strokes, fontWeight = pl.fontWeight, effects = pl.effects, layout = if (sameFrames) pl.layout else s.layout)
     }
     // Parts only the selected item has move to the tapped one (same place inside it)
     val dx = tapped.x - items[selIdx].x
@@ -292,8 +445,8 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     val sb = items[selIdx].box()
     nodes.filter { it.parentId == items[selIdx].parentId && it.id !in itemIds && it.visible }.forEach { o ->
         val ob = o.box()
-        val under = ob.height <= 6f && ob.left >= sb.left - 8f && ob.right <= sb.right + 8f && ob.top >= sb.top - 2f
-        val behind = ob.left >= sb.left - 12f && ob.right <= sb.right + 12f && ob.top >= sb.top - 12f && ob.bottom <= sb.bottom + 12f && o.hasShape()
+        val under = ob.height <= 6f && ob.left >= sb.left - 8f && ob.right <= sb.right + 8f && ob.top >= sb.top - 2f && ob.top <= sb.bottom + 40f
+        val behind = o.type != NodeType.TEXT && ob.left >= sb.left - 16f && ob.right <= sb.right + 16f && ob.top >= sb.top - 16f && ob.bottom <= sb.bottom + 16f && o.hasShape() && o.name != "Today"
         if (under || behind) {
             (listOf(o) + subtree(nodes, o).drop(1)).forEach { m -> changes[m.id] = m.copy(x = m.x + dx, y = m.y + dy) }
         }
@@ -321,8 +474,9 @@ private fun moveSelectionPair(nodes: List<Node>, from: Node, to: Node, items: Li
     val a = subtree(nodes, from)
     val b = subtree(nodes, to)
     val changes = HashMap<String, Node>()
-    val bByName = b.groupBy { it.name }
-    for (n in a) {
+    val bByName = b.drop(1).groupBy { it.name }
+    changes[to.id] = to.copy(fills = from.fills, strokes = from.strokes, effects = from.effects, layout = if (from.type == to.type) from.layout else to.layout)
+    for (n in a.drop(1)) {
         val t = bByName[n.name]?.firstOrNull() ?: continue
         changes[t.id] = t.copy(fills = n.fills, strokes = n.strokes, fontWeight = n.fontWeight)
     }
@@ -348,6 +502,9 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
     val unit = hit.unit
     if (unit.isSwitchLike(tree)) return TapOutcome(toggleSwitch(nodes, unit), consumed = true)
     when (key) {
+        "rail" -> if (root != null && unit.type == NodeType.PATH && unit.parentId == root.id) return TapOutcome(tapRail(nodes, root, unit), consumed = true)
+        "date-picker" -> if (root != null && unit.type == NodeType.TEXT && unit.name == "Date") return TapOutcome(tapDate(nodes, root, unit), consumed = true)
+        "time-picker" -> if (root != null && unit.type == NodeType.TEXT && unit.name == "Hour") return TapOutcome(tapHour(nodes, root, unit), consumed = true)
         "chip-filter" -> if (hit.items.size >= 2) return TapOutcome(toggleLook(nodes, hit.items, unit), consumed = true)
         "segmented", "tabs", "radio", "rail", "m3e-rail-expanded", "drawer", "date-picker", "menu", "icon-buttons-group" ->
             if (hit.items.size >= 2) return TapOutcome(moveSelection(nodes, hit.items, unit), consumed = true)
@@ -375,6 +532,80 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
         }
     }
     return TapOutcome(nodes)
+}
+
+private fun dist(a: Offset, b: Offset) = (a - b).getDistance()
+
+/** Rail: the indicator pill glides to the tapped destination, icon colours swap. */
+private fun tapRail(nodes: List<Node>, root: Node, unit: Node): List<Node> {
+    val icons = railIcons(nodes, root)
+    val ind = nodes.firstOrNull { it.parentId == root.id && it.name == "Active indicator" } ?: return nodes
+    val cur = icons.minByOrNull { abs(it.box().center.y - ind.box().center.y) } ?: return nodes
+    if (cur.id == unit.id) return nodes
+    val cy = unit.box().center.y
+    return nodes.map { n ->
+        when (n.id) {
+            ind.id -> n.copy(y = cy - n.h / 2f)
+            unit.id -> n.copy(fills = cur.fills, strokes = cur.strokes)
+            cur.id -> n.copy(fills = unit.fills, strokes = unit.strokes)
+            else -> n
+        }
+    }
+}
+
+/** Date picker: the selected circle moves to the tapped day; the headline follows. */
+private fun tapDate(nodes: List<Node>, root: Node, unit: Node): List<Node> {
+    val dot = nodes.firstOrNull { it.parentId == root.id && it.name == "Selected" } ?: return nodes
+    val dates = nodes.filter { it.parentId == root.id && it.name == "Date" }
+    val cur = dates.minByOrNull { dist(it.box().center, dot.box().center) } ?: return nodes
+    if (cur.id == unit.id) return nodes
+    val today = nodes.firstOrNull { it.parentId == root.id && it.name == "Today" }
+    val curIsToday = today != null && dist(today.box().center, cur.box().center) < 6f
+    val cc = unit.box().center
+    val head = nodes.firstOrNull { it.parentId == root.id && it.name == "Headline" }
+    val col = ((unit.x - root.x - 12f) / 44f).let { kotlin.math.round(it).toInt() }.coerceIn(0, 6)
+    val ru = head?.text?.contains("авг") == true
+    val day = unit.text.trim()
+    val headText = if (ru) listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")[col] + ", $day авг."
+    else listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[col] + ", Aug $day"
+    return nodes.map { n ->
+        when (n.id) {
+            dot.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
+            unit.id -> n.copy(fills = cur.fills, fontWeight = 500)
+            cur.id -> n.copy(fills = listOf(Fill(role(if (curIsToday) M3.primary else M3.onSurface))), fontWeight = 400)
+            head?.id -> n.copy(text = headText)
+            else -> n
+        }
+    }
+}
+
+/** Time picker: the selector and the hand turn to the tapped hour; the hours box shows it. */
+private fun tapHour(nodes: List<Node>, root: Node, unit: Node): List<Node> {
+    val dial = nodes.firstOrNull { it.id == unit.parentId } ?: return nodes
+    val sel = nodes.firstOrNull { it.parentId == dial.id && it.name == "Selector" } ?: return nodes
+    val hours = nodes.filter { it.parentId == dial.id && it.name == "Hour" }
+    val cur = hours.minByOrNull { dist(it.box().center, sel.box().center) } ?: return nodes
+    if (cur.id == unit.id) return nodes
+    val cc = unit.box().center
+    val dc = dial.box().center
+    val end = dc + (cc - dc) * 0.75f
+    val hand = nodes.firstOrNull { it.parentId == dial.id && it.name == "Hand" }
+    val hoursBox = nodes.firstOrNull { it.parentId == root.id && it.name == "Hours" }
+    val value = hoursBox?.let { b -> nodes.firstOrNull { it.parentId == b.id && it.type == NodeType.TEXT } }
+    val l = min(dc.x, end.x); val t = min(dc.y, end.y)
+    return nodes.map { n ->
+        when (n.id) {
+            sel.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
+            unit.id -> n.copy(fills = cur.fills)
+            cur.id -> n.copy(fills = unit.fills)
+            hand?.id -> n.copy(
+                x = l, y = t, w = abs(end.x - dc.x).coerceAtLeast(0.01f), h = abs(end.y - dc.y).coerceAtLeast(0.01f),
+                segs = emptyList(), points = listOf(Pt(dc.x - l, dc.y - t), Pt(end.x - l, end.y - t)), closed = false,
+            )
+            value?.id -> n.copy(text = unit.text.trim().padStart(2, '0'))
+            else -> n
+        }
+    }
 }
 
 // ------------------------------------------------------------------ configurable components
@@ -489,7 +720,11 @@ fun tapComponent(nodes: List<Node>, hit: PlayHit, w: Offset, fit: (List<Node>) -
         }
         "p-top-bar" -> if ((p["nav"] ?: "back") == "back" && w.x - root.x < 56f) TapOutcome(nodes, back = true, consumed = true) else TapOutcome(nodes)
         "p-text-field" -> TapOutcome(nodes, edit = root.id, consumed = true)
-        "p-slider" -> TapOutcome(nodes, consumed = true)
+        "p-slider" -> {
+            // A tap on the track jumps to that value
+            val v = ((w.x - root.x) / root.w.coerceAtLeast(1f) * 100f).coerceIn(0f, 100f).toInt().toString()
+            if (p["value"] == v) TapOutcome(nodes, consumed = true) else set("value" to v)
+        }
         else -> tapStatic(nodes, hit)
     }
 }
