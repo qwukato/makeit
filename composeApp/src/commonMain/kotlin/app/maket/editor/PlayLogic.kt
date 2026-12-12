@@ -517,7 +517,7 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
         fun walk(n: Node, path: String) {
             m[path] = n
             val seen = HashMap<String, Int>()
-            tree[n.id].orEmpty().forEach { c -> val i = seen.getOrElse(c.name) { 0 }; seen[c.name] = i + 1; walk(c, "$path/${c.name}#$i") }
+            tree[n.id].orEmpty().forEach { c -> val i = seen.getOrElse(c.name) { 0 }; seen[c.name] = i + 1; walk(c, "$path\u0001${c.name}#$i") }
         }
         walk(root, "")
         m
@@ -540,7 +540,7 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     val extraIds = HashSet<String>()
     for ((path, s) in selMap) {
         if (path.isEmpty() || tapMap.containsKey(path)) continue
-        val parentPath = path.substringBeforeLast('/')
+        val parentPath = path.substringBeforeLast('\u0001')
         if (selMap[parentPath]?.id in extraIds) continue
         val newParent = tapMap[parentPath] ?: continue
         val moving = listOf(s) + subtree(nodes, s).drop(1)
