@@ -193,7 +193,7 @@ class PlayVariantsTest {
                                         val ret = back.filter { it !== home }.map { p ->
                                             val s1 = playHit(nodes0, frame.id, p.at)?.let { tapComponent(nodes0, it, p.at, fit).nodes } ?: nodes0
                                             val s2 = playHit(s1, frame.id, home.at)?.let { tapComponent(s1, it, home.at, fit).nodes } ?: s1
-                                            if (sig2(s1) == sig2(nodes0)) "${p.hit.unit.name}:same" else if (sig2(s2) == sig2(nodes0)) "${p.hit.unit.name}:ok" else "${p.hit.unit.name}:NO-RETURN"
+                                            if (sig2(s1) == sig2(nodes0)) "${p.hit.unit.name}:same" else if (sig2(s2) == sig2(nodes0)) "${p.hit.unit.name}:ok" else "${p.hit.unit.name}:NO-RETURN[" + sig2(s2).split(" ;; ").filter { it !in sig2(nodes0).split(" ;; ").toSet() }.take(3).joinToString(" / ") + " WAS " + sig2(nodes0).split(" ;; ").filter { it !in sig2(s2).split(" ;; ").toSet() }.take(3).joinToString(" / ") + "]"
                                         }
                                         report.appendLine("  RET ${case.name} home=${home.hit.unit.name}: " + ret.joinToString(" "))
                                     }
