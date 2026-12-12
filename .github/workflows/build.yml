@@ -43,6 +43,32 @@ jobs:
           name: noderaft-android
           path: out/noderaft.apk
 
+  play:
+    name: Play mode components
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Press every component headlessly
+        timeout-minutes: 15
+        run: |
+          chmod +x gradlew
+          ./gradlew :composeApp:desktopTest --tests app.maket.PlayComponentsTest --no-daemon
+      - name: Publish pictures
+        if: always()
+        run: |
+          if [ -d composeApp/build/screenshots ]; then
+            cd composeApp/build/screenshots
+            git init -q -b play-shots
+            git add -A
+            git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Play shots for ${{ github.sha }}"
+            git push -fq https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }} play-shots
+          fi
+
   checks:
     name: Tests & screenshots
     runs-on: ubuntu-latest
