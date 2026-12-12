@@ -496,7 +496,7 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     val accents = setOf(M3.primary, M3.secondaryContainer, M3.primaryContainer, M3.onPrimary, M3.onSecondaryContainer).map { role(it) }.toSet()
     fun score(i: Int): Int {
         val sub = subs[i]
-        val behind = nodes.count { o -> o.parentId == items[i].parentId && items.none { it.id == o.id } && o.visible && o.type != NodeType.TEXT && o.name != "Today" && o.hasShape() && o.box().let { b -> val sb = items[i].box(); b.left >= sb.left - 16f && b.right <= sb.right + 16f && b.top >= sb.top - 16f && b.bottom <= sb.bottom + 16f } }
+        val behind = nodes.count { o -> o.parentId == items[i].parentId && items.none { it.id == o.id } && o.visible && o.type != NodeType.TEXT && o.name != "Today" && o.hasShape() && ownMark(o.box(), i, items, 16f) }
         return sub.size * 100 + behind * 1000 + sub.sumOf { n -> (if (n.fills.any { it.visible && it.color in accents }) 10 else 0) + n.fontWeight / 100 }
     }
     val counts = looks.groupingBy { it }.eachCount()
@@ -552,7 +552,8 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     nodes.filter { it.parentId == items[selIdx].parentId && it.id !in itemIds && it.visible }.forEach { o ->
         val ob = o.box()
         val under = ob.height <= 6f && ob.left >= sb.left - 8f && ob.right <= sb.right + 8f && ob.top >= sb.top - 2f && ob.top <= sb.bottom + 40f
-        val behind = o.type != NodeType.TEXT && ob.left >= sb.left - 16f && ob.right <= sb.right + 16f && ob.top >= sb.top - 16f && ob.bottom <= sb.bottom + 16f && o.hasShape() && o.name != "Today"
+        // A mark of the selection sits by the selected item only — a divider between two items isn't one
+        val behind = o.type != NodeType.TEXT && ownMark(ob, selIdx, items, 16f) && o.hasShape() && o.name != "Today"
         if (under || behind) {
             (listOf(o) + subtree(nodes, o).drop(1)).forEach { m -> changes[m.id] = m.copy(x = m.x + dx, y = m.y + dy) }
         }
@@ -561,6 +562,13 @@ fun moveSelection(nodes: List<Node>, items: List<Node>, tapped: Node): List<Node
     // Order: moved parts go to the end of their new parent's children (drawn on top)
     val out = nodes.map { changes[it.id] ?: it }
     return out.normalized()
+}
+
+/** Whether a shape at [b] belongs to item [i] alone: next to it and to none of the other items. */
+private fun ownMark(b: Rect, i: Int, items: List<Node>, pad: Float): Boolean {
+    fun near(sb: Rect) = b.left >= sb.left - pad && b.right <= sb.right + pad && b.top >= sb.top - pad && b.bottom <= sb.bottom + pad
+    if (!near(items[i].box())) return false
+    return items.indices.none { j -> j != i && near(items[j].box()) }
 }
 
 /** A multi-select chip set (filter chips): the tapped chip flips between the two looks. */
@@ -573,6 +581,41 @@ private fun toggleLook(nodes: List<Node>, items: List<Node>, tapped: Node): List
     val other = looks.indexOfFirst { it != looks[ti] }
     if (other < 0) return nodes
     return moveSelectionPair(nodes, items[other], tapped, items)
+}
+
+/**
+ * A filter chip on its own: selected ↔ not, each time from the M3 spec rather than from a neighbour's
+ * look (with every chip the same there'd be nothing to copy back). Its check hides instead of going,
+ * so it can come back; a chip that never had one borrows a neighbour's.
+ */
+private fun toggleFilterChip(nodes: List<Node>, chip: Node, items: List<Node>): List<Node> {
+    val tree = buildTree(nodes)
+    val kids = tree[chip.id].orEmpty()
+    val check = kids.firstOrNull { it.type == NodeType.PATH }
+    val on = check?.visible == true || (check == null && chip.fills.any { it.visible && it.color == role(M3.secondaryContainer) })
+    val label = kids.firstOrNull { it.type == NodeType.TEXT }
+    val fg = role(if (on) M3.onSurfaceVariant else M3.onSecondaryContainer)
+    fun tint(n: Node) = n.copy(fills = if (n.fills.isEmpty()) n.fills else n.fills.map { it.copy(color = role(M3.onSecondaryContainer)) }, strokes = n.strokes.map { it.copy(color = role(M3.onSecondaryContainer)) })
+    val out = nodes.map { n ->
+        when (n.id) {
+            chip.id -> n.copy(
+                fills = if (on) emptyList() else listOf(Fill(role(M3.secondaryContainer))),
+                strokes = if (on) listOf(StrokeStyle(role(M3.outlineVariant), 1f, align = 1)) else emptyList(),
+                layout = n.layout?.copy(paddingH = if (on) 16f else 8f),
+            )
+            label?.id -> n.copy(fills = listOf(Fill(fg)))
+            check?.id -> tint(n).copy(visible = !on)
+            else -> n
+        }
+    }.toMutableList()
+    if (!on && check == null) {
+        val template = items.asSequence().flatMap { tree[it.id].orEmpty().asSequence() }.firstOrNull { it.type == NodeType.PATH }
+        if (template != null) {
+            val i = out.indexOfFirst { it.id == chip.id }
+            out.add(i + 1, tint(template).copy(id = template.id + "-" + chip.id, parentId = chip.id, visible = true, x = chip.x + 8f, y = chip.y + (chip.h - template.h) / 2f))
+        }
+    }
+    return out.normalized()
 }
 
 /** Gives [to] the look of [from]; a check icon only [from] has is copied in, one only [to] has goes. */
@@ -614,7 +657,7 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
             if (unit.type == NodeType.TEXT && unit.name == "Hour") return TapOutcome(tapHour(nodes, root, unit), consumed = true)
             if (unit.name == "Hours" || unit.name == "Minutes") return TapOutcome(tapTimeBox(nodes, root, unit), consumed = true)
         }
-        "chip-filter" -> if (hit.items.size >= 2) return TapOutcome(toggleLook(nodes, hit.items, unit), consumed = true)
+        "chip-filter" -> if (unit.type == NodeType.FRAME && unit.parentId == root?.id) return TapOutcome(toggleFilterChip(nodes, unit, hit.items), consumed = true)
         "segmented", "tabs", "radio", "rail", "m3e-rail-expanded", "drawer", "date-picker", "menu", "icon-buttons-group" ->
             if (hit.items.size >= 2) return TapOutcome(moveSelection(nodes, hit.items, unit), consumed = true)
         "m3e-split", "m3e-segmented-list" -> {
