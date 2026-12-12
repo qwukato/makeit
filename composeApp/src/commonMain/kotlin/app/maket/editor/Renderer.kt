@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -628,6 +629,16 @@ fun Node.paintBounds(): Rect {
     return box.inflate(m)
 }
 
+/** [rotate], skipped when there's nothing to turn (most layers): no canvas save/restore per layer. */
+private inline fun DrawScope.rot(degrees: Float, pivot: Offset, block: DrawScope.() -> Unit) {
+    if (degrees == 0f) block() else rotate(degrees, pivot, block)
+}
+
+/** Mirroring, skipped when the layer isn't flipped. */
+private inline fun DrawScope.flipped(x: Boolean, y: Boolean, pivot: Offset, block: DrawScope.() -> Unit) {
+    if (!x && !y) block() else scale(if (x) -1f else 1f, if (y) -1f else 1f, pivot, block)
+}
+
 /** Draws [node] and its subtree. [tree] maps parent id to ordered children. */
 fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEnv, parentAlpha: Float = 1f, scaled: Boolean = false) {
     if (!node.visible) return
@@ -671,7 +682,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
         NodeType.FRAME -> {
             val path = node.outlineCached()
             drawBackgroundBlur(node, path, fx, tree, env)
-            rotate(node.rotation, c) {
+            rot(node.rotation, c) {
                 drawDropShadows(node, fx, alpha)
                 node.fills.forEach { f -> if (f.visible) drawFill(path, f, node, alpha) }
                 drawNoise(path, fx, alpha)
@@ -682,7 +693,10 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
             val kids = tree[node.id].orEmpty()
             if (kids.isNotEmpty()) {
                 if (node.clip) {
-                    withTransform({
+                    if (node.rotation == 0f && node.cornerRadius <= 0f && node.cornerRadii.none { it > 0f } && node.type == NodeType.FRAME) {
+                        // A square, upright frame: a rectangle clip is far cheaper than a path clip
+                        clipRect(node.x, node.y, node.x + node.w, node.y + node.h) { drawNodes(kids, tree, env, alpha) }
+                    } else withTransform({
                         rotate(node.rotation, c)
                         clipPath(path)
                         rotate(-node.rotation, c)
@@ -693,13 +707,13 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     drawNodes(kids, tree, env, alpha)
                 }
             }
-            rotate(node.rotation, c) {
+            rot(node.rotation, c) {
                 node.strokes.forEach { s -> drawStrokeStyled(path, s, alpha, open = false, node = node) }
             }
         }
         NodeType.TEXT -> {
             if (node.id == env.hiddenTextId) return
-            rotate(node.rotation, c) { scale(if (node.flipX) -1f else 1f, if (node.flipY) -1f else 1f, c) {
+            rot(node.rotation, c) { flipped(node.flipX, node.flipY, c) {
                 val layout = env.measurer.layoutNodeCached(node)
                 val tl = Offset(node.x, node.y)
                 val sh = fx.firstOrNull { it.visible && it.type == app.maket.model.EffectType.DROP_SHADOW }?.let {
@@ -708,7 +722,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                 }
                 val fills = node.fills.filter { it.visible }
                 fills.forEachIndexed { i, f ->
-                    val b = f.brush(node.copy(x = 0f, y = 0f)) // text brushes live in the layout's own coordinates
+                    val b = if (f.type == app.maket.model.FillType.SOLID) null else f.brush(node.copy(x = 0f, y = 0f)) // text brushes live in the layout's own coordinates
                     // Paragraph paint is sticky on Android: unset style/shadow keep the previous draw's values,
                     // so every call states them explicitly (otherwise text stays outlined after a stroke draw)
                     val shadow = (if (i == 0) sh else null) ?: androidx.compose.ui.graphics.Shadow.None
@@ -727,7 +741,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
                     drawContext.canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint())
                     strokes.forEach { s ->
                         val st = Stroke(width = s.width * 2f, join = StrokeJoin.Round, cap = StrokeCap.Round)
-                        val sb = s.brush(node.copy(x = 0f, y = 0f))
+                        val sb = if (s.paint == null || s.paint.type == app.maket.model.FillType.SOLID) null else s.brush(node.copy(x = 0f, y = 0f))
                         if (sb != null) drawText(layout, brush = sb, topLeft = tl, alpha = alpha, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = st)
                         else drawText(layout, color = s.color.toColor(), topLeft = tl, alpha = alpha, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = st)
                     }
@@ -742,7 +756,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
         NodeType.IMAGE -> {
             val path = node.outlineCached()
             drawBackgroundBlur(node, path, fx, tree, env)
-            rotate(node.rotation, c) {
+            rot(node.rotation, c) {
                 drawDropShadows(node, fx, alpha)
                 drawImageNode(node, env, alpha)
                 drawNoise(path, fx, alpha)
@@ -753,7 +767,7 @@ private fun DrawScope.drawNodeBody(node: Node, fx: List<app.maket.model.Effect>,
         else -> {
             val path = node.outlineCached()
             drawBackgroundBlur(node, path, fx, tree, env)
-            rotate(node.rotation, c) {
+            rot(node.rotation, c) {
                 drawDropShadows(node, fx, alpha)
                 drawFillsAndStrokes(node, path, alpha, fx)
             }
