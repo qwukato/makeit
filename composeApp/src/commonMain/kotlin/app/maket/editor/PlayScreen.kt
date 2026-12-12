@@ -127,6 +127,8 @@ import kotlin.math.min
 // works, presses ripple, hovers glow — and nothing in the document changes.
 
 /** M3 emphasized easing: what Material uses for screen transitions. */
+private const val PLAY_CANVAS = "__play_canvas"
+
 private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** Whether [n] reacts in Play mode: its own interaction, or any component from the library. */
@@ -261,15 +263,31 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
 
     // --- the play copy of the page
-    var nodes by remember { mutableStateOf(state.nodes) }
-    val nodesNow = rememberUpdatedState(nodes)
-    val frames = remember(state.pageId) { state.topFrames().sortedWith(compareBy({ it.y }, { it.x })) }
-    val start = remember {
+    // Parts lying on the canvas outside any screen (a component dropped to try it) run in a stand-in
+    // screen of their own when there are no screens or one of them is what's selected
+    val setup = remember(state.pageId) {
+        val real = state.topFrames().sortedWith(compareBy({ it.y }, { it.x }))
         val map = state.nodeMap
         var top = state.selectedNodes.firstOrNull()
         while (top?.parentId != null) top = map[top.parentId]
-        (top?.takeIf { it.type == NodeType.FRAME } ?: frames.firstOrNull())?.id
+        val loose = state.nodes.filter { it.parentId == null && it.visible && real.none { f -> f.id == it.id } }
+        val looseStart = top != null && real.none { it.id == top.id }
+        val b = if (loose.isNotEmpty() && (real.isEmpty() || looseStart)) app.maket.model.unionBounds(loose) else null
+        if (b == null) Triple(state.nodes, real, (top?.takeIf { t -> real.any { it.id == t.id } } ?: real.firstOrNull())?.id)
+        else {
+            val pad = 24f
+            val vf = Node(
+                PLAY_CANVAS, NodeType.FRAME, tr("Canvas", "Холст"), null, b.left - pad, b.top - pad, b.width + pad * 2, b.height + pad * 2,
+                fills = listOf(Fill(0xFFFFFFFF)), clip = true,
+            )
+            val looseIds = loose.map { it.id }.toSet()
+            Triple(listOf(vf) + state.nodes.map { if (it.id in looseIds) it.copy(parentId = PLAY_CANVAS) else it }, real + vf, PLAY_CANVAS)
+        }
     }
+    var nodes by remember { mutableStateOf(setup.first) }
+    val nodesNow = rememberUpdatedState(nodes)
+    val frames = setup.second
+    val start = setup.third
     val stack = remember { mutableStateListOf<String>().apply { start?.let { add(it) } } }
     val current = stack.lastOrNull()
 
@@ -407,7 +425,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     }
     fun restart() {
         stopEditing()
-        nodes = state.nodes
+        nodes = setup.first
         compFrom = null
         val first = start ?: return
         if (stack.lastOrNull() != first) navigate(first, ProtoAnim.DISSOLVE, 260, forward = false, mode = Nav.REPLACE)

@@ -157,6 +157,28 @@ class PlayVariantsTest {
                                         val changed = sig(o.nodes) != sig(nodes0)
                                         Triple(part, o, changed)
                                     }
+                                    // Tap the same spot again and again, as a person would: a toggle must go back and
+                                    // forth, a selection must stay put, nothing may drift into a third state
+                                    fun sig2(l: List<Node>) = l.filter { it.visible && (it.parentId == null || l.firstOrNull { p -> p.id == it.parentId }?.visible != false) }
+                                        .joinToString { "${it.name},${it.x.toInt()},${it.y.toInt()},${it.w.toInt()},${it.h.toInt()},${it.fills.map { f -> f.color }},${it.strokes.map { s -> s.color }},${it.rotation.toInt()},${it.text},${it.cornerRadius.toInt()}" }
+                                    val seq = parts.values.map { part ->
+                                        val states = ArrayList<List<Node>>()
+                                        states += nodes0
+                                        repeat(4) {
+                                            val cur = states.last()
+                                            val h = playHit(cur, frame.id, part.at)
+                                            states += if (h == null) cur else tapComponent(cur, h, part.at, fit).nodes
+                                        }
+                                        val sg = states.map { sig2(it) }
+                                        val cls = when {
+                                            sg[1] == sg[0] -> "static"
+                                            sg[2] == sg[0] && sg[3] == sg[1] && sg[4] == sg[0] -> "toggle"
+                                            sg[2] == sg[1] && sg[3] == sg[1] && sg[4] == sg[1] -> "select"
+                                            else -> "BROKEN(" + sg.map { x -> sg.indexOf(x) }.joinToString("") + ")"
+                                        }
+                                        "${part.hit.unit.name}=$cls"
+                                    }
+                                    report.appendLine("  SEQ ${case.name}: " + seq.joinToString(" "))
                                     report.appendLine(
                                         "${case.name.padEnd(40)} parts=${parts.size} passivePts=${passive.size} far=$farHere spill=$spillHere :: " +
                                             results.joinToString(" ; ") { (p, o, ch) ->

@@ -2614,7 +2614,9 @@ class EditorState(initial: Document) {
 
     // ------------------------------------------------------------------ helpers
 
-    fun topFrames(): List<Node> = nodes.filter { it.parentId == null && it.type == NodeType.FRAME && it.visible }
+    /** The page's screens: top-level frames. A library component lying on the canvas (a loading
+     *  indicator, a navigation bar) is a frame too, but it's a part, not a screen. */
+    fun topFrames(): List<Node> = nodes.filter { it.parentId == null && it.type == NodeType.FRAME && it.visible && it.libKey == null }
 }
 
 fun fmt(v: Float): String {
