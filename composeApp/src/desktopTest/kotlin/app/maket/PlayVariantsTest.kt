@@ -186,6 +186,17 @@ class PlayVariantsTest {
                                         "${part.hit.unit.name}=$cls"
                                     }
                                     report.appendLine("  SEQ ${case.name}: " + seq.joinToString(" "))
+                                    // Pick another item, then the one that was selected: everything must be as it was
+                                    val back = parts.values.filter { p -> p.hit.items.size >= 2 }
+                                    val home = back.firstOrNull { p -> tapComponent(nodes0, p.hit, p.at, fit).nodes.let { sig2(it) == sig2(nodes0) } }
+                                    if (home != null) {
+                                        val ret = back.filter { it !== home }.map { p ->
+                                            val s1 = playHit(nodes0, frame.id, p.at)?.let { tapComponent(nodes0, it, p.at, fit).nodes } ?: nodes0
+                                            val s2 = playHit(s1, frame.id, home.at)?.let { tapComponent(s1, it, home.at, fit).nodes } ?: s1
+                                            if (sig2(s1) == sig2(nodes0)) "${p.hit.unit.name}:same" else if (sig2(s2) == sig2(nodes0)) "${p.hit.unit.name}:ok" else "${p.hit.unit.name}:NO-RETURN"
+                                        }
+                                        report.appendLine("  RET ${case.name} home=${home.hit.unit.name}: " + ret.joinToString(" "))
+                                    }
                                     report.appendLine(
                                         "${case.name.padEnd(40)} parts=${parts.size} passivePts=${passive.size} far=$farHere spill=$spillHere :: " +
                                             results.joinToString(" ; ") { (p, o, ch) ->
