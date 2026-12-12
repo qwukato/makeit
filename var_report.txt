@@ -1,0 +1,283 @@
+  SEQ p-button default: Button=static
+p-button default                         parts=1 passivePts=0 far=0 spill=0 :: Button[200]
+  SEQ p-button style=tonal: Button=static
+p-button style=tonal                     parts=1 passivePts=0 far=0 spill=0 :: Button[200]
+  SEQ p-button style=outlined: Button=static
+p-button style=outlined                  parts=1 passivePts=0 far=0 spill=0 :: Button[200]
+  SEQ p-button style=elevated: Button=static
+p-button style=elevated                  parts=1 passivePts=0 far=0 spill=0 :: Button[200]
+  SEQ p-button style=text: Button=static
+p-button style=text                      parts=1 passivePts=0 far=0 spill=0 :: Button[200]
+  SEQ p-button size=xs: Button=static
+p-button size=xs                         parts=1 passivePts=0 far=0 spill=0 :: Button[144]
+  SEQ p-button size=m: Button=static
+p-button size=m                          parts=1 passivePts=0 far=0 spill=0 :: Button[350]
+  SEQ p-button size=l: Button=static
+p-button size=l                          parts=1 passivePts=0 far=0 spill=0 :: Button[1056]
+  SEQ p-button size=xl: Button=static
+p-button size=xl                         parts=1 passivePts=0 far=0 spill=0 :: Button[2006]
+  SEQ p-button shape=square: Button=static
+p-button shape=square                    parts=1 passivePts=0 far=0 spill=0 :: Button[200]
+  SEQ p-button showIcon=true: Button=static
+p-button showIcon=true                   parts=1 passivePts=0 far=0 spill=0 :: Button[275]
+  SEQ p-button toggle=true: Button=toggle
+p-button toggle=true                     parts=1 passivePts=0 far=0 spill=0 :: Button[200] CHANGES
+  SEQ p-icon-button default: Icon button=static
+p-icon-button default                    parts=1 passivePts=0 far=0 spill=0 :: Icon button[100]
+  SEQ p-icon-button style=standard: Icon button=static
+p-icon-button style=standard             parts=1 passivePts=0 far=0 spill=0 :: Icon button[100]
+  SEQ p-icon-button style=filled: Icon button=static
+p-icon-button style=filled               parts=1 passivePts=0 far=0 spill=0 :: Icon button[100]
+  SEQ p-icon-button style=outlined: Icon button=static
+p-icon-button style=outlined             parts=1 passivePts=0 far=0 spill=0 :: Icon button[100]
+  SEQ p-icon-button size=xs: Icon button=static
+p-icon-button size=xs                    parts=1 passivePts=0 far=0 spill=0 :: Icon button[64]
+  SEQ p-icon-button size=m: Icon button=static
+p-icon-button size=m                     parts=1 passivePts=0 far=0 spill=0 :: Icon button[196]
+  SEQ p-icon-button size=l: Icon button=static
+p-icon-button size=l                     parts=1 passivePts=0 far=0 spill=0 :: Icon button[576]
+  SEQ p-icon-button size=xl: Icon button=static
+p-icon-button size=xl                    parts=1 passivePts=0 far=0 spill=0 :: Icon button[1156]
+  SEQ p-icon-button width=narrow: Icon button=static
+p-icon-button width=narrow               parts=1 passivePts=0 far=0 spill=0 :: Icon button[80]
+  SEQ p-icon-button width=wide: Icon button=static
+p-icon-button width=wide                 parts=1 passivePts=0 far=0 spill=0 :: Icon button[130]
+  SEQ p-icon-button shape=square: Icon button=static
+p-icon-button shape=square               parts=1 passivePts=0 far=0 spill=0 :: Icon button[100]
+  SEQ p-icon-button toggle=true: Icon button=toggle
+p-icon-button toggle=true                parts=1 passivePts=0 far=0 spill=0 :: Icon button[100] CHANGES
+  SEQ p-fab default: FAB=static
+p-fab default                            parts=1 passivePts=0 far=0 spill=0 :: FAB[196]
+  SEQ p-fab size=s: FAB=static
+p-fab size=s                             parts=1 passivePts=0 far=0 spill=0 :: FAB[100]
+  SEQ p-fab size=l: FAB=static
+p-fab size=l                             parts=1 passivePts=0 far=0 spill=0 :: FAB[400]
+  SEQ p-fab size=xl: FAB=static
+p-fab size=xl                            parts=1 passivePts=0 far=0 spill=0 :: FAB[576]
+  SEQ p-fab color=secondary: FAB=static
+p-fab color=secondary                    parts=1 passivePts=0 far=0 spill=0 :: FAB[196]
+  SEQ p-fab color=tertiary: FAB=static
+p-fab color=tertiary                     parts=1 passivePts=0 far=0 spill=0 :: FAB[196]
+  SEQ p-fab color=surface: FAB=static
+p-fab color=surface                      parts=1 passivePts=0 far=0 spill=0 :: FAB[196]
+  SEQ p-fab color=vibrant: FAB=static
+p-fab color=vibrant                      parts=1 passivePts=0 far=0 spill=0 :: FAB[196]
+  SEQ p-fab extended=true: FAB=static
+p-fab extended=true                      parts=1 passivePts=0 far=0 spill=0 :: FAB[504]
+  SEQ p-chip default: Chip=static
+p-chip default                           parts=1 passivePts=0 far=0 spill=0 :: Chip[126]
+  SEQ p-chip type=filter: Chip=toggle
+p-chip type=filter                       parts=1 passivePts=0 far=0 spill=0 :: Chip[126] CHANGES
+  SEQ p-chip type=input: Chip=toggle
+p-chip type=input                        parts=1 passivePts=0 far=0 spill=0 :: Chip[182] CHANGES
+  SEQ p-chip type=suggestion: Chip=static
+p-chip type=suggestion                   parts=1 passivePts=0 far=0 spill=0 :: Chip[126]
+  SEQ p-chip elevated=true: Chip=static
+p-chip elevated=true                     parts=1 passivePts=0 far=0 spill=0 :: Chip[126]
+  SEQ p-chip showIcon=false: Chip=static
+p-chip showIcon=false                    parts=1 passivePts=0 far=0 spill=0 :: Chip[112]
+  SEQ p-switch default: Switch=toggle
+p-switch default                         parts=1 passivePts=0 far=0 spill=0 :: Switch[104] CHANGES
+  SEQ p-switch checked=false: Switch=toggle
+p-switch checked=false                   parts=1 passivePts=0 far=0 spill=0 :: Switch[104] CHANGES
+  SEQ p-switch icons=true: Switch=toggle
+p-switch icons=true                      parts=1 passivePts=0 far=0 spill=0 :: Switch[104] CHANGES
+  SEQ p-switch disabled=true: Switch=static
+p-switch disabled=true                   parts=1 passivePts=0 far=0 spill=0 :: Switch[104]
+  SEQ p-checkbox default: Checkbox=toggle
+p-checkbox default                       parts=1 passivePts=0 far=0 spill=0 :: Checkbox[430] CHANGES
+  SEQ p-checkbox state=indeterminate: Checkbox=BROKEN(01212 units=Checkbox>Checkbox>Checkbox>Checkbox diff=Icon / Check|51,51,18,18,[4294967295],[],0,,0)
+p-checkbox state=indeterminate           parts=1 passivePts=0 far=0 spill=0 :: Checkbox[430] CHANGES
+  SEQ p-checkbox state=off: Checkbox=toggle
+p-checkbox state=off                     parts=1 passivePts=0 far=0 spill=0 :: Checkbox[430] CHANGES
+  SEQ p-checkbox error=true: Checkbox=toggle
+p-checkbox error=true                    parts=1 passivePts=0 far=0 spill=0 :: Checkbox[430] CHANGES
+  SEQ p-progress default: 
+p-progress default                       parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-progress type=circular: 
+p-progress type=circular                 parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-progress wavy=true: 
+p-progress wavy=true                     parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-progress thickness=8: 
+p-progress thickness=8                   parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-slider default: Slider=select
+p-slider default                         parts=1 passivePts=0 far=0 spill=0 :: Slider[770] CHANGES
+  SEQ p-slider size=s: Slider=select
+p-slider size=s                          parts=1 passivePts=0 far=0 spill=0 :: Slider[770] CHANGES
+  SEQ p-slider size=m: Slider=select
+p-slider size=m                          parts=1 passivePts=0 far=0 spill=0 :: Slider[910] CHANGES
+  SEQ p-slider size=l: Slider=select
+p-slider size=l                          parts=1 passivePts=0 far=0 spill=0 :: Slider[1190] CHANGES
+  SEQ p-slider size=xl: Slider=select
+p-slider size=xl                         parts=1 passivePts=0 far=0 spill=0 :: Slider[1890] CHANGES
+  SEQ p-slider wavy=true: Slider=select
+p-slider wavy=true                       parts=1 passivePts=0 far=0 spill=0 :: Slider[770] CHANGES
+  SEQ p-slider stops=true: Slider=select
+p-slider stops=true                      parts=1 passivePts=0 far=0 spill=0 :: Slider[770] CHANGES
+  SEQ p-toolbar default: FAB=static Icon button=static Icon button=select Icon button=select Icon button=select
+  RET p-toolbar default home=Icon button: Icon button:ok Icon button:ok Icon button:ok
+p-toolbar default                        parts=5 passivePts=154 far=0 spill=0 :: FAB[240] ; Icon button[182] ; Icon button[182] CHANGES ; Icon button[182] CHANGES ; Icon button[196] CHANGES
+  SEQ p-toolbar color=vibrant: FAB=static Icon button=static Icon button=select Icon button=select Icon button=select
+  RET p-toolbar color=vibrant home=Icon button: Icon button:ok Icon button:ok Icon button:ok
+p-toolbar color=vibrant                  parts=5 passivePts=154 far=0 spill=0 :: FAB[240] ; Icon button[182] ; Icon button[182] CHANGES ; Icon button[182] CHANGES ; Icon button[196] CHANGES
+  SEQ p-toolbar type=docked: FAB=static Icon button=static Icon button=select Icon button=select Icon button=select
+  RET p-toolbar type=docked home=Icon button: Icon button:ok Icon button:ok Icon button:ok
+p-toolbar type=docked                    parts=5 passivePts=636 far=0 spill=0 :: FAB[256] ; Icon button[182] ; Icon button[196] CHANGES ; Icon button[182] CHANGES ; Icon button[196] CHANGES
+  SEQ p-toolbar orientation=v: Icon button=static Icon button=select Icon button=select Icon button=select FAB=static
+  RET p-toolbar orientation=v home=Icon button: Icon button:ok Icon button:ok Icon button:ok
+p-toolbar orientation=v                  parts=5 passivePts=154 far=0 spill=0 :: Icon button[182] ; Icon button[182] CHANGES ; Icon button[182] CHANGES ; Icon button[196] CHANGES ; FAB[240]
+  SEQ p-toolbar fab=false: Icon button=static Icon button=select Icon button=select Icon button=select
+  RET p-toolbar fab=false home=Icon button: Icon button:ok Icon button:ok Icon button:ok
+p-toolbar fab=false                      parts=4 passivePts=138 far=0 spill=0 :: Icon button[182] ; Icon button[182] CHANGES ; Icon button[182] CHANGES ; Icon button[196] CHANGES
+  SEQ p-loading default: 
+p-loading default                        parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-loading contained=false: 
+p-loading contained=false                parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-loading shape=cookie: 
+p-loading shape=cookie                   parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-loading shape=pentagon: 
+p-loading shape=pentagon                 parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-loading shape=pill: 
+p-loading shape=pill                     parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-loading shape=sunny: 
+p-loading shape=sunny                    parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ p-navbar default: Icon / Home=static Icon / Search=select Icon / Notifications=select Icon / Person=select
+  RET p-navbar default home=Icon / Home: Icon / Search:ok Icon / Notifications:ok Icon / Person:ok
+p-navbar default                         parts=4 passivePts=0 far=1340 spill=0 :: Icon / Home[520] ; Icon / Search[500] CHANGES ; Icon / Notifications[520] CHANGES ; Icon / Person[520] CHANGES
+  SEQ p-navbar style=flexible: Item=static Item=select Item=select Item=select
+  RET p-navbar style=flexible home=Item: Item:ok Item:ok Item:ok
+p-navbar style=flexible                  parts=4 passivePts=484 far=0 spill=0 :: Item[288] ; Item[300] CHANGES ; Item[276] CHANGES ; Item[300] CHANGES
+  SEQ p-navbar labels=false: Icon / Home=static Icon / Search=select Icon / Notifications=select Icon / Person=select
+  RET p-navbar labels=false home=Icon / Home: Icon / Search:ok Icon / Notifications:ok Icon / Person:ok
+p-navbar labels=false                    parts=4 passivePts=0 far=928 spill=0 :: Icon / Home[416] ; Icon / Search[400] CHANGES ; Icon / Notifications[416] CHANGES ; Icon / Person[416] CHANGES
+  SEQ p-navbar badge=true: Icon / Home=static Icon / Search=select Icon / Notifications=select Icon / Person=select
+  RET p-navbar badge=true home=Icon / Home: Icon / Search:ok Icon / Notifications:ok Icon / Person:ok
+p-navbar badge=true                      parts=4 passivePts=0 far=1340 spill=0 :: Icon / Home[520] ; Icon / Search[500] CHANGES ; Icon / Notifications[520] CHANGES ; Icon / Person[520] CHANGES
+  SEQ p-button-group default: Day=select Week=static Month=select
+  RET p-button-group default home=Week: Day:NO-RETURN[Day|40,40,86,41,[4284960932],[],0,,20 / Icon / Check|56,51,18,18,[4294967295],[],0,,0 / Label|82,52,28,16,[4294967295],[],0,Day,0 WAS Day|40,41,60,39,[4293715696],[],0,,8 / Label|56,52,28,16,[4282991951],[],0,Day,0 / Week|102,40,97,41,[4284960932],[],0,,20] Month:ok
+p-button-group default                   parts=3 passivePts=0 far=0 spill=0 :: Day[150] CHANGES ; Week[240] ; Month[200] CHANGES
+  SEQ p-button-group type=standard: Day=select Week=static Month=select
+  RET p-button-group type=standard home=Week: Day:ok Month:ok
+p-button-group type=standard             parts=3 passivePts=0 far=0 spill=0 :: Day[160] CHANGES ; Week[200] ; Month[200] CHANGES
+  SEQ p-button-group size=xs: Day=select Week=static Month=select
+  RET p-button-group size=xs home=Week: Day:NO-RETURN[Day|40,40,78,33,[4284960932],[],0,,16 / Icon / Check|52,47,18,18,[4294967295],[],0,,0 / Label|78,48,28,16,[4294967295],[],0,Day,0 WAS Day|40,41,52,31,[4293715696],[],0,,4 / Label|52,48,28,16,[4282991951],[],0,Day,0 / Week|94,40,89,33,[4284960932],[],0,,16] Month:ok
+p-button-group size=xs                   parts=3 passivePts=0 far=0 spill=0 :: Day[104] CHANGES ; Week[176] ; Month[144] CHANGES
+  SEQ p-button-group size=m: Day=select Week=static Month=select
+  RET p-button-group size=m home=Week: Day:NO-RETURN[Day|40,40,106,55,[4284960932],[],0,,28 / Icon / Check|64,58,18,18,[4294967295],[],0,,0 / Label|90,58,32,19,[4294967295],[],0,Day,0 WAS Day|40,40,80,55,[4293715696],[],0,,8 / Label|64,58,32,19,[4282991951],[],0,Day,0 / Week|122,40,118,55,[4284960932],[],0,,28] Month:ok
+p-button-group size=m                    parts=3 passivePts=0 far=0 spill=0 :: Day[280] CHANGES ; Week[420] ; Month[350] CHANGES
+  SEQ p-button-group size=l: Day=select Week=static Month=select
+  RET p-button-group size=l home=Week: Day:NO-RETURN[Day|40,40,170,95,[4284960932],[],0,,48 / Icon / Check|88,78,18,18,[4294967295],[],0,,0 / Label|114,73,48,28,[4294967295],[],0,Day,0 WAS Day|40,40,144,95,[4293715696],[],0,,16 / Label|88,73,48,28,[4282991951],[],0,Day,0 / Week|186,40,188,95,[4284960932],[],0,,48] Month:ok
+p-button-group size=l                    parts=3 passivePts=0 far=0 spill=0 :: Day[864] CHANGES ; Week[1128] ; Month[1056] CHANGES
+  SEQ p-button-group icons=true: Day=select Week=static Month=select
+  RET p-button-group icons=true home=Week: Day:ok Month:ok
+p-button-group icons=true                parts=3 passivePts=0 far=0 spill=0 :: Day[143] CHANGES ; Week[143] ; Month[154] CHANGES
+  SEQ p-fab-menu default: Note=select Contact=select Favorite=select Close=toggle
+p-fab-menu default                       parts=4 passivePts=392 far=0 spill=0 :: Note[434] CHANGES ; Contact[555] CHANGES ; Favorite[577] CHANGES ; Close[225] CHANGES
+  SEQ p-fab-menu color=secondary: Note=select Contact=select Favorite=select Close=toggle
+p-fab-menu color=secondary               parts=4 passivePts=392 far=0 spill=0 :: Note[434] CHANGES ; Contact[555] CHANGES ; Favorite[577] CHANGES ; Close[225] CHANGES
+  SEQ p-fab-menu color=tertiary: Note=select Contact=select Favorite=select Close=toggle
+p-fab-menu color=tertiary                parts=4 passivePts=392 far=0 spill=0 :: Note[434] CHANGES ; Contact[555] CHANGES ; Favorite[577] CHANGES ; Close[225] CHANGES
+  SEQ p-card default: Card=static Button=static
+p-card default                           parts=2 passivePts=0 far=0 spill=0 :: Card[5276] ; Button[274]
+  SEQ p-card style=filled: Card=static Button=static
+p-card style=filled                      parts=2 passivePts=0 far=0 spill=0 :: Card[5276] ; Button[274]
+  SEQ p-card style=outlined: Card=static Button=static
+p-card style=outlined                    parts=2 passivePts=0 far=0 spill=0 :: Card[5276] ; Button[274]
+  SEQ p-card media=false: Card=static Button=static
+p-card media=false                       parts=2 passivePts=0 far=0 spill=0 :: Card[2499] ; Button[276]
+  SEQ p-card button=false: Card=static
+p-card button=false                      parts=1 passivePts=0 far=0 spill=0 :: Card[4650]
+  SEQ p-text-field default: Text field=static
+p-text-field default                     parts=1 passivePts=0 far=0 spill=0 :: Text field[1120] EDIT
+  SEQ p-text-field style=filled: Text field=static
+p-text-field style=filled                parts=1 passivePts=0 far=0 spill=0 :: Text field[1120] EDIT
+  SEQ p-text-field state=focused: Text field=static
+p-text-field state=focused               parts=1 passivePts=0 far=0 spill=0 :: Text field[1120] EDIT
+  SEQ p-text-field state=error: Text field=static
+p-text-field state=error                 parts=1 passivePts=0 far=0 spill=0 :: Text field[1120] EDIT
+  SEQ p-text-field leading=true: Text field=static
+p-text-field leading=true                parts=1 passivePts=0 far=0 spill=0 :: Text field[1120] EDIT
+  SEQ p-text-field trailing=false: Text field=static
+p-text-field trailing=false              parts=1 passivePts=0 far=0 spill=0 :: Text field[1120] EDIT
+  SEQ p-top-bar default: Icon / ArrowBack=static Icon / Search=static Icon / MoreVert=static
+p-top-bar default                        parts=3 passivePts=1216 far=0 spill=0 :: Icon / ArrowBack[144] BACK ; Icon / Search[144] ; Icon / MoreVert[144]
+  SEQ p-top-bar size=center: Icon / ArrowBack=static Icon / Search=static Icon / MoreVert=static
+p-top-bar size=center                    parts=3 passivePts=1216 far=0 spill=0 :: Icon / ArrowBack[144] BACK ; Icon / Search[144] ; Icon / MoreVert[144]
+  SEQ p-top-bar size=medium: Icon / ArrowBack=static Icon / Search=static Icon / MoreVert=static
+p-top-bar size=medium                    parts=3 passivePts=2452 far=0 spill=0 :: Icon / ArrowBack[144] BACK ; Icon / Search[144] ; Icon / MoreVert[144]
+  SEQ p-top-bar size=large: Icon / ArrowBack=static Icon / Search=static Icon / MoreVert=static
+p-top-bar size=large                     parts=3 passivePts=3482 far=0 spill=0 :: Icon / ArrowBack[144] BACK ; Icon / Search[144] ; Icon / MoreVert[144]
+  SEQ p-top-bar nav=menu: Icon / Menu=static Icon / Search=static Icon / MoreVert=static
+p-top-bar nav=menu                       parts=3 passivePts=1216 far=0 spill=0 :: Icon / Menu[144] ; Icon / Search[144] ; Icon / MoreVert[144]
+  SEQ p-top-bar nav=none: Icon / Search=static Icon / MoreVert=static
+p-top-bar nav=none                       parts=2 passivePts=1360 far=0 spill=0 :: Icon / Search[144] ; Icon / MoreVert[144]
+  SEQ icon-buttons: Icon button=static Icon button=static Icon button=static Icon button=static
+  RET icon-buttons home=Icon button: Icon button:same Icon button:same Icon button:same
+icon-buttons                             parts=4 passivePts=0 far=0 spill=0 :: Icon button[110] ; Icon button[120] ; Icon button[120] ; Icon button[110]
+  SEQ segmented: Songs=static Albums=select Artists=select
+  RET segmented home=Songs: Albums:ok Artists:ok
+segmented                                parts=3 passivePts=0 far=0 spill=0 :: Songs[250] ; Albums[210] CHANGES ; Artists[210] CHANGES
+  SEQ chip-filter: Filter chip · selected=toggle Filter chip=toggle
+chip-filter                              parts=2 passivePts=0 far=0 spill=0 :: Filter chip · selected[168] CHANGES ; Filter chip[140] CHANGES
+  SEQ radio: Radio=static Radio=select
+  RET radio home=Radio: Radio:ok
+radio                                    parts=2 passivePts=0 far=0 spill=0 :: Radio[230] ; Radio[253] CHANGES
+  SEQ search: Search bar=static Avatar=static Icon / Mic=static Icon / Menu=static
+  RET search home=Icon / Mic: Icon / Menu:same
+search                                   parts=4 passivePts=0 far=0 spill=0 :: Search bar[928] EDIT ; Avatar[144] ; Icon / Mic[24] ; Icon / Menu[24]
+  SEQ rail: FAB=static Icon / Home=static Icon / Star=select Icon / Settings=select
+  RET rail home=Icon / Home: Icon / Star:ok Icon / Settings:ok
+rail                                     parts=4 passivePts=584 far=840 spill=0 :: FAB[256] ; Icon / Home[456] ; Icon / Star[432] CHANGES ; Icon / Settings[432] CHANGES
+  SEQ tabs: Tab=static Tab=select Tab=select
+tabs                                     parts=3 passivePts=450 far=0 spill=0 :: Tab[325] ; Tab[150] CHANGES ; Tab[155] CHANGES
+  SEQ bottom-app-bar: FAB=static Icon / Check=static Icon / Edit=static Icon / Mic=static Icon / Share=static
+bottom-app-bar                           parts=5 passivePts=1228 far=0 spill=0 :: FAB[256] ; Icon / Check[144] ; Icon / Edit[144] ; Icon / Mic[144] ; Icon / Share[144]
+  SEQ list: List item=static List item=static List item=static
+  RET list home=List item: List item:same List item:same
+list                                     parts=3 passivePts=180 far=0 spill=0 :: List item[1620] ; List item[1620] ; List item[1800]
+  SEQ dialog: Cancel=select Confirm=select
+dialog                                   parts=2 passivePts=3514 far=0 spill=0 :: Cancel[154] CHANGES ; Confirm[154] CHANGES
+  SEQ sheet: Contact=static Contact=static Contact=static Contact=static
+  RET sheet home=Contact: Contact:same Contact:same Contact:same
+sheet                                    parts=4 passivePts=4367 far=450 spill=0 :: Contact[322] ; Contact[322] ; Contact[322] ; Contact[332]
+  SEQ divider: 
+divider                                  parts=0 passivePts=0 far=0 spill=0 :: 
+  SEQ snackbar: Action=select
+snackbar                                 parts=1 passivePts=900 far=0 spill=0 :: Action[132] CHANGES
+  SEQ badges: Icon with badge=static Icon / Person=static Icon with dot=static
+  RET badges home=Icon with badge: Icon with dot:same
+badges                                   parts=3 passivePts=18 far=0 spill=0 :: Icon with badge[90] ; Icon / Person[18] ; Icon with dot[81]
+  SEQ tooltip: Action=select
+tooltip                                  parts=1 passivePts=2155 far=0 spill=0 :: Action[250] CHANGES
+  SEQ banner: Banner=select
+banner                                   parts=1 passivePts=0 far=0 spill=0 :: Banner[1620] CHANGES
+  SEQ m3e-button-sizes: Button L=static Button M=static Button XS=static Button S=static
+m3e-button-sizes                         parts=4 passivePts=3647 far=32 spill=0 :: Button L[1050] ; Button M[384] ; Button XS[201] ; Button S[226]
+  SEQ m3e-split: Leading=static Trailing=toggle
+  RET m3e-split home=Leading: Trailing:NO-RETURN[Icon / KeyboardArrowDown|140,50,20,20,[4294967295],[],180,,0 WAS Icon / KeyboardArrowDown|140,50,20,20,[4294967295],[],0,,0]
+m3e-split                                parts=2 passivePts=0 far=0 spill=0 :: Leading[210] ; Trailing[120] CHANGES
+  SEQ m3e-rail-expanded: Icon / Menu=static Extended FAB=static Item=static Item=select Item=select
+  RET m3e-rail-expanded home=Item: Item:ok Item:ok
+m3e-rail-expanded                        parts=5 passivePts=2052 far=0 spill=0 :: Icon / Menu[144] ; Extended FAB[592] ; Item[705] ; Item[705] CHANGES ; Item[752] CHANGES
+  SEQ m3e-carousel: Item=static Item=static Item=static
+  RET m3e-carousel home=Item: Item:same Item:same
+m3e-carousel                             parts=3 passivePts=620 far=0 spill=0 :: Item[2496] ; Item[1612] ; Item[780]
+  SEQ m3e-segmented-list: Notifications=toggle Privacy=toggle About=toggle
+m3e-segmented-list                       parts=3 passivePts=0 far=0 spill=0 :: Notifications[1620] CHANGES ; Privacy[1620] CHANGES ; About[1710] CHANGES
+  SEQ m3e-search-app-bar: Search=static Icon / Menu=static Avatar=static
+m3e-search-app-bar                       parts=3 passivePts=500 far=0 spill=0 :: Search[1078] EDIT ; Icon / Menu[144] ; Avatar[132]
+  SEQ menu: Item=static Item=select Item=select
+  RET menu home=Item: Item:ok Item:ok
+menu                                     parts=3 passivePts=100 far=0 spill=0 :: Item[600] ; Item[600] CHANGES ; Item[700] CHANGES
+  SEQ date-picker: Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=static Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select Date=select
+  RET date-picker home=Date: Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok Date:ok
+date-picker                              parts=31 passivePts=4833 far=0 spill=0 :: Date[126] CHANGES ; Date[108] CHANGES ; Date[126] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[108] CHANGES ; Date[126] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[108] CHANGES ; Date[126] ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[108] CHANGES ; Date[126] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[99] CHANGES ; Date[108] CHANGES ; Date[135] CHANGES
+  SEQ time-picker: Hours=static Minutes=select Hour=select Hour=select Hour=select Hour=select Hour=select Hour=select Hour=select Hour=select Hour=select Hour=static Hour=select Hour=select
+  RET time-picker home=Hours: Minutes:NO-RETURN[Hand|168,320,36,61,[],[4284960932],0,,0 WAS Hand|168,320,36,62,[],[4284960932],0,,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,12,0 / Hour|136,393,40,19,[4280097568],[],0,7,0 / Selector|180,200,48,48,[4284960932],[],0,,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Selector|132,379,48,48,[4284960932],[],0,,0 / Hour|136,393,40,19,[4294967295],[],0,7,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,11,0 / Hour|136,393,40,19,[4280097568],[],0,7,0 / Selector|132,212,48,48,[4284960932],[],0,,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Selector|132,379,48,48,[4284960932],[],0,,0 / Hour|136,393,40,19,[4294967295],[],0,7,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,01,0 / Selector|228,212,48,48,[4284960932],[],0,,0 / Hour|232,226,40,19,[4294967295],[],0,1,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Hour|232,226,40,19,[4280097568],[],0,1,0 / Selector|132,379,48,48,[4284960932],[],0,,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,10,0 / Hour|136,393,40,19,[4280097568],[],0,7,0 / Selector|96,248,48,48,[4284960932],[],0,,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Selector|132,379,48,48,[4284960932],[],0,,0 / Hour|136,393,40,19,[4294967295],[],0,7,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,02,0 / Selector|263,248,48,48,[4284960932],[],0,,0 / Hour|267,262,40,19,[4294967295],[],0,2,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Hour|267,262,40,19,[4280097568],[],0,2,0 / Selector|132,379,48,48,[4284960932],[],0,,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,09,0 / Hour|136,393,40,19,[4280097568],[],0,7,0 / Selector|84,296,48,48,[4284960932],[],0,,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Selector|132,379,48,48,[4284960932],[],0,,0 / Hour|136,393,40,19,[4294967295],[],0,7,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,03,0 / Selector|276,296,48,48,[4284960932],[],0,,0 / Hour|280,310,40,19,[4294967295],[],0,3,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Hour|280,310,40,19,[4280097568],[],0,3,0 / Selector|132,379,48,48,[4284960932],[],0,,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,08,0 / Hour|136,393,40,19,[4280097568],[],0,7,0 / Selector|96,344,48,48,[4284960932],[],0,,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Selector|132,379,48,48,[4284960932],[],0,,0 / Hour|136,393,40,19,[4294967295],[],0,7,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,04,0 / Selector|263,344,48,48,[4284960932],[],0,,0 / Hour|267,358,40,19,[4294967295],[],0,4,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Hour|267,358,40,19,[4280097568],[],0,4,0 / Selector|132,379,48,48,[4284960932],[],0,,0] Hour:same Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,05,0 / Selector|228,379,48,48,[4284960932],[],0,,0 / Hour|232,393,40,19,[4294967295],[],0,5,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Hour|232,393,40,19,[4280097568],[],0,5,0 / Selector|132,379,48,48,[4284960932],[],0,,0] Hour:NO-RETURN[Value|64,106,96,56,[4283381643],[],0,06,0 / Selector|180,392,48,48,[4284960932],[],0,,0 / Hour|184,406,40,19,[4294967295],[],0,6,0 WAS Value|64,106,96,56,[4283381643],[],0,07,0 / Hour|184,406,40,19,[4280097568],[],0,6,0 / Selector|132,379,48,48,[4284960932],[],0,,0]
+time-picker                              parts=14 passivePts=6620 far=0 spill=0 :: Hours[556] ; Minutes[572] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] CHANGES ; Hour[72] ; Hour[72] CHANGES ; Hour[70] CHANGES
+  SEQ drawer: Item=static Item=select Item=select Item=select
+  RET drawer home=Item: Item:ok Item:ok Item:ok
+drawer                                   parts=4 passivePts=2632 far=0 spill=0 :: Item[994] ; Item[994] CHANGES ; Item[994] CHANGES ; Item[1136] CHANGES
+  SEQ side-sheet: Icon / Close=select Switch=toggle Switch=toggle Switch=toggle Button=select
+side-sheet                               parts=5 passivePts=5920 far=22 spill=0 :: Icon / Close[144] CHANGES ; Switch[260] CHANGES ; Switch[281] CHANGES ; Switch[309] CHANGES ; Button[286] CHANGES
+TOTAL far=4952 spill=0 cases=126
