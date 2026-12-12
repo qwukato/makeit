@@ -93,6 +93,8 @@ private fun itemsAround(n: Node, tree: Map<String?, List<Node>>): List<Node> {
     val sibs = tree[n.parentId].orEmpty().filter { it.visible && sameKind(it, n) }
     // Same-named siblings win over look-alikes (a rail's items, not its FAB of the same height)
     val named = sibs.filter { it.name == n.name }
+    // An odd one out beside a named group (a rail's FAB next to its "Item"s) isn't one of them
+    if (named.size == 1 && sibs.groupingBy { it.name }.eachCount().any { (k, c) -> k != n.name && c >= 2 && !k.startsWith("Icon") }) return emptyList()
     val list = if (named.size >= 2 && named.size < sibs.size && !n.name.startsWith("Icon")) named else sibs
     return if (list.size >= 2) list else emptyList()
 }
@@ -129,8 +131,17 @@ private fun Node.isControlIn(root: Node): Boolean = when {
     type == NodeType.TEXT -> isTextButton()
     type == NodeType.FRAME || type == NodeType.RECT || type == NodeType.ELLIPSE ->
         hasShape() && w >= 16f && h >= 16f && h <= 100f && w * h < root.w * root.h * 0.6f && (cornerRadius > 0f || cornerRadii.any { it > 0f } || type == NodeType.ELLIPSE) &&
-            name !in setOf("Handle", "Badge", "Dot", "Outline", "Active indicator", "Drag handle", "Selector", "Centre", "Today", "Selected", "Media")
+            name !in setOf("Handle", "Badge", "Dot", "Outline", "Active indicator", "Drag handle", "Selector", "Centre", "Today", "Selected", "Media", "Plain tooltip", "Dial", "Indicator")
     else -> false
+}
+
+/** The area that reacts to a finger: the part itself, at least 48×48 around its centre (M3 touch target). */
+private fun touchTarget(n: Node): Rect {
+    val b = n.box()
+    val c = b.center
+    val hw = max(b.width, 48f) / 2f
+    val hh = max(b.height, 48f) / 2f
+    return Rect(c.x - hw, c.y - hh, c.x + hw, c.y + hh)
 }
 
 /** Navigation rail (static): its slots are icon + label pairs laid out by hand. */
@@ -179,17 +190,51 @@ private fun componentHit(nodes: List<Node>, tree: Map<String?, List<Node>>, chai
     chain.firstOrNull { it.isSwitchLike(tree) }?.let { sw -> return PlayHit(root, sw, sw, emptyList()) }
     // Sliders and text fields react as a whole
     if (key == "p-slider" || key == "p-text-field" || key == "tf-error") return PlayHit(root, root, null, emptyList())
-    // A rail's slot: the icon of the nearest destination
+    // A rail's slot: the icon of the nearest destination (icon + label + space around is one target)
     if (key == "rail") {
         val fab = chain.firstOrNull { it.parentId == root.id && it.type == NodeType.FRAME }
-        if (fab == null || chain.indexOf(fab) < 0) {
+        if (fab == null) {
             val icons = railIcons(nodes, root)
             val near = icons.minByOrNull { abs(it.y + it.h / 2f + 14f - w.y) }
             if (near != null && abs(near.y + near.h / 2f + 14f - w.y) < 40f) return PlayHit(root, near, null, icons)
         }
     }
-    // The outermost repeated part below the root: a nav item, a tab, a row, a segment, a day…
+    // A navigation bar's slot: its column, whichever part of it is under the finger
+    if (key == "p-navbar" && (componentFor(key)?.defaults.orEmpty() + root.libProps)["style"] != "flexible") {
+        val icons = nodes.filter { it.parentId == root.id && it.type == NodeType.PATH && it.name.startsWith("Icon") }.sortedBy { it.x }
+        if (icons.isNotEmpty()) {
+            val cw = root.w / icons.size
+            val i = ((w.x - root.x) / cw).toInt().coerceIn(0, icons.lastIndex)
+            return PlayHit(root, icons[i], null, icons)
+        }
+    }
+    // Date picker: only the days of the month are pressed (the ring of today, the selection circle
+    // and the weekday letters aren't buttons)
+    if (key == "date-picker") {
+        val d = nodes.filter { it.parentId == root.id && it.name == "Date" && it.visible }
+            .filter { it.box().inflate(10f).contains(w) }.minByOrNull { dist(it.box().center, w) }
+        return if (d != null) PlayHit(root, d, null, nodes.filter { it.parentId == root.id && it.name == "Date" }) else PlayHit(root, root, null, emptyList(), feedback = false)
+    }
+    // A share sheet's contact: its name belongs to it
+    if (key == "sheet") {
+        val name = chain.firstOrNull { it.type == NodeType.TEXT && it.name == "Name" }
+        if (name != null) {
+            val contacts = nodes.filter { it.parentId == root.id && it.name == "Contact" }
+            contacts.minByOrNull { abs(it.box().center.x - name.box().center.x) }?.let { return PlayHit(root, it, it, contacts) }
+        }
+    }
+    // A label beside a switch (a settings row) flips that switch
+    chain.firstOrNull { it.type == NodeType.TEXT }?.let { t ->
+        val sw = tree[t.parentId].orEmpty().firstOrNull { it.isSwitchLike(tree) && abs(it.box().center.y - t.box().center.y) <= 10f && it.x > t.x }
+        if (sw != null) return PlayHit(root, sw, sw, emptyList())
+    }
     val below = chain.takeWhile { it.id != root.id }
+    // Buttons, chips, switches, fields: pressed as a whole wherever the finger lands
+    if (key in wholeKeys && key != "p-card" && key != "search" && key != "snackbar" && key != "banner") {
+        val c = if (root.hasShape()) root else tree[root.id].orEmpty().filter { (it.type == NodeType.FRAME || it.type == NodeType.RECT) && it.hasShape() && it.w >= root.w * 0.5f }.maxByOrNull { it.w * it.h }
+        return PlayHit(root, root, c, emptyList())
+    }
+    // The outermost repeated part below the root: a nav item, a tab, a row, a segment, a day…
     var unit: Node = root
     var items: List<Node> = emptyList()
     for (n in below.asReversed()) {
@@ -200,8 +245,16 @@ private fun componentHit(nodes: List<Node>, tree: Map<String?, List<Node>>, chai
     }
     // A button inside a card, a search pill in a bar, a dialog's action: the deepest control under the finger
     if (unit.id == root.id) {
-        val ctl = below.firstOrNull { it.isControlIn(root) && (key !in wholeKeys || (it.type != NodeType.PATH && it.type != NodeType.TEXT)) }
-        if (ctl != null) return PlayHit(root, ctl, if (ctl.type != NodeType.TEXT && ctl.type != NodeType.PATH) ctl else null, emptyList())
+        fun asHit(ctl: Node) = PlayHit(root, ctl, if (ctl.type != NodeType.TEXT && ctl.type != NodeType.PATH) ctl else null, emptyList())
+        val okType = { n: Node -> key !in wholeKeys || (n.type != NodeType.PATH && n.type != NodeType.TEXT) }
+        // The outermost control under the finger (the FAB, not the icon in it)
+        below.lastOrNull { it.isControlIn(root) && okType(it) }?.let { return asHit(it) }
+        // Nothing pressable right under the finger: the nearest control whose 48dp touch target covers
+        // it (an icon button whose glyph is smaller, an icon under a full-width title)
+        val sub = subtree(nodes, root)
+        val near = sub.filter { it.isControlIn(root) && okType(it) && touchTarget(it).contains(w) && sub.none { p -> p.id == it.parentId && p.isControlIn(root) } }
+            .minByOrNull { dist(it.box().center, w) }
+        if (near != null) return asHit(near)
         if (key !in wholeKeys) return PlayHit(root, root, null, emptyList(), feedback = false)
     }
     val container = when {
@@ -285,9 +338,11 @@ fun stateLayer(nodes: List<Node>, hit: PlayHit): StateLayer? {
         return StateLayer(circle(ctl.box().center, 20f), col)
     }
     val tint = contentColor(c ?: u, tree)
-    if (key == "rail" && u.type == NodeType.PATH) {
+    if ((key == "rail" || key == "p-navbar") && u.type == NodeType.PATH) {
+        // The active-indicator pill around the destination's icon
         val cc = u.box().center
-        return StateLayer(pill(Rect(cc.x - 28f, cc.y - 16f, cc.x + 28f, cc.y + 16f), 16f), tint)
+        val hw = if (key == "rail") 28f else 32f
+        return StateLayer(pill(Rect(cc.x - hw, cc.y - 16f, cc.x + hw, cc.y + 16f), 16f), tint)
     }
     if (key == "tabs" && u.type == NodeType.TEXT) {
         val r = hit.root?.let { byId[it.id] } ?: u
@@ -299,9 +354,13 @@ fun stateLayer(nodes: List<Node>, hit: PlayHit): StateLayer? {
         if (u.text.trim().length <= 2) return StateLayer(circle(b.center, 22f), tint)
         return StateLayer(pill(Rect(b.left - 12f, b.center.y - 20f, b.right + 12f, b.center.y + 20f), 20f), tint)
     }
-    if (u.type == NodeType.PATH || (u.w <= 48f && u.h <= 48f)) {
-        val r = max(20f, max(u.w, u.h) / 2f + 8f)
-        return StateLayer(circle(u.box().center, r), tint)
+    // An icon on its own: the 40dp circle of an icon button
+    if (u.type == NodeType.PATH) return StateLayer(circle(u.box().center, 20f), tint)
+    // A small part without a shape of its own (an icon button's frame): its own size, round
+    if (u.w <= 56f && u.h <= 56f) {
+        val b = u.box()
+        val r = if (u.cornerRadius > 0f) u.cornerRadius else min(b.width, b.height) / 2f
+        return StateLayer(pill(b, r), tint)
     }
     return StateLayer(u.outline(), tint)
 }
@@ -544,7 +603,11 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
             // Its action dismisses it
             return TapOutcome(nodes.map { if (it.id == root.id) it.copy(visible = false) else it }, consumed = true)
         }
-        "search", "m3e-search-app-bar", "tf-error", "tf-filled", "tf-outlined" -> {
+        "side-sheet", "sheet", "dialog" -> if (root != null && (unit.name.contains("Close") || (key == "side-sheet" && unit.name == "Button"))) {
+            // ✕ (and a side sheet's action) closes it
+            return TapOutcome(nodes.map { if (it.id == root.id) it.copy(visible = false) else it }, consumed = true)
+        }
+        "search", "m3e-search-app-bar", "tf-error", "tf-filled", "tf-outlined" -> if (unit.type != NodeType.PATH && unit.type != NodeType.ELLIPSE && unit.name != "Avatar") {
             val textNode = subtree(nodes, root!!).filter { it.type == NodeType.TEXT }.maxByOrNull { it.fontSize * 1000 + it.w }
             if (textNode != null) return TapOutcome(nodes, edit = textNode.id, consumed = true)
         }
@@ -739,24 +802,37 @@ fun tapComponent(nodes: List<Node>, hit: PlayHit, w: Offset, fit: (List<Node>) -
             if (i >= 0 && hit.items.size >= 2) set("selected" to (i + 1).toString()) else TapOutcome(nodes)
         }
         "p-fab-menu" -> {
-            // The close button folds the menu away (and back): items fade, the ✕ turns into +
+            // The ✕ folds the menu into a FAB (its "+" is the ✕ turned 45°) and back; picking an item
+            // closes the menu too, as in M3 Expressive
             val kids = tree[root.id].orEmpty()
-            val fab = kids.lastOrNull() ?: return TapOutcome(nodes)
-            val inFab = w.x >= fab.x && w.y >= fab.y && w.x <= fab.x + fab.w && w.y <= fab.y + fab.h
-            if (!inFab) return TapOutcome(nodes)
-            val open = kids.dropLast(1).any { it.visible }
+            val fab = kids.lastOrNull { it.name == "Close" } ?: kids.lastOrNull() ?: return TapOutcome(nodes)
+            val items = kids.filter { it.id != fab.id }
+            val open = items.any { it.visible }
+            val onFab = hit.unit.id == fab.id || subtree(nodes, fab).any { it.id == hit.unit.id }
+            if (!onFab && !open) return TapOutcome(nodes)
             val icon = tree[fab.id].orEmpty().firstOrNull { it.type == NodeType.PATH }
+            val item = items.firstOrNull()
+            val itemIcon = item?.let { tree[it.id].orEmpty().firstOrNull { k -> k.type == NodeType.PATH } }
+            val solid = role(when (p["color"]) { "secondary" -> M3.secondaryContainer; "tertiary" -> M3.tertiaryContainer; else -> M3.primary })
+            val solidFg = role(when (p["color"]) { "secondary" -> M3.onSecondaryContainer; "tertiary" -> M3.onTertiaryContainer; else -> M3.onPrimary })
             TapOutcome(nodes.map { n ->
                 when {
                     n.parentId == root.id && n.id != fab.id -> n.copy(visible = !open)
-                    n.id == icon?.id -> n.copy(rotation = if (open) 45f else 0f)
-                    n.id == fab.id -> n.copy(cornerRadius = if (open) 16f else fab.h / 2f)
+                    n.id == icon?.id -> n.copy(
+                        rotation = if (open) 45f else 0f,
+                        fills = if (open) itemIcon?.fills ?: n.fills else n.fills.map { it.copy(color = solidFg) },
+                        strokes = if (open) itemIcon?.strokes ?: n.strokes else n.strokes.map { it.copy(color = solidFg) },
+                    )
+                    n.id == fab.id -> n.copy(cornerRadius = if (open) 16f else fab.h / 2f, fills = if (open) item?.fills ?: n.fills else listOf(Fill(solid)))
                     else -> n
                 }
             }, consumed = true)
         }
         "p-top-bar" -> if ((p["nav"] ?: "back") == "back" && w.x - root.x < 56f) TapOutcome(nodes, back = true, consumed = true) else TapOutcome(nodes)
-        "p-text-field" -> TapOutcome(nodes, edit = root.id, consumed = true)
+        // The trailing ✕ clears the field (and keeps it focused)
+        "p-text-field" -> if (p["trailing"] == "true" && p["state"] != "error" && w.x > root.x + root.w - 48f && p["value"].orEmpty().isNotEmpty())
+            TapOutcome(nodes.withComponentProps(root.id, p + ("value" to ""), fit), edit = root.id, consumed = true)
+        else TapOutcome(nodes, edit = root.id, consumed = true)
         "p-slider" -> {
             // A tap on the track jumps to that value
             val v = ((w.x - root.x) / root.w.coerceAtLeast(1f) * 100f).coerceIn(0f, 100f).toInt().toString()

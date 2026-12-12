@@ -569,6 +569,8 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                             Haptics.play(Haptic.CLICK)
                             val out = tapComponent(nodesNow.value, hit, w0, ::fit)
                             if (out.nodes !== nodesNow.value) change(out.nodes)
+                            // A field's ✕ cleared it while typing: start over from empty
+                            if (out.edit != null && out.edit == editing && out.nodes.firstOrNull { it.id == out.edit }?.libProps?.get("value").isNullOrEmpty()) typed = ""
                             out.edit?.let { startEditing(it) } ?: stopEditing()
                             if (out.back) back()
                             // The tapped part's own interaction always runs. Otherwise the nearest one above it does —
