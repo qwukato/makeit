@@ -170,6 +170,10 @@ class PlayVariantsTest {
                                             states += if (h == null) cur else tapComponent(cur, h, part.at, fit).nodes
                                         }
                                         val sg = states.map { sig2(it) }
+                                        if (case.name == "segmented" && part.hit.unit.name == "Artists") states.forEachIndexed { si, st ->
+                                            val h = playHit(st, frame.id, part.at)
+                                            report.appendLine("    DBG s$si hit=${h?.unit?.name} items=${h?.items?.map { it.name }} :: " + st.filter { it.parentId != null && it.parentId != frame.id }.joinToString(" | ") { "${it.name}@${it.x.toInt()}+${it.w.toInt()} f=${it.fills.map { f -> f.color.toString(16) }} v=${it.visible} p=${st.firstOrNull { q -> q.id == it.parentId }?.name}" })
+                                        }
                                         val cls = when {
                                             sg[1] == sg[0] -> "static"
                                             sg[2] == sg[0] && sg[3] == sg[1] && sg[4] == sg[0] -> "toggle"
