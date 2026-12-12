@@ -310,13 +310,18 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.hoverAnd
                     // Mouse wheels move in steps: queue them and let them glide (touchpads already send small deltas)
                     // Touchpads send fine fractional deltas: follow them 1:1, no glide (it would feel laggy)
                     val fine = d.x != kotlin.math.round(d.x) || d.y != kotlin.math.round(d.y)
+                    // Shift+wheel scrolls sideways. Depending on the system the delta arrives already
+                    // turned (x) or not (y): either way it ends up horizontal, never back to vertical
+                    val shift = e.keyboardModifiers.isShiftPressed
+                    val side = if (kotlin.math.abs(d.x) >= kotlin.math.abs(d.y)) d.x else d.y
                     if (fine && !ctrl) {
-                        val dd = if (e.keyboardModifiers.isShiftPressed) Offset(-d.y, -d.x) else Offset(-d.x, -d.y)
+                        val dd = if (shift) Offset(-side, 0f) else Offset(-d.x, -d.y)
                         state.panBy(dd * 40f)
                     } else if (ctrl) {
-                        state.wheelZoom(1.14f.pow(-d.y), ch.position)
-                    } else if (e.keyboardModifiers.isShiftPressed) {
-                        state.wheelPanBy(Offset(-d.y * 64f, -d.x * 64f))
+                        val z = if (kotlin.math.abs(d.y) >= kotlin.math.abs(d.x)) d.y else d.x
+                        state.wheelZoom(1.14f.pow(-z), ch.position)
+                    } else if (shift) {
+                        state.wheelPanBy(Offset(-side * 64f, 0f))
                     } else {
                         state.wheelPanBy(Offset(-d.x * 64f, -d.y * 64f))
                     }

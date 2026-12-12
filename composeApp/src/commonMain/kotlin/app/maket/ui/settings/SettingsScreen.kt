@@ -167,7 +167,8 @@ fun SettingsScreen(
                             onChange(settings.copy(showHints = it))
                         }
                     }
-                    item {
+                    // A computer doesn't vibrate
+                    if (!app.maket.platform.isDesktopPlatform) item {
                         SwitchRowItem(Icons.Outlined.Vibration, tr("Haptic feedback", "Виброотклик"), tr("Gentle vibration when you select, snap and create", "Лёгкая вибрация при выборе, привязке и создании"), settings.haptics) {
                             onChange(settings.copy(haptics = it))
                         }
@@ -186,7 +187,7 @@ fun SettingsScreen(
                     item {
                         SegmentedItem(
                             tr("Where files are stored", "Где хранятся файлы"),
-                            supporting = tr("Designs save automatically on this device. Exports go to Pictures/noderaft or Downloads/noderaft.", "Макеты сохраняются автоматически на устройстве. Экспорт — в Pictures/noderaft или Загрузки/noderaft."),
+                            supporting = if (app.maket.platform.isDesktopPlatform) tr("Designs save automatically on this computer. Exports go to the Pictures\\noderaft folder.", "Макеты сохраняются автоматически на компьютере. Экспорт — в папку Изображения\\noderaft.") else tr("Designs save automatically on this device. Exports go to Pictures/noderaft or Downloads/noderaft.", "Макеты сохраняются автоматически на устройстве. Экспорт — в Pictures/noderaft или Загрузки/noderaft."),
                             icon = Icons.Outlined.Info,
                         )
                     }

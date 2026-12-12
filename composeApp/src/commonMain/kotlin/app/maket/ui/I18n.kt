@@ -13,4 +13,14 @@ object I18n {
 }
 
 /** Picks the string for the current language. Reading it in composition subscribes to language changes. */
-fun tr(en: String, ru: String): String = if (I18n.ru) ru else en
+fun tr(en: String, ru: String): String = if (I18n.ru) {
+    if (desktopWords && ru.contains("Тап")) ru.replace("Тап", "Клик") else ru
+} else {
+    if (desktopWords && (en.contains("tap", ignoreCase = true))) en
+        .replace("Double-tap", "Double-click").replace("double-tap", "double-click")
+        .replace("Tap", "Click").replace("tap", "click")
+    else en
+}
+
+/** On a computer there are clicks, not taps. */
+private val desktopWords = app.maket.platform.isDesktopPlatform

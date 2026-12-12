@@ -160,7 +160,7 @@ class PlayVariantsTest {
                                     // Tap the same spot again and again, as a person would: a toggle must go back and
                                     // forth, a selection must stay put, nothing may drift into a third state
                                     fun sig2(l: List<Node>) = l.filter { it.visible && (it.parentId == null || l.firstOrNull { p -> p.id == it.parentId }?.visible != false) }
-                                        .joinToString { "${it.name},${it.x.toInt()},${it.y.toInt()},${it.w.toInt()},${it.h.toInt()},${it.fills.map { f -> f.color }},${it.strokes.map { s -> s.color }},${it.rotation.toInt()},${it.text},${it.cornerRadius.toInt()}" }
+                                        .joinToString(" ;; ") { "${it.name}|${it.x.toInt()},${it.y.toInt()},${it.w.toInt()},${it.h.toInt()},${it.fills.map { f -> f.color }},${it.strokes.map { s -> s.color }},${it.rotation.toInt()},${it.text},${it.cornerRadius.toInt()}" }
                                     val seq = parts.values.map { part ->
                                         val states = ArrayList<List<Node>>()
                                         states += nodes0
@@ -174,7 +174,14 @@ class PlayVariantsTest {
                                             sg[1] == sg[0] -> "static"
                                             sg[2] == sg[0] && sg[3] == sg[1] && sg[4] == sg[0] -> "toggle"
                                             sg[2] == sg[1] && sg[3] == sg[1] && sg[4] == sg[1] -> "select"
-                                            else -> "BROKEN(" + sg.map { x -> sg.indexOf(x) }.joinToString("") + ")"
+                                            else -> {
+                                                // What differs between the start and two taps later, to see why it didn't come back
+                                                val a0 = sg[0].split(" ;; ").toSet()
+                                                val a2 = sg[2].split(" ;; ")
+                                                val diff = a2.filter { it !in a0 }.take(2).joinToString(" / ")
+                                                "BROKEN(" + sg.map { x -> sg.indexOf(x) }.joinToString("") + " units=" +
+                                                    (0..3).joinToString(">") { i -> playHit(states[i], frame.id, part.at)?.unit?.name ?: "-" } + " diff=" + diff + ")"
+                                            }
                                         }
                                         "${part.hit.unit.name}=$cls"
                                     }

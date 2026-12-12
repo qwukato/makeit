@@ -464,7 +464,7 @@ private fun toggleSwitch(nodes: List<Node>, sw: Node): List<Node> {
                 fills = listOf(Fill(role(if (!on) M3.primary else M3.surfaceHighest))),
                 strokes = if (!on) emptyList() else listOf(StrokeStyle(role(M3.outline), 2f, align = 1)),
             )
-            thumb.id -> n.copy(x = nx, y = sw.y + (sw.h - d) / 2f, w = d, h = d, cornerRadius = d / 2f, fills = listOf(Fill(role(if (!on) M3.onPrimary else M3.outline))))
+            thumb.id -> n.copy(x = nx, y = sw.y + (sw.h - d) / 2f, w = d, h = d, cornerRadius = if (n.type == NodeType.ELLIPSE) n.cornerRadius else d / 2f, fills = listOf(Fill(role(if (!on) M3.onPrimary else M3.outline))))
             icon?.id -> n.copy(x = nx + (d - n.w) / 2f, fills = listOf(Fill(role(if (!on) M3.onPrimaryContainer else M3.surfaceHighest))))
             else -> n
         }
@@ -610,7 +610,10 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
     when (key) {
         "rail" -> if (root != null && unit.type == NodeType.PATH && unit.parentId == root.id) return TapOutcome(tapRail(nodes, root, unit), consumed = true)
         "date-picker" -> if (root != null && unit.type == NodeType.TEXT && unit.name == "Date") return TapOutcome(tapDate(nodes, root, unit), consumed = true)
-        "time-picker" -> if (root != null && unit.type == NodeType.TEXT && unit.name == "Hour") return TapOutcome(tapHour(nodes, root, unit), consumed = true)
+        "time-picker" -> if (root != null) {
+            if (unit.type == NodeType.TEXT && unit.name == "Hour") return TapOutcome(tapHour(nodes, root, unit), consumed = true)
+            if (unit.name == "Hours" || unit.name == "Minutes") return TapOutcome(tapTimeBox(nodes, root, unit), consumed = true)
+        }
         "chip-filter" -> if (hit.items.size >= 2) return TapOutcome(toggleLook(nodes, hit.items, unit), consumed = true)
         "segmented", "tabs", "radio", "rail", "m3e-rail-expanded", "drawer", "date-picker", "menu", "icon-buttons-group" ->
             if (hit.items.size >= 2) return TapOutcome(moveSelection(nodes, hit.items, unit), consumed = true)
@@ -699,33 +702,86 @@ private fun tapDate(nodes: List<Node>, root: Node, unit: Node): List<Node> {
     }.moveBefore(dot.id, unit.id)
 }
 
-/** Time picker: the selector and the hand turn to the tapped hour; the hours box shows it. */
+/** Position of a dial label: 0 at the top, clockwise to 11. */
+private fun dialIndex(dc: Offset, n: Node): Int {
+    val c = n.box().center
+    val a = kotlin.math.atan2((c.y - dc.y).toDouble(), (c.x - dc.x).toDouble()) + kotlin.math.PI / 2
+    return ((kotlin.math.round(a / (kotlin.math.PI / 6)).toInt() % 12) + 12) % 12
+}
+
+/** Points the dial at [target]: the selector circle and the hand move there, label colours follow. */
+private fun pointDial(nodes: List<Node>, dial: Node, target: Node): List<Node> {
+    val sel = nodes.firstOrNull { it.parentId == dial.id && it.name == "Selector" } ?: return nodes
+    val labels = nodes.filter { it.parentId == dial.id && it.name == "Hour" }
+    val on = labels.minByOrNull { dist(it.box().center, sel.box().center) }
+    val onFill = on?.fills ?: listOf(Fill(role(M3.onPrimary)))
+    val offFill = labels.firstOrNull { it.id != on?.id }?.fills ?: listOf(Fill(role(M3.onSurface)))
+    val cc = target.box().center
+    val dc = dial.box().center
+    val end = dc + (cc - dc) * 0.75f
+    val hand = nodes.firstOrNull { it.parentId == dial.id && it.name == "Hand" }
+    val l = min(dc.x, end.x); val t = min(dc.y, end.y)
+    return nodes.map { n ->
+        when {
+            n.id == sel.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
+            n.id == hand?.id -> n.copy(
+                x = l, y = t, w = abs(end.x - dc.x).coerceAtLeast(0.01f), h = abs(end.y - dc.y).coerceAtLeast(0.01f),
+                segs = emptyList(), points = listOf(Pt(dc.x - l, dc.y - t), Pt(end.x - l, end.y - t)), closed = false,
+            )
+            n.parentId == dial.id && n.name == "Hour" -> n.copy(fills = if (n.id == target.id) onFill else offFill)
+            else -> n
+        }
+    }.moveBefore(sel.id, target.id)
+}
+
+/** Whether the time picker's dial is showing minutes (the Minutes box is the selected one). */
+private fun minutesMode(nodes: List<Node>, root: Node): Boolean {
+    val h = nodes.firstOrNull { it.parentId == root.id && it.name == "Hours" } ?: return false
+    val m = nodes.firstOrNull { it.parentId == root.id && it.name == "Minutes" } ?: return false
+    return m.fills.firstOrNull()?.color == role(M3.primaryContainer) && h.fills.firstOrNull()?.color != role(M3.primaryContainer)
+}
+
+/** Time picker: the selector and the hand turn to the tapped number; the hours or minutes box shows it. */
 private fun tapHour(nodes: List<Node>, root: Node, unit: Node): List<Node> {
     val dial = nodes.firstOrNull { it.id == unit.parentId } ?: return nodes
     val sel = nodes.firstOrNull { it.parentId == dial.id && it.name == "Selector" } ?: return nodes
     val hours = nodes.filter { it.parentId == dial.id && it.name == "Hour" }
     val cur = hours.minByOrNull { dist(it.box().center, sel.box().center) } ?: return nodes
     if (cur.id == unit.id) return nodes
-    val cc = unit.box().center
+    val box = nodes.firstOrNull { it.parentId == root.id && it.name == (if (minutesMode(nodes, root)) "Minutes" else "Hours") }
+    val value = box?.let { b -> nodes.firstOrNull { it.parentId == b.id && it.type == NodeType.TEXT } }
+    return pointDial(nodes, dial, unit).map { n -> if (n.id == value?.id) n.copy(text = unit.text.trim().padStart(2, '0')) else n }
+}
+
+/** Time picker: tapping the hours or the minutes box turns the dial into that one. */
+private fun tapTimeBox(nodes: List<Node>, root: Node, box: Node): List<Node> {
+    val hBox = nodes.firstOrNull { it.parentId == root.id && it.name == "Hours" } ?: return nodes
+    val mBox = nodes.firstOrNull { it.parentId == root.id && it.name == "Minutes" } ?: return nodes
+    val toMinutes = box.id == mBox.id
+    if (toMinutes == minutesMode(nodes, root)) return nodes
+    val (on, off) = if (toMinutes) mBox to hBox else hBox to mBox
+    val onVal = nodes.firstOrNull { it.parentId == on.id && it.type == NodeType.TEXT }
+    val offVal = nodes.firstOrNull { it.parentId == off.id && it.type == NodeType.TEXT }
+    val dial = nodes.firstOrNull { it.parentId == root.id && it.name == "Dial" } ?: return nodes
     val dc = dial.box().center
-    val end = dc + (cc - dc) * 0.75f
-    val hand = nodes.firstOrNull { it.parentId == dial.id && it.name == "Hand" }
-    val hoursBox = nodes.firstOrNull { it.parentId == root.id && it.name == "Hours" }
-    val value = hoursBox?.let { b -> nodes.firstOrNull { it.parentId == b.id && it.type == NodeType.TEXT } }
-    val l = min(dc.x, end.x); val t = min(dc.y, end.y)
-    return nodes.map { n ->
-        when (n.id) {
-            sel.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
-            unit.id -> n.copy(fills = cur.fills)
-            cur.id -> n.copy(fills = unit.fills)
-            hand?.id -> n.copy(
-                x = l, y = t, w = abs(end.x - dc.x).coerceAtLeast(0.01f), h = abs(end.y - dc.y).coerceAtLeast(0.01f),
-                segs = emptyList(), points = listOf(Pt(dc.x - l, dc.y - t), Pt(end.x - l, end.y - t)), closed = false,
-            )
-            value?.id -> n.copy(text = unit.text.trim().padStart(2, '0'))
+    val v = onVal?.text?.trim()?.toIntOrNull() ?: 0
+    val want = if (toMinutes) ((v + 2) / 5) % 12 else v % 12
+    var out = nodes.map { n ->
+        when {
+            n.id == on.id -> n.copy(fills = off.fills)
+            n.id == off.id -> n.copy(fills = on.fills)
+            n.id == onVal?.id -> n.copy(fills = offVal?.fills ?: n.fills)
+            n.id == offVal?.id -> n.copy(fills = onVal?.fills ?: n.fills)
+            n.parentId == dial.id && n.name == "Hour" -> {
+                val i = dialIndex(dc, n)
+                n.copy(text = if (toMinutes) (i * 5).toString().padStart(2, '0') else if (i == 0) "12" else "$i")
+            }
             else -> n
         }
-    }.moveBefore(sel.id, unit.id)
+    }
+    val target = out.filter { it.parentId == dial.id && it.name == "Hour" }.firstOrNull { dialIndex(dc, it) == want } ?: return out
+    out = pointDial(out, dial, target)
+    return out
 }
 
 // ------------------------------------------------------------------ configurable components

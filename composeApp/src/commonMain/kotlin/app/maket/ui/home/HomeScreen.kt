@@ -1,6 +1,7 @@
 package app.maket.ui.home
 
 import app.maket.ui.components.onRightClick
+import app.maket.ui.components.wheelHorizontal
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -410,7 +411,7 @@ private fun TemplateCarousel(onPick: (DocTemplate) -> Unit) {
         state = state,
         preferredItemWidth = 184.dp,
         itemSpacing = 8.dp,
-        modifier = Modifier.fillMaxWidth().height(232.dp),
+        modifier = Modifier.fillMaxWidth().height(232.dp).wheelHorizontal(state),
     ) { i ->
         val t = DocTemplates[i]
         val colors = MaterialTheme.colorScheme

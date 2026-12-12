@@ -126,7 +126,7 @@ fun Tool.hint(): String = when (this) {
     Tool.LINE, Tool.ARROW -> tr("Drag from start to end", "Протяните от начала до конца")
     Tool.TEXT -> tr("Tap where the text should go", "Нажмите, где должен быть текст")
     Tool.PEN -> tr("Tap to add points, tap the first to close", "Ставьте точки, первая — замкнуть")
-    Tool.PENCIL -> tr("Draw freely with your finger", "Рисуйте пальцем")
+    Tool.PENCIL -> if (app.maket.platform.isDesktopPlatform) tr("Draw freely, holding the mouse button", "Рисуйте, удерживая кнопку мыши") else tr("Draw freely with your finger", "Рисуйте пальцем")
 }
 
 /** Round M3 tool button. The selected tool gets a filled circle that pops in with a spring. */

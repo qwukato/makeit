@@ -474,11 +474,17 @@ private fun SizesSection(onCreate: (app.maket.model.DocTemplate) -> Unit) {
 @Composable
 private fun QuickGuide() {
     val colors = MaterialTheme.colorScheme
-    val tips = listOf(
+    val tips = if (app.maket.platform.isDesktopPlatform) listOf(
+        Icons.Outlined.TouchApp to (tr("Ctrl+wheel to zoom, wheel or Space+drag to move", "Ctrl+колёсико — масштаб, колёсико или Пробел+перетаскивание — двигать холст")),
+        Icons.AutoMirrored.Outlined.Undo to (tr("Ctrl+Z to undo, Ctrl+Shift+Z to redo", "Ctrl+Z — отмена, Ctrl+Shift+Z — повтор")),
+        Icons.Outlined.PanTool to (tr("Right-click a layer for every action", "Правая кнопка по слою — все действия")),
+        Icons.Outlined.SwipeUp to (tr("Ctrl+/ finds any command", "Ctrl+/ — найти любую команду")),
+    ) else listOf(
         Icons.Outlined.TouchApp to (tr("Pinch to zoom, drag with two fingers to move", "Щипок — масштаб, два пальца — двигать холст")),
         Icons.AutoMirrored.Outlined.Undo to (tr("Tap with two fingers to undo", "Касание двумя пальцами — отмена")),
         Icons.Outlined.PanTool to (tr("Hold a layer for every action", "Удерживайте слой — все действия")),
         Icons.Outlined.SwipeUp to (tr("Swipe up on the bottom bar for properties", "Свайп вверх по нижней панели — свойства")),
+    ) + listOf(
         Icons.Outlined.Palette to (tr("Styles: save a look once, reuse it anywhere", "Стили: сохраните вид один раз и применяйте где угодно")),
         Icons.Outlined.Code to (tr("Dev mode turns a frame into a web page", "Режим разработчика превращает фрейм в веб-страницу")),
     )

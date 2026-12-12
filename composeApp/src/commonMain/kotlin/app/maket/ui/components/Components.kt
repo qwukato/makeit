@@ -1,5 +1,6 @@
 package app.maket.ui.components
 
+import androidx.compose.ui.input.pointer.isShiftPressed
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyRow as FoundationLazyRow
 import androidx.compose.foundation.horizontalScroll as foundationHorizontalScroll
@@ -642,10 +643,11 @@ private fun Modifier.rightClickInput(action: (androidx.compose.ui.geometry.Offse
 }
 
 // ---------------------------------------------------------------------------------------------
-// Horizontal rows that a mouse wheel can scroll (desktop): Compose only moves them with Shift+wheel
-// or a touchpad swipe, so a plain wheel did nothing over chips, presets, tabs…
+// Horizontal rows on a computer: Shift+wheel and a touchpad's sideways swipe scroll them (Compose
+// does that itself). A plain wheel scrolls them too — but only when nothing around them scrolls
+// vertically (a panel full of rows keeps scrolling down as you'd expect, as in any desktop app).
 
-/** Turns vertical wheel steps over a horizontal list into a smooth horizontal glide. */
+/** Turns vertical wheel steps over a horizontal list into a smooth horizontal glide when no list around it takes them. */
 fun Modifier.wheelHorizontal(state: androidx.compose.foundation.gestures.ScrollableState): Modifier =
     if (!app.maket.platform.isDesktopPlatform) this else this.composed {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -655,8 +657,10 @@ fun Modifier.wheelHorizontal(state: androidx.compose.foundation.gestures.Scrolla
         this.pointerInput(state) {
             awaitPointerEventScope {
                 while (true) {
-                    val e = awaitPointerEvent()
+                    // Final pass: a vertical list around this row has had its turn and didn't take the wheel
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
                     if (e.type != androidx.compose.ui.input.pointer.PointerEventType.Scroll) continue
+                    if (e.keyboardModifiers.isShiftPressed) continue
                     val c = e.changes.firstOrNull() ?: continue
                     if (c.isConsumed) continue
                     val d = c.scrollDelta
