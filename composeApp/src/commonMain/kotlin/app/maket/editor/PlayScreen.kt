@@ -121,36 +121,6 @@ private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 /** Whether [n] reacts in Play mode: its own interaction, or any component from the library. */
 private fun Node.isHotspot() = reaction != null || libKey != null
 
-/**
- * Rebuilds a configurable component with new settings inside a plain list of nodes (Play mode works on
- * its own copy of the page: no document change, no undo step).
- */
-private fun List<Node>.withComponentProps(rootId: String, props: Map<String, String>, fit: (List<Node>) -> List<Node>): List<Node> {
-    val root = firstOrNull { it.id == rootId } ?: return this
-    val comp = componentFor(root.libKey) ?: return this
-    val ids = setOf(rootId) + descendantIds(rootId)
-    val built = comp.build(Offset(root.x, root.y), props.filterKeys { !it.startsWith("_") }).themed()
-    val rootNew = built.first { r -> built.none { it.id == r.parentId } }
-    var adjusted = built.map {
-        if (it.id == rootNew.id) it.copy(
-            id = rootId, parentId = root.parentId, libKey = comp.id, libProps = props,
-            rotation = 0f, opacity = root.opacity, name = root.name, visible = root.visible, reaction = root.reaction,
-        ) else if (it.parentId == rootNew.id) it.copy(parentId = rootId) else it
-    }
-    val fw = props["_w"]?.toFloatOrNull()
-    val fh = props["_h"]?.toFloatOrNull()
-    if (fw != null && fh != null) {
-        val r0 = fit(adjusted).normalized().first { it.id == rootId }
-        adjusted = fit(adjusted).normalized().resizeComponent(rootId, androidx.compose.ui.geometry.Rect(r0.x, r0.y, r0.x + fw, r0.y + fh))
-    }
-    var prepared = fit(adjusted).normalized()
-    if (root.rotation != 0f) prepared = prepared.rotateSubtree(prepared.map { it.id }.toSet(), prepared.first { it.id == rootId }.center(), root.rotation)
-    val idx = indexOfFirst { it.id == rootId }
-    val rest = filter { it.id !in ids }.toMutableList()
-    rest.addAll(take(idx).count { it.id !in ids }, prepared)
-    return rest
-}
-
 // ------------------------------------------------------------------ smart animate
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
@@ -290,19 +260,22 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     // --- screen transitions
     var trans by remember { mutableStateOf<Trans?>(null) }
     val tProg = remember { Animatable(1f) }
-    // --- component state changes (switch flips, chip selects…)
+    // --- changes inside the screen (a switch flips, a tab is chosen…), glided
     var compFrom by remember { mutableStateOf<List<Node>?>(null) }
     val cProg = remember { Animatable(1f) }
     // --- touch feedback
-    var pressedId by remember { mutableStateOf<String?>(null) }
-    var rippleAt by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    var pressHit by remember { mutableStateOf<PlayHit?>(null) }
+    val pressProg = remember { Animatable(0f) }
+    var rippleAt by remember { mutableStateOf(Offset.Zero) }
     val rippleGrow = remember { Animatable(0f) }
     val rippleAlpha = remember { Animatable(0f) }
-    var hoverId by remember { mutableStateOf<String?>(null) }
+    var hoverHit by remember { mutableStateOf<PlayHit?>(null) }
     var showHotspots by remember { mutableStateOf(false) }
     val flash = remember { Animatable(0f) }
-    // --- typing
+    // --- typing (a text field component, or any text layer of a search bar etc.)
     var editing by remember { mutableStateOf<String?>(null) }
+    var editingComponent by remember { mutableStateOf(false) }
+    var editingOriginal by remember { mutableStateOf("") }
     var typed by remember { mutableStateOf("") }
     var caretOn by remember { mutableStateOf(true) }
     // --- running clock for loading indicators
@@ -314,31 +287,26 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
 
     fun fit(list: List<Node>) = fitTextNodes(list, measurer)
-    val componentAnchor: (Node) -> String? = { n -> if (n.libKey != null) n.id else null }
+    val idKey: (List<Node>) -> Map<String, String> = { l -> l.associate { it.id to it.id } }
 
-    /** What is on screen right now: the play copy, mid-way through a component animation if one runs. */
-    fun displayed(): List<Node> {
+    /** What is on screen: the play copy, mid-way through a change if one is gliding. */
+    fun settled(): List<Node> {
         val from = compFrom ?: return nodes
-        return blend(from, nodes, cProg.value, keysOf(from, componentAnchor), keysOf(nodes, componentAnchor))
+        return blend(from, nodes, cProg.value, idKey(from), idKey(nodes))
     }
 
-    fun animateComponents(before: List<Node>, spec: Int = 0, after: () -> Unit = {}) {
+    fun change(newNodes: List<Node>, fade: Int = 0, after: () -> Unit = {}) {
+        if (newNodes === nodes) return
+        val before = settled()
+        nodes = newNodes
         compFrom = before
         scope.launch {
             cProg.snapTo(0f)
-            if (spec > 0) cProg.animateTo(1f, tween(spec, easing = Emphasized))
-            else cProg.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 520f))
+            if (fade > 0) cProg.animateTo(1f, tween(fade, easing = Emphasized))
+            else cProg.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 420f))
             compFrom = null
             after()
         }
-    }
-
-    fun setProps(id: String, animate: Boolean = true, change: (Map<String, String>) -> Map<String, String>) {
-        val n = nodes.firstOrNull { it.id == id } ?: return
-        val comp = componentFor(n.libKey) ?: return
-        val before = displayed()
-        nodes = nodes.withComponentProps(id, change(comp.defaults + n.libProps), ::fit)
-        if (animate) animateComponents(before) else compFrom = null
     }
 
     fun navigate(to: String, anim: ProtoAnim, duration: Int, forward: Boolean, mode: Nav = Nav.PUSH) {
@@ -349,6 +317,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             Nav.REPLACE -> stack[stack.lastIndex] = to
             Nav.POP -> if (stack.size > 1) stack.removeAt(stack.lastIndex) else stack[stack.lastIndex] = to
         }
+        hoverHit = null
         if (anim == ProtoAnim.INSTANT) { trans = null; return }
         trans = Trans(from, to, anim, forward)
         scope.launch {
@@ -368,10 +337,30 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
         if (i < 0 || j !in frames.indices) return
         navigate(frames[j].id, ProtoAnim.PUSH, 320, forward = dir > 0, mode = if (dir > 0) Nav.PUSH else Nav.REPLACE)
     }
+    fun setText(id: String, text: String, focused: Boolean) {
+        val n = nodes.firstOrNull { it.id == id } ?: return
+        nodes = if (editingComponent) {
+            val comp = componentFor(n.libKey) ?: return
+            nodes.withComponentProps(id, comp.defaults + n.libProps + ("value" to text) + ("state" to if (focused) "focused" else "default"), ::fit)
+        } else fit(nodes.map { if (it.id == id) it.copy(text = text) else it }).normalized()
+    }
     fun stopEditing() {
         val id = editing ?: return
         editing = null
-        setProps(id) { it + ("state" to "default") + ("value" to typed) }
+        val before = settled()
+        setText(id, if (!editingComponent && typed.isEmpty()) editingOriginal else typed, focused = false)
+        compFrom = before
+        scope.launch { cProg.snapTo(0f); cProg.animateTo(1f, tween(180)); compFrom = null }
+    }
+    fun startEditing(id: String) {
+        if (editing == id) return
+        stopEditing()
+        val n = nodes.firstOrNull { it.id == id } ?: return
+        editingComponent = n.libKey == "p-text-field"
+        editingOriginal = if (editingComponent) n.libProps["value"].orEmpty() else n.text
+        // A search bar's hint gives way to what's typed; a field keeps its value to edit
+        typed = if (editingComponent) editingOriginal else ""
+        editing = id
     }
     fun perform(r: Reaction) {
         when (r.action) {
@@ -380,17 +369,13 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             ProtoAction.TOGGLE_LAYER -> {
                 val t = r.target ?: return
                 val n = nodes.firstOrNull { it.id == t } ?: return
-                val before = displayed()
                 if (!n.visible) {
-                    // Fades in
-                    nodes = nodes.map { if (it.id == t) it.copy(visible = true) else it }
-                    animateComponents(before.map { if (it.id == t) it.copy(visible = true, opacity = 0f) else it }, spec = 240)
-                } else {
-                    // Fades out, then is hidden
-                    nodes = nodes.map { if (it.id == t) it.copy(opacity = 0f) else it }
-                    animateComponents(before, spec = 220) {
-                        nodes = nodes.map { if (it.id == t) it.copy(visible = false, opacity = n.opacity) else it }
-                    }
+                    val shown = nodes.map { if (it.id == t) it.copy(visible = true) else it }
+                    val before = settled().map { if (it.id == t) it.copy(visible = true, opacity = 0f) else it }
+                    nodes = shown; compFrom = before
+                    scope.launch { cProg.snapTo(0f); cProg.animateTo(1f, tween(240, easing = Emphasized)); compFrom = null }
+                } else change(nodes.map { if (it.id == t) it.copy(opacity = 0f) else it }, fade = 220) {
+                    nodes = nodes.map { if (it.id == t) it.copy(visible = false, opacity = n.opacity) else it }
                 }
             }
             ProtoAction.OPEN_URL -> r.url.takeIf { it.isNotBlank() }?.let { u -> runCatching { uri.openUri(if ("://" in u) u else "https://$u") } }
@@ -407,17 +392,17 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
 
     PlatformBackHandler(true) { if (editing != null) stopEditing() else if (stack.size > 1) back() else onClose() }
 
-    // Caret blink for the field being typed into
+    // Typing: the text (with a blinking caret) is written into the layer itself
     LaunchedEffect(editing) {
         caretOn = true
         while (editing != null) { delay(530); caretOn = !caretOn }
     }
     LaunchedEffect(editing, caretOn, typed) {
         val id = editing ?: return@LaunchedEffect
-        setProps(id, animate = false) { p -> p + ("value" to typed + if (caretOn) "|" else "") }
+        setText(id, typed + if (caretOn) "|" else " ", focused = true)
     }
     // Clock for loading indicators (runs only while one is on the page)
-    val hasLoading = remember(nodes) { nodes.any { it.libKey == "p-loading" && it.visible } }
+    val hasLoading = remember(nodes) { nodes.any { (it.libKey == "p-loading") && it.visible } }
     LaunchedEffect(hasLoading) {
         if (!hasLoading) return@LaunchedEffect
         val t0 = withFrameNanos { it }
@@ -434,69 +419,15 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
         return Placement(s, (size.width - f.w * s) / 2f, top + pad + (vh - f.h * s) / 2f)
     }
 
-    /** The deepest layer under [w] in [f], then up to what reacts: a reaction wins, else the outermost component. */
-    fun hotspotAt(f: Node, w: Offset): Node? {
-        val all = nodesNow.value
-        val tree = buildTree(all)
-        fun visit(list: List<Node>): Node? {
-            for (n in list.asReversed()) {
-                if (!n.visible) continue
-                val kids = tree[n.id].orEmpty()
-                if (kids.isNotEmpty() && !(n.type == NodeType.FRAME && n.clip && !n.hitSelf(w, 0f))) visit(kids)?.let { return it }
-                if (n.hitSelf(w, 2f)) return n
-            }
-            return null
+    /** Everything as drawn this frame: glides, spinning indicators and the pressed look. */
+    fun shown(): List<Node> {
+        var list = settled()
+        if (hasLoading) {
+            val spinning = list.filter { it.libKey == "p-loading" }.map { it.id }.toSet()
+            list = list.map { n -> if (n.parentId in spinning && n.name == "Shape") n.copy(rotation = n.rotation + clock * 240f) else n }
         }
-        val map = all.associateBy { it.id }
-        var hit = visit(tree[f.id].orEmpty())
-        var best: Node? = null
-        while (hit != null && hit.id != f.id) {
-            if (hit.reaction != null) return hit
-            if (hit.libKey != null) best = hit
-            hit = hit.parentId?.let { map[it] }
-        }
-        return best
-    }
-
-    /** Index (0-based) of the item of a bar / group that [w] falls on, or -1. */
-    fun itemIndex(root: Node, w: Offset, count: Int): Int {
-        if (root.libKey == "p-navbar") return ((w.x - root.x) / (root.w / count)).toInt().coerceIn(0, count - 1)
-        val tree = buildTree(nodesNow.value)
-        fun inside(n: Node): Boolean = n.hitSelf(w, 2f) || tree[n.id].orEmpty().any { inside(it) }
-        fun find(n: Node): Int? {
-            val kids = tree[n.id].orEmpty().filter { it.visible }
-            if (kids.size == count) kids.forEachIndexed { i, k -> if (inside(k)) return i }
-            kids.forEach { k -> find(k)?.let { return it } }
-            return null
-        }
-        return find(root) ?: -1
-    }
-
-    /** What a tap does to a library component itself. True when it also took the tap's meaning (no reaction). */
-    fun pressComponent(hot: Node, w: Offset): Boolean {
-        val p = hot.libProps
-        when (hot.libKey) {
-            "p-switch" -> setProps(hot.id) { it + ("checked" to (it["checked"] != "true").toString()) }
-            "p-checkbox" -> setProps(hot.id) { it + ("state" to if (it["state"] == "checked") "off" else "checked") }
-            "p-chip" -> setProps(hot.id) { it + ("selected" to (it["selected"] != "true").toString()) }
-            "p-button", "p-icon-button" -> if (p["toggle"] == "true") setProps(hot.id) { it + ("selected" to (it["selected"] != "true").toString()) }
-            "p-navbar", "p-toolbar", "p-button-group" -> {
-                val count = (p["count"] ?: componentFor(hot.libKey)?.defaults?.get("count"))?.toFloatOrNull()?.toInt() ?: 3
-                val i = itemIndex(hot, w, count)
-                if (i >= 0) setProps(hot.id) { m ->
-                    // A selected button in a group, tapped again, lets go (like a segmented button)
-                    m + ("selected" to if (hot.libKey == "p-button-group" && m["selected"] == (i + 1).toString()) "0" else (i + 1).toString())
-                }
-            }
-            "p-top-bar" -> if ((p["nav"] ?: "back") == "back" && w.x - hot.x < 56f) { back(); return true }
-            "p-text-field" -> if (editing != hot.id) {
-                stopEditing()
-                typed = p["value"].orEmpty()
-                editing = hot.id
-                setProps(hot.id) { it + ("state" to "focused") }
-            }
-        }
-        return false
+        pressHit?.let { h -> list = pressedLook(list, h, pressProg.value.coerceIn(0f, 1f)) }
+        return list
     }
 
     Box(
@@ -520,20 +451,20 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             Canvas(
                 Modifier.fillMaxSize()
                     .onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }
-                    .pointerHoverIcon(if (hoverId != null) PointerIcon.Hand else PointerIcon.Default)
-                    // Hover (desktop): M3 hover state on what can be pressed
+                    .pointerHoverIcon(if (hoverHit != null) PointerIcon.Hand else PointerIcon.Default)
+                    // Hover (desktop): the M3 hover state on what can be pressed
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
                                 val e = awaitPointerEvent()
                                 if (e.type != PointerEventType.Move && e.type != PointerEventType.Exit && e.type != PointerEventType.Enter) continue
-                                val id = stack.lastOrNull()
-                                val f = id?.let { i -> nodesNow.value.firstOrNull { it.id == i } }
-                                hoverId = if (e.type == PointerEventType.Exit || f == null || trans != null) null else {
+                                val f = stack.lastOrNull()?.let { i -> nodesNow.value.firstOrNull { it.id == i } }
+                                val h = if (e.type == PointerEventType.Exit || f == null || trans != null) null else {
                                     val pl = placement(f, canvasSize)
                                     val p = e.changes.first().position
-                                    hotspotAt(f, Offset((p.x - pl.ox) / pl.s + f.x, (p.y - pl.oy) / pl.s + f.y))?.id
+                                    playHit(nodesNow.value, f.id, Offset((p.x - pl.ox) / pl.s + f.x, (p.y - pl.oy) / pl.s + f.y))
                                 }
+                                if (h?.unit?.id != hoverHit?.unit?.id) hoverHit = h
                             }
                         }
                     }
@@ -541,27 +472,34 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             if (trans != null) return@awaitEachGesture
-                            val id = stack.lastOrNull() ?: return@awaitEachGesture
-                            val f = nodesNow.value.firstOrNull { it.id == id } ?: return@awaitEachGesture
+                            val f = stack.lastOrNull()?.let { i -> nodesNow.value.firstOrNull { it.id == i } } ?: return@awaitEachGesture
                             val pl = placement(f, canvasSize)
                             fun toWorld(p: Offset) = Offset((p.x - pl.ox) / pl.s + f.x, (p.y - pl.oy) / pl.s + f.y)
                             val w0 = toWorld(down.position)
-                            val hot = hotspotAt(f, w0)
-                            if (hot == null) {
+                            val hit = playHit(nodesNow.value, f.id, w0)
+                            if (hit == null) {
                                 // Like Figma: a tap on nothing shows what can be tapped
                                 stopEditing()
                                 scope.launch { flash.snapTo(1f); delay(350); flash.animateTo(0f, tween(450)) }
                                 return@awaitEachGesture
                             }
-                            pressedId = hot.id
-                            rippleAt = hot.id to w0
-                            scope.launch { rippleAlpha.snapTo(1f); rippleGrow.snapTo(0f); rippleGrow.animateTo(1f, tween(420, easing = Emphasized)) }
-                            val slider = hot.libKey == "p-slider"
-                            fun sliderTo(p: Offset, animate: Boolean) {
-                                val l = (toWorld(p).x - hot.x) / hot.w.coerceAtLeast(1f)
-                                setProps(hot.id, animate) { it + ("value" to (l * 100f).coerceIn(0f, 100f).toInt().toString()) }
+                            // Press: squish + morph in, ripple from the finger
+                            pressHit = hit
+                            rippleAt = w0
+                            val pressJob = scope.launch { pressProg.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 1500f)) }
+                            scope.launch { rippleAlpha.snapTo(1f); rippleGrow.snapTo(0f); rippleGrow.animateTo(1f, tween(450, easing = Emphasized)) }
+                            val slider = hit.root?.libKey == "p-slider"
+                            fun sliderTo(p: Offset, glide: Boolean) {
+                                val root = hit.root ?: return
+                                val now = nodesNow.value.firstOrNull { it.id == root.id } ?: return
+                                val comp = componentFor(now.libKey) ?: return
+                                val l = (toWorld(p).x - now.x) / now.w.coerceAtLeast(1f)
+                                val v = (l * 100f).coerceIn(0f, 100f).toInt().toString()
+                                if (now.libProps["value"] == v) return
+                                val updated = nodes.withComponentProps(root.id, comp.defaults + now.libProps + ("value" to v), ::fit)
+                                if (glide) change(updated) else { compFrom = null; nodes = updated }
                             }
-                            if (slider) sliderTo(down.position, animate = true)
+                            if (slider) sliderTo(down.position, glide = true)
                             val longAt = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
                             var long = false
                             var moved = false
@@ -569,55 +507,66 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                                if (slider && ch.pressed && moved) { sliderTo(ch.position, animate = false); ch.consume() }
+                                if (slider && ch.pressed && moved) { sliderTo(ch.position, glide = false); ch.consume() }
                                 if (!long && !moved && ch.uptimeMillis >= longAt) {
                                     long = true
-                                    hot.reaction?.takeIf { it.trigger == ProtoTrigger.LONG_PRESS }?.let { Haptics.play(Haptic.LONG_PRESS); perform(it) }
+                                    hit.unit.reaction?.takeIf { it.trigger == ProtoTrigger.LONG_PRESS }?.let { Haptics.play(Haptic.LONG_PRESS); perform(it) }
                                 }
                                 if (!ch.pressed) break
                             }
-                            pressedId = null
-                            scope.launch { rippleAlpha.animateTo(0f, tween(280)) }
+                            // Release: springs back with a little bounce (M3 Expressive), ripple fades
+                            scope.launch {
+                                kotlinx.coroutines.withTimeoutOrNull(110) { pressJob.join() }
+                                pressProg.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 520f))
+                                if (pressHit === hit) pressHit = null
+                            }
+                            scope.launch { delay(90); rippleAlpha.animateTo(0f, tween(320)) }
                             if (long || (moved && !slider)) return@awaitEachGesture
                             Haptics.play(Haptic.CLICK)
-                            val handled = pressComponent(hot, w0)
-                            if (hot.libKey != "p-text-field") stopEditing()
-                            if (!handled) hot.reaction?.takeIf { it.trigger == ProtoTrigger.TAP }?.let { perform(it) }
+                            val out = tapComponent(nodesNow.value, hit, w0, ::fit)
+                            if (out.nodes !== nodesNow.value) change(out.nodes)
+                            out.edit?.let { startEditing(it) } ?: stopEditing()
+                            if (out.back) back()
+                            // The tapped part's own interaction always runs; the whole component's only if the part didn't take the tap
+                            (hit.unit.reaction ?: if (!out.consumed) hit.root?.reaction else null)
+                                ?.takeIf { it.trigger == ProtoTrigger.TAP }?.let { perform(it) }
                         }
                     },
             ) {
-                val base = displayed().let { list ->
-                    if (!hasLoading) list else {
-                        // Loading indicators spin, like M3 Expressive's indicator
-                        val spinning = list.filter { it.libKey == "p-loading" }.map { it.id }.toSet()
-                        list.map { n -> if (n.parentId in spinning && n.name == "Shape") n.copy(rotation = n.rotation + clock * 240f) else n }
-                    }
-                }
+                val base = shown()
                 val tree = buildTree(base)
-                val env = RenderEnv(measurer, state.document.images, state.imageCache)
+                val ph = pressHit
+                val squish = if (ph != null) 1f - (1f - pressScaleFor(ph)) * pressProg.value else 1f
+                val env = RenderEnv(measurer, state.document.images, state.imageCache, scales = if (ph != null && squish != 1f) mapOf(ph.unit.id to squish) else emptyMap())
                 val tr0 = trans
                 if (tr0 == null) {
                     val f = base.firstOrNull { it.id == current } ?: return@Canvas
                     val pl = placement(f, size)
                     drawFrame(f, tree, env, pl)
-                    // Feedback on the current frame: hover glow, press ripple, hotspot flash
+                    // Feedback on the current frame: hover and press state layers, ripple, hotspot flash
                     withTransform({ translate(pl.ox, pl.oy); scale(pl.s, pl.s, Offset.Zero); translate(-f.x, -f.y) }) {
-                        val byId = base.associateBy { it.id }
-                        if (pressedId == null) hoverId?.let { byId[it] }?.let { h -> drawPath(h.outlineCached(), stateColor(h).copy(alpha = 0.08f)) }
-                        rippleAt?.let { (id, at) ->
-                            val h = byId[id] ?: return@let
-                            val a = rippleAlpha.value
-                            if (a > 0.01f) {
-                                val outline = h.outlineCached()
-                                clipPath(outline) {
-                                    drawPath(outline, stateColor(h).copy(alpha = 0.08f * a))
-                                    drawCircle(stateColor(h).copy(alpha = 0.12f * a), radius = max(h.w, h.h) * 1.3f * rippleGrow.value, center = at)
+                        fun layer(h: PlayHit, alpha: Float, ripple: Boolean) {
+                            val (r, rad) = stateLayerRect(base, h)
+                            val tint = stateColor(base.firstOrNull { it.id == (h.container ?: h.unit).id } ?: h.unit)
+                            val k = if (ph != null && h.unit.id == ph.unit.id) squish else 1f
+                            val unitNow = base.firstOrNull { it.id == h.unit.id } ?: h.unit
+                            withTransform({ if (k != 1f) scale(k, k, unitNow.center()) }) {
+                                val path = androidx.compose.ui.graphics.Path().apply {
+                                    addRoundRect(androidx.compose.ui.geometry.RoundRect(r, androidx.compose.ui.geometry.CornerRadius(rad, rad)))
+                                }
+                                clipPath(path) {
+                                    drawRect(tint.copy(alpha = alpha), r.topLeft, r.size)
+                                    if (ripple) drawCircle(tint.copy(alpha = 0.12f * rippleAlpha.value), radius = max(r.width, r.height) * 1.2f * rippleGrow.value, center = rippleAt)
                                 }
                             }
                         }
+                        val hh = hoverHit
+                        if (ph != null && (rippleAlpha.value > 0.01f || pressProg.value > 0.01f)) layer(ph, 0.10f * max(rippleAlpha.value, pressProg.value.coerceIn(0f, 1f)), ripple = true)
+                        else if (hh != null) layer(hh, 0.08f, ripple = false)
                         val fl = max(flash.value, if (showHotspots) 1f else 0f)
                         if (fl > 0.01f) {
                             val ids = base.descendantIds(f.id)
+                            val byId = base.associateBy { it.id }
                             base.filter { it.id in ids && it.visible && it.isHotspot() && it.parentId?.let { p -> byId[p]?.libKey } == null }.forEach { h ->
                                 val o = h.outlineCached()
                                 drawPath(o, Color(0xFF6750A4).copy(alpha = 0.14f * fl))
@@ -632,6 +581,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                     val dir = if (tr0.forward) 1f else -1f
                     val pf = placement(from, size)
                     val pt = placement(to, size)
+                    val plain = RenderEnv(measurer, state.document.images, state.imageCache)
                     when (tr0.anim) {
                         ProtoAnim.SMART -> {
                             // Layers with the same name glide from where they were to where they are
@@ -643,35 +593,35 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                             val mid = blend(fromList, toList, t, keysOf(fromList, anchor), keysOf(toList, anchor), shift = Offset(to.x - from.x, to.y - from.y))
                             val midFrame = to.copy(fills = lerpFills(from.fills, to.fills, t), w = lerp(from.w, to.w, t), h = lerp(from.h, to.h, t))
                             val list = mid.map { if (it.id == to.id) midFrame else it }
-                            drawFrame(midFrame, buildTree(list), env, Placement(lerp(pf.s, pt.s, t), lerp(pf.ox, pt.ox, t), lerp(pf.oy, pt.oy, t)))
+                            drawFrame(midFrame, buildTree(list), plain, Placement(lerp(pf.s, pt.s, t), lerp(pf.ox, pt.ox, t), lerp(pf.oy, pt.oy, t)))
                         }
                         ProtoAnim.DISSOLVE -> {
-                            drawFrame(from, tree, env, pf, alpha = 1f - t)
-                            drawFrame(to, tree, env, pt, alpha = t)
+                            drawFrame(from, tree, plain, pf, alpha = 1f - t)
+                            drawFrame(to, tree, plain, pt, alpha = t)
                         }
                         ProtoAnim.SLIDE_LEFT -> {
-                            drawFrame(from, tree, env, pf, dx = -size.width * 0.15f * t * dir, alpha = 1f - 0.4f * t)
-                            drawFrame(to, tree, env, pt, dx = size.width * (1f - t) * dir)
+                            drawFrame(from, tree, plain, pf, dx = -size.width * 0.15f * t * dir, alpha = 1f - 0.4f * t)
+                            drawFrame(to, tree, plain, pt, dx = size.width * (1f - t) * dir)
                         }
                         ProtoAnim.PUSH -> {
-                            drawFrame(from, tree, env, pf, dx = -size.width * t * dir)
-                            drawFrame(to, tree, env, pt, dx = size.width * (1f - t) * dir)
+                            drawFrame(from, tree, plain, pf, dx = -size.width * t * dir)
+                            drawFrame(to, tree, plain, pt, dx = size.width * (1f - t) * dir)
                         }
                         ProtoAnim.SLIDE_UP -> {
-                            drawFrame(from, tree, env, pf, alpha = 1f - 0.4f * t)
-                            drawFrame(to, tree, env, pt, dy = size.height * (1f - t) * dir)
+                            drawFrame(from, tree, plain, pf, alpha = 1f - 0.4f * t)
+                            drawFrame(to, tree, plain, pt, dy = size.height * (1f - t) * dir)
                         }
                         ProtoAnim.SCALE -> {
-                            drawFrame(from, tree, env, pf, scale = 1f + (if (tr0.forward) 0.08f else -0.08f) * t, alpha = 1f - t)
-                            drawFrame(to, tree, env, pt, scale = (if (tr0.forward) 0.9f else 1.1f) + (if (tr0.forward) 0.1f else -0.1f) * t, alpha = t)
+                            drawFrame(from, tree, plain, pf, scale = 1f + (if (tr0.forward) 0.08f else -0.08f) * t, alpha = 1f - t)
+                            drawFrame(to, tree, plain, pt, scale = (if (tr0.forward) 0.9f else 1.1f) + (if (tr0.forward) 0.1f else -0.1f) * t, alpha = t)
                         }
-                        ProtoAnim.INSTANT -> drawFrame(to, tree, env, pt)
+                        ProtoAnim.INSTANT -> drawFrame(to, tree, plain, pt)
                     }
                 }
             }
         }
 
-        // Typing into a text field: an invisible field takes the keys, the component shows them
+        // Typing: an invisible field takes the keys, the layer shows them
         editing?.let { id ->
             val focus = remember(id) { FocusRequester() }
             LaunchedEffect(id) { runCatching { focus.requestFocus() } }
@@ -690,66 +640,84 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             )
         }
 
-        // ---- Floating controls: stop · back · frame picker · next · hotspots · restart
-        Surface(
-            shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 6.dp,
-            modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 12.dp),
-        ) {
-            Row(Modifier.height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tip(tr("Stop · Esc", "Остановить · Esc")) {
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Stop", "Остановить")) }
+        PlayControls(
+            frames = frames, current = current, name = nodes.firstOrNull { it.id == current }?.name.orEmpty(),
+            canBack = stack.size > 1, showHotspots = showHotspots, framesMenu = framesMenu,
+            onFramesMenu = { framesMenu = it }, onClose = onClose, onBack = { back() },
+            onPick = { id -> if (id != current) navigate(id, ProtoAnim.DISSOLVE, 240, forward = true) },
+            onNext = { step(1) }, onHotspots = { showHotspots = !showHotspots }, onRestart = { restart() },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+}
+
+/**
+ * The floating controls of Play mode: stop, back, the frame you're on (tap for every frame),
+ * next, "show what can be pressed" and restart — one compact pill at the top.
+ */
+@Composable
+private fun PlayControls(
+    frames: List<Node>, current: String?, name: String, canBack: Boolean, showHotspots: Boolean, framesMenu: Boolean,
+    onFramesMenu: (Boolean) -> Unit, onClose: () -> Unit, onBack: () -> Unit, onPick: (String) -> Unit,
+    onNext: () -> Unit, onHotspots: () -> Unit, onRestart: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 8.dp,
+        modifier = modifier.safeDrawingPadding().padding(top = 12.dp),
+    ) {
+        Row(Modifier.height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tip(tr("Stop · Esc", "Остановить · Esc")) {
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("Stop", "Остановить")) }
+            }
+            AnimatedVisibility(canBack, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                Tip(tr("Back · Backspace", "Назад · Backspace")) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
                 }
-                AnimatedVisibility(stack.size > 1, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-                    Tip(tr("Back · Backspace", "Назад · Backspace")) {
-                        IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
-                    }
+            }
+            Box {
+                val idx = frames.indexOfFirst { it.id == current }
+                Row(
+                    Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(colors.secondaryContainer)
+                        .clickable { onFramesMenu(true) }.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(name.ifEmpty { "—" }, style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (frames.size > 1 && idx >= 0) Text("  ${idx + 1}/${frames.size}", style = MaterialTheme.typography.labelMedium, color = colors.onSecondaryContainer.copy(alpha = 0.7f))
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
                 }
-                Box {
-                    val name = nodes.firstOrNull { it.id == current }?.name.orEmpty()
-                    val idx = frames.indexOfFirst { it.id == current }
-                    Row(
-                        Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(20.dp)).background(colors.secondaryContainer)
-                            .clickable { framesMenu = true }.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(name.ifEmpty { "—" }, style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (frames.size > 1 && idx >= 0) Text("  ${idx + 1}/${frames.size}", style = MaterialTheme.typography.labelMedium, color = colors.onSecondaryContainer.copy(alpha = 0.7f))
-                        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
-                    }
-                    DropdownMenu(framesMenu, { framesMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
-                        frames.forEach { item ->
-                            val on = item.id == current
-                            Row(
-                                Modifier.widthIn(min = 220.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(if (on) colors.secondaryContainer else Color.Transparent)
-                                    .clickable {
-                                        framesMenu = false
-                                        if (!on) navigate(item.id, ProtoAnim.DISSOLVE, 240, forward = true)
-                                    }.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(item.name, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f))
-                            }
+                DropdownMenu(framesMenu, { onFramesMenu(false) }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                    frames.forEachIndexed { i, item ->
+                        val on = item.id == current
+                        Row(
+                            Modifier.widthIn(min = 240.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
+                                .background(if (on) colors.secondaryContainer else Color.Transparent)
+                                .clickable { onFramesMenu(false); onPick(item.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(24.dp))
+                            Text(item.name, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                Spacer(Modifier.width(4.dp))
-                Tip(tr("Next frame · →", "Следующий фрейм · →")) {
-                    IconButton(onClick = { step(1) }, enabled = frames.indexOfFirst { it.id == current } < frames.size - 1) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Next", "Дальше"))
-                    }
+            }
+            Spacer(Modifier.width(4.dp))
+            Tip(tr("Next frame · →", "Следующий фрейм · →")) {
+                IconButton(onClick = onNext, enabled = frames.indexOfFirst { it.id == current } < frames.size - 1) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Next", "Дальше"))
                 }
-                Tip(tr("Show what can be pressed · H", "Показать, что можно нажать · H")) {
-                    IconButton(onClick = { showHotspots = !showHotspots }) {
-                        Box(
-                            Modifier.size(36.dp).clip(CircleShape).background(if (showHotspots) colors.primary else Color.Transparent),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.onPrimary else colors.onSurfaceVariant) }
-                    }
+            }
+            Tip(tr("Show what can be pressed · H", "Показать, что можно нажать · H")) {
+                IconButton(onClick = onHotspots) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(if (showHotspots) colors.primary else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.onPrimary else colors.onSurfaceVariant) }
                 }
-                Tip(tr("Restart · R", "Заново · R")) {
-                    IconButton(onClick = { restart() }) { Icon(Icons.Outlined.Replay, tr("Restart", "Заново")) }
-                }
+            }
+            Tip(tr("Restart · R", "Заново · R")) {
+                IconButton(onClick = onRestart) { Icon(Icons.Outlined.Replay, tr("Restart", "Заново")) }
             }
         }
     }

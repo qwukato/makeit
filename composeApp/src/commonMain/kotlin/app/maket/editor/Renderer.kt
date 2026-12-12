@@ -170,6 +170,8 @@ class RenderEnv(
     val view: Rect? = null,
     /** Only when some layer blurs what is behind it do painted layers need to be remembered. */
     val trackBackdrop: Boolean = true,
+    /** Layers drawn scaled about their centre (Play mode's press "squish"). */
+    val scales: Map<String, Float> = emptyMap(),
 ) {
     /** Everything painted so far, in order — background blur re-paints it blurred. */
     val drawn = mutableListOf<Node>()
@@ -627,8 +629,12 @@ fun Node.paintBounds(): Rect {
 }
 
 /** Draws [node] and its subtree. [tree] maps parent id to ordered children. */
-fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEnv, parentAlpha: Float = 1f) {
+fun DrawScope.drawNode(node: Node, tree: Map<String?, List<Node>>, env: RenderEnv, parentAlpha: Float = 1f, scaled: Boolean = false) {
     if (!node.visible) return
+    if (!scaled) env.scales[node.id]?.takeIf { it != 1f }?.let { k ->
+        withTransform({ scale(k, k, node.center()) }) { drawNode(node, tree, env, parentAlpha, scaled = true) }
+        return
+    }
     // Off screen: a leaf, or a frame that clips its children, can be skipped whole
     val view = env.view
     if (view != null && node.blend == app.maket.model.LayerBlend.NORMAL &&
