@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -78,6 +86,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -271,12 +280,16 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     var compFrom by remember { mutableStateOf<List<Node>?>(null) }
     val cProg = remember { Animatable(1f) }
     // --- touch feedback
-    var pressHit by remember { mutableStateOf<PlayHit?>(null) }
+    // What's pressed: the point and the part under it, resolved again every frame against what's on
+    // screen — so after a tap rebuilds the component, the layer still fits the part as it is now
+    var pressAt by remember { mutableStateOf<Offset?>(null) }
+    var pressUnit by remember { mutableStateOf<String?>(null) }
     val pressProg = remember { Animatable(0f) }
     var rippleAt by remember { mutableStateOf(Offset.Zero) }
     val rippleGrow = remember { Animatable(0f) }
     val rippleAlpha = remember { Animatable(0f) }
-    var hoverHit by remember { mutableStateOf<PlayHit?>(null) }
+    var hoverAt by remember { mutableStateOf<Offset?>(null) }
+    var hoverHand by remember { mutableStateOf(false) }
     var showHotspots by remember { mutableStateOf(false) }
     val flash = remember { Animatable(0f) }
     // --- typing (a text field component, or any text layer of a search bar etc.)
@@ -289,6 +302,10 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     var clock by remember { mutableFloatStateOf(0f) }
     var canvasSize by remember { mutableStateOf(Size.Zero) }
     var framesMenu by remember { mutableStateOf(false) }
+    // Room the bottom toolbar takes (with the system bars), so the frame is laid out above it
+    var barPx by remember { mutableStateOf(0f) }
+    val dens = LocalDensity.current
+    val topInsetPx = WindowInsets.safeDrawing.getTop(dens).toFloat()
 
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
@@ -324,7 +341,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             Nav.REPLACE -> stack[stack.lastIndex] = to
             Nav.POP -> if (stack.size > 1) stack.removeAt(stack.lastIndex) else stack[stack.lastIndex] = to
         }
-        hoverHit = null
+        hoverAt = null
         if (anim == ProtoAnim.INSTANT) { trans = null; return }
         trans = Trans(from, to, anim, forward)
         scope.launch {
@@ -417,24 +434,32 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
     }
 
     fun placement(f: Node, size: Size): Placement {
-        val k = (size.minDimension / 900f).coerceIn(0.8f, 2.5f)
-        val pad = 24f * k
-        val bottom = 96f * k
+        val pad = 16f * dens.density
+        val top = topInsetPx + pad
+        val bottom = max(barPx, 96f * dens.density) + 8f * dens.density
         val vw = size.width - pad * 2
-        val vh = size.height - bottom - pad * 2
+        val vh = (size.height - top - bottom).coerceAtLeast(1f)
         val s = min(vw / f.w.coerceAtLeast(1f), vh / f.h.coerceAtLeast(1f)).coerceAtMost(4f)
-        return Placement(s, (size.width - f.w * s) / 2f, pad + (vh - f.h * s) / 2f)
+        return Placement(s, (size.width - f.w * s) / 2f, top + (vh - f.h * s) / 2f)
     }
 
-    /** Everything as drawn this frame: glides, spinning indicators and the pressed look. */
-    fun shown(): List<Node> {
+    fun pressNow(list: List<Node>): PlayHit? {
+        val at = pressAt ?: return null
+        val u = pressUnit ?: return null
+        val f = stack.lastOrNull() ?: return null
+        return playHit(list, f, at)?.takeIf { it.unit.id == u }
+    }
+
+    /** Everything as drawn this frame (glides, spinning indicators, the pressed look) and what's pressed. */
+    fun shown(): Pair<List<Node>, PlayHit?> {
         var list = settled()
         if (hasLoading) {
             val spinning = list.filter { it.libKey == "p-loading" }.map { it.id }.toSet()
             list = list.map { n -> if (n.parentId in spinning && n.name == "Shape") n.copy(rotation = n.rotation + clock * 240f) else n }
         }
-        pressHit?.let { h -> list = pressedLook(list, h, pressProg.value.coerceIn(0f, 1f)) }
-        return list
+        val ph = pressNow(list)
+        if (ph != null) list = pressedLook(list, ph, pressProg.value.coerceIn(0f, 1f))
+        return list to ph
     }
 
     Box(
@@ -458,20 +483,22 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             Canvas(
                 Modifier.fillMaxSize()
                     .onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }
-                    .pointerHoverIcon(if (hoverHit != null) PointerIcon.Hand else PointerIcon.Default)
-                    // Hover (desktop): the M3 hover state on what can be pressed
+                    .pointerHoverIcon(if (hoverHand) PointerIcon.Hand else PointerIcon.Default)
+                    // Hover (mouse only): the M3 hover state on what can be pressed. Touch never hovers —
+                    // a finger's moves must not leave a layer behind after it lifts.
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
                                 val e = awaitPointerEvent()
-                                if (e.type != PointerEventType.Move && e.type != PointerEventType.Exit && e.type != PointerEventType.Enter) continue
+                                val c = e.changes.firstOrNull() ?: continue
+                                if (c.type != PointerType.Mouse || e.type == PointerEventType.Exit) { hoverAt = null; hoverHand = false; continue }
+                                if (e.type != PointerEventType.Move && e.type != PointerEventType.Enter) continue
                                 val f = stack.lastOrNull()?.let { i -> nodesNow.value.firstOrNull { it.id == i } }
-                                val h = if (e.type == PointerEventType.Exit || f == null || trans != null) null else {
-                                    val pl = placement(f, canvasSize)
-                                    val p = e.changes.first().position
-                                    playHit(nodesNow.value, f.id, Offset((p.x - pl.ox) / pl.s + f.x, (p.y - pl.oy) / pl.s + f.y))
-                                }
-                                if (h?.unit?.id != hoverHit?.unit?.id) hoverHit = h
+                                if (f == null || trans != null) { hoverAt = null; hoverHand = false; continue }
+                                val pl = placement(f, canvasSize)
+                                val w = Offset((c.position.x - pl.ox) / pl.s + f.x, (c.position.y - pl.oy) / pl.s + f.y)
+                                hoverAt = w
+                                hoverHand = playHit(nodesNow.value, f.id, w)?.let { it.feedback || it.unit.reaction != null } == true
                             }
                         }
                     }
@@ -491,7 +518,8 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                                 return@awaitEachGesture
                             }
                             // Press: squish + morph in, ripple from the finger
-                            pressHit = hit
+                            pressAt = w0
+                            pressUnit = hit.unit.id
                             rippleAt = w0
                             val pressJob = scope.launch { pressProg.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 1500f)) }
                             scope.launch { rippleAlpha.snapTo(1f); rippleGrow.snapTo(0f); rippleGrow.animateTo(1f, tween(450, easing = Emphasized)) }
@@ -510,39 +538,50 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                             val longAt = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
                             var long = false
                             var moved = false
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                                if (slider && ch.pressed && moved) { sliderTo(ch.position, glide = false); ch.consume() }
-                                if (!long && !moved && ch.uptimeMillis >= longAt) {
-                                    long = true
-                                    hit.unit.reaction?.takeIf { it.trigger == ProtoTrigger.LONG_PRESS }?.let { Haptics.play(Haptic.LONG_PRESS); perform(it) }
+                            var cancelled = true
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    if (slider && ch.pressed && moved) { sliderTo(ch.position, glide = false); ch.consume() }
+                                    if (!long && !moved && ch.uptimeMillis >= longAt) {
+                                        long = true
+                                        hit.unit.reaction?.takeIf { it.trigger == ProtoTrigger.LONG_PRESS }?.let { Haptics.play(Haptic.LONG_PRESS); perform(it) }
+                                    }
+                                    if (!ch.pressed) break
                                 }
-                                if (!ch.pressed) break
+                                cancelled = false
+                            } finally {
+                                // Release (always, even if the gesture is cut short): springs back with a
+                                // little bounce (M3 Expressive), the ripple fades, nothing stays behind
+                                scope.launch {
+                                    kotlinx.coroutines.withTimeoutOrNull(110) { pressJob.join() }
+                                    if (pressAt != w0) return@launch
+                                    pressJob.cancel()
+                                    pressProg.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 600f))
+                                    if (pressAt == w0) { pressAt = null; pressUnit = null; pressProg.snapTo(0f) }
+                                }
+                                scope.launch { delay(90); rippleAlpha.animateTo(0f, tween(300)) }
                             }
-                            // Release: springs back with a little bounce (M3 Expressive), ripple fades
-                            scope.launch {
-                                kotlinx.coroutines.withTimeoutOrNull(110) { pressJob.join() }
-                                pressProg.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 520f))
-                                if (pressHit === hit) pressHit = null
-                            }
-                            scope.launch { delay(90); rippleAlpha.animateTo(0f, tween(320)) }
+                            if (cancelled) return@awaitEachGesture
                             if (long || moved) return@awaitEachGesture
                             Haptics.play(Haptic.CLICK)
                             val out = tapComponent(nodesNow.value, hit, w0, ::fit)
                             if (out.nodes !== nodesNow.value) change(out.nodes)
                             out.edit?.let { startEditing(it) } ?: stopEditing()
                             if (out.back) back()
-                            // The tapped part's own interaction always runs; the whole component's only if the part didn't take the tap
-                            (hit.unit.reaction ?: if (!out.consumed) hit.root?.reaction else null)
+                            // The tapped part's own interaction always runs. Otherwise the nearest one above it does —
+                            // for a component pressed as a whole (a button, a switch) always, for a container
+                            // (a navigation bar, tabs) only when the tap didn't just pick something inside it.
+                            val whole = hit.root == null || hit.unit.id == hit.root.id
+                            (hit.unit.reaction ?: hit.reaction?.takeIf { whole || !out.consumed })
                                 ?.takeIf { it.trigger == ProtoTrigger.TAP }?.let { perform(it) }
                         }
                     },
             ) {
-                val base = shown()
+                val (base, ph) = shown()
                 val tree = buildTree(base)
-                val ph = pressHit
                 val sq0 = ph?.let { squishOf(base, it) }
                 val sq = sq0?.let { (id, k) -> id to (1f - (1f - k) * pressProg.value) }
                 val env = RenderEnv(measurer, state.document.images, state.imageCache, scales = if (sq != null && sq.second != 1f) mapOf(sq) else emptyMap())
@@ -557,7 +596,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
                             drawStateLayer(base, h, alpha, if (ph != null && h.unit.id == ph.unit.id) sq else null,
                                 ripple = if (ripple) rippleAt else null, rippleGrow = rippleGrow.value, rippleAlpha = rippleAlpha.value)
                         }
-                        val hh = hoverHit
+                        val hh = hoverAt?.let { playHit(base, f.id, it) }
                         if (ph != null && (rippleAlpha.value > 0.01f || pressProg.value > 0.01f)) layer(ph, 0.10f * pressProg.value.coerceIn(0f, 1f), ripple = true)
                         else if (hh != null) layer(hh, 0.08f, ripple = false)
                         val fl = max(flash.value, if (showHotspots) 1f else 0f)
@@ -643,7 +682,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
             onFramesMenu = { framesMenu = it }, onClose = onClose, onPrev = { if (stack.size > 1) back() else step(-1) },
             onPick = { id -> if (id != current) navigate(id, ProtoAnim.DISSOLVE, 240, forward = true) },
             onNext = { step(1) }, onHotspots = { showHotspots = !showHotspots }, onRestart = { restart() },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barPx = it.height.toFloat() },
         )
     }
 }
@@ -651,7 +690,7 @@ fun PlayScreen(state: EditorState, onClose: () -> Unit) {
 /**
  * The floating controls of Play mode, an M3 Expressive floating toolbar at the bottom (where the thumb
  * is): stop, previous (or back), the frame you're on (tap for every frame), next, "show what can be
- * pressed" and restart.
+ * pressed" and restart. On a narrow screen the last two fold into a ⋮ menu so nothing gets squeezed.
  */
 @Composable
 private fun PlayControls(
@@ -661,67 +700,87 @@ private fun PlayControls(
 ) {
     val colors = MaterialTheme.colorScheme
     val idx = frames.indexOfFirst { it.id == current }
-    Row(
-        modifier.safeDrawingPadding().padding(bottom = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Stop: its own round button, apart from the toolbar
-        Tip(tr("Stop · Esc", "Остановить · Esc")) {
-            Surface(onClick = onClose, shape = CircleShape, color = colors.primaryContainer, shadowElevation = 6.dp, modifier = Modifier.size(56.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, tr("Stop", "Остановить"), tint = colors.onPrimaryContainer) }
-            }
-        }
-        Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
-            Row(Modifier.height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tip(if (canBack) tr("Back · ←", "Назад · ←") else tr("Previous frame · ←", "Предыдущий фрейм · ←")) {
-                    IconButton(onClick = onPrev, enabled = canBack || idx > 0) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
+    BoxWithConstraints(modifier.fillMaxWidth().safeDrawingPadding().padding(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
+        val compact = maxWidth < 470.dp
+        var more by remember { mutableStateOf(false) }
+        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+            // Stop: its own round button, apart from the toolbar
+            Tip(tr("Stop · Esc", "Остановить · Esc")) {
+                Surface(onClick = onClose, shape = CircleShape, color = colors.primaryContainer, shadowElevation = 6.dp, modifier = Modifier.size(56.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, tr("Stop", "Остановить"), tint = colors.onPrimaryContainer) }
                 }
-                Box {
-                    Row(
-                        Modifier.widthIn(min = 120.dp, max = 280.dp).height(48.dp).clip(CircleShape).background(colors.secondaryContainer)
-                            .clickable { onFramesMenu(true) }.padding(start = 18.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f, fill = false)) {
-                            Text(name.ifEmpty { "—" }, style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (frames.size > 1 && idx >= 0) Text(
-                                tr("Frame ${idx + 1} of ${frames.size}", "Фрейм ${idx + 1} из ${frames.size}"),
-                                style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer.copy(alpha = 0.72f), maxLines = 1,
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 6.dp, modifier = Modifier.weight(1f, fill = false)) {
+                Row(Modifier.height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Tip(if (canBack) tr("Back · ←", "Назад · ←") else tr("Previous frame · ←", "Предыдущий фрейм · ←")) {
+                        IconButton(onClick = onPrev, enabled = canBack || idx > 0) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back", "Назад")) }
                     }
-                    DropdownMenu(framesMenu, { onFramesMenu(false) }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
-                        frames.forEachIndexed { i, item ->
-                            val on = item.id == current
-                            Row(
-                                Modifier.widthIn(min = 240.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(if (on) colors.secondaryContainer else Color.Transparent)
-                                    .clickable { onFramesMenu(false); onPick(item.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(24.dp))
-                                Text(item.name, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.weight(1f, fill = false)) {
+                        Row(
+                            Modifier.widthIn(min = 64.dp, max = 260.dp).height(48.dp).clip(CircleShape).background(colors.secondaryContainer)
+                                .clickable { onFramesMenu(true) }.padding(start = 16.dp, end = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Text(name.ifEmpty { "—" }, style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (frames.size > 1 && idx >= 0) Text(
+                                    if (compact) "${idx + 1} / ${frames.size}" else tr("Frame ${idx + 1} of ${frames.size}", "Фрейм ${idx + 1} из ${frames.size}"),
+                                    style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer.copy(alpha = 0.72f), maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
+                        }
+                        DropdownMenu(framesMenu, { onFramesMenu(false) }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                            frames.forEachIndexed { i, item ->
+                                val on = item.id == current
+                                Row(
+                                    Modifier.widthIn(min = 240.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
+                                        .background(if (on) colors.secondaryContainer else Color.Transparent)
+                                        .clickable { onFramesMenu(false); onPick(item.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.width(24.dp))
+                                    Text(item.name, style = MaterialTheme.typography.bodyMedium, color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
-                }
-                Tip(tr("Next frame · →", "Следующий фрейм · →")) {
-                    IconButton(onClick = onNext, enabled = idx < frames.size - 1) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Next", "Дальше")) }
-                }
-                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(colors.outlineVariant))
-                Tip(tr("Show what can be pressed · H", "Показать, что можно нажать · H")) {
-                    IconButton(onClick = onHotspots) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(if (showHotspots) colors.primary else Color.Transparent),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.onPrimary else colors.onSurfaceVariant) }
+                    Tip(tr("Next frame · →", "Следующий фрейм · →")) {
+                        IconButton(onClick = onNext, enabled = idx < frames.size - 1) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Next", "Дальше")) }
                     }
-                }
-                Tip(tr("Restart · R", "Заново · R")) {
-                    IconButton(onClick = onRestart) { Icon(Icons.Outlined.Replay, tr("Restart", "Заново")) }
+                    if (compact) {
+                        Box {
+                            IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, tr("More", "Ещё")) }
+                            DropdownMenu(more, { more = false }, shape = RoundedCornerShape(20.dp), containerColor = colors.surfaceContainerHigh) {
+                                DropdownMenuItem(
+                                    text = { Text(tr("Show what can be pressed", "Показать, что можно нажать")) },
+                                    leadingIcon = { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.primary else colors.onSurfaceVariant) },
+                                    trailingIcon = { if (showHotspots) Icon(Icons.Outlined.Check, null, tint = colors.primary) },
+                                    onClick = { more = false; onHotspots() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr("Restart", "Начать заново")) },
+                                    leadingIcon = { Icon(Icons.Outlined.Replay, null) },
+                                    onClick = { more = false; onRestart() },
+                                )
+                            }
+                        }
+                    } else {
+                        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(colors.outlineVariant))
+                        Tip(tr("Show what can be pressed · H", "Показать, что можно нажать · H")) {
+                            IconButton(onClick = onHotspots) {
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape).background(if (showHotspots) colors.primary else Color.Transparent),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Outlined.TouchApp, null, tint = if (showHotspots) colors.onPrimary else colors.onSurfaceVariant) }
+                            }
+                        }
+                        Tip(tr("Restart · R", "Заново · R")) {
+                            IconButton(onClick = onRestart) { Icon(Icons.Outlined.Replay, tr("Restart", "Заново")) }
+                        }
+                    }
                 }
             }
         }

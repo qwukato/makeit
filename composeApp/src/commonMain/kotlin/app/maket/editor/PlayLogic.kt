@@ -9,6 +9,7 @@ import app.maket.model.Fill
 import app.maket.model.Node
 import app.maket.model.NodeType
 import app.maket.model.Pt
+import app.maket.model.Reaction
 import app.maket.model.StrokeStyle
 import app.maket.model.bounds
 import app.maket.model.descendantIds
@@ -41,6 +42,9 @@ class PlayHit(
     /** Whether pressing shows anything (state layer, squish): containers such as bars and sheets don't. */
     val feedback: Boolean = true,
 ) {
+    /** The interaction a tap runs: the part's own, or the nearest one on a layer above it. */
+    var reaction: Reaction? = null
+
     val index: Int get() = items.indexOfFirst { it.id == unit.id }
 }
 
@@ -139,15 +143,40 @@ fun playHit(nodes: List<Node>, frameId: String, w: Offset): PlayHit? {
     if (chain.isEmpty()) return null
     val tree = buildTree(nodes)
     val root = chain.lastOrNull { it.libKey != null }
-    val key = root?.libKey
     val reactive = chain.firstOrNull { it.reaction != null }
-    if (root != null && key in passiveKeys && reactive == null) return null
+    val hit = resolveHit(nodes, tree, chain, root, reactive, w) ?: return null
+    // The interaction that a tap runs: the part's own or the nearest one above it
+    val from = chain.indexOfFirst { it.id == hit.unit.id }.coerceAtLeast(0)
+    hit.reaction = chain.drop(from).firstOrNull { it.reaction != null }?.reaction ?: reactive?.reaction
+    return hit
+}
+
+private fun resolveHit(nodes: List<Node>, tree: Map<String?, List<Node>>, chain: List<Node>, root: Node?, reactive: Node?, w: Offset): PlayHit? {
+    fun own(n: Node) = PlayHit(root, n, if (n.hasShape() && n.type != NodeType.TEXT && n.type != NodeType.PATH) n else null, emptyList())
+    if (root == null) {
+        // A switch drawn by hand still flips
+        chain.firstOrNull { it.isSwitchLike(tree) }?.let { sw -> if (reactive == null || chain.indexOf(reactive) >= chain.indexOf(sw)) return PlayHit(null, sw, sw, emptyList()) }
+        return reactive?.let { own(it) }
+    }
+    val ri = chain.indexOf(root)
+    // A part inside the component with its own interaction is pressed on its own
+    if (reactive != null && chain.indexOf(reactive) < ri) return own(reactive)
+    val comp = componentHit(nodes, tree, chain, root, w)
+    return when {
+        comp == null -> reactive?.let { own(it) }
+        comp.feedback -> comp
+        // A container made clickable as a whole (by its own interaction, or one on a frame around it)
+        reactive != null && chain.indexOf(reactive) == ri -> PlayHit(root, root, if (root.hasShape()) root else null, emptyList())
+        reactive != null -> own(reactive)
+        else -> comp
+    }
+}
+
+private fun componentHit(nodes: List<Node>, tree: Map<String?, List<Node>>, chain: List<Node>, root: Node, w: Offset): PlayHit? {
+    val key = root.libKey
+    if (key in passiveKeys) return null
     // A switch anywhere (a side sheet's filters, say) is its own unit
     chain.firstOrNull { it.isSwitchLike(tree) }?.let { sw -> return PlayHit(root, sw, sw, emptyList()) }
-    if (reactive != null && (root == null || chain.indexOf(reactive) >= chain.indexOf(root))) {
-        return PlayHit(root, reactive, if (reactive.hasShape()) reactive else null, emptyList())
-    }
-    if (root == null) return reactive?.let { PlayHit(null, it, if (it.hasShape()) it else null, emptyList()) }
     // Sliders and text fields react as a whole
     if (key == "p-slider" || key == "p-text-field" || key == "tf-error") return PlayHit(root, root, null, emptyList())
     // A rail's slot: the icon of the nearest destination
@@ -168,9 +197,6 @@ fun playHit(nodes: List<Node>, frameId: String, w: Offset): PlayHit? {
         if (its.isNotEmpty() && (n.type == NodeType.FRAME || n.type == NodeType.GROUP || n.type == NodeType.TEXT || n.type == NodeType.ELLIPSE ||
                 (n.type == NodeType.PATH && n.name.startsWith("Icon")))
         ) { unit = n; items = its; break }
-    }
-    if (reactive != null && unit.id != reactive.id && chain.indexOf(reactive) > chain.indexOf(unit)) {
-        return PlayHit(root, reactive, if (reactive.hasShape()) reactive else null, emptyList())
     }
     // A button inside a card, a search pill in a bar, a dialog's action: the deepest control under the finger
     if (unit.id == root.id) {
