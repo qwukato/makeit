@@ -741,7 +741,8 @@ private fun tapDate(nodes: List<Node>, root: Node, unit: Node): List<Node> {
     val headText = if (ru) names[wd] + ", $day авг." else names[wd] + ", Aug $day"
     return nodes.map { n ->
         when (n.id) {
-            dot.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
+            // Keeps exactly the offset it had from its old day (the design's own placement)
+            dot.id -> (cc - cur.box().center).let { d -> n.copy(x = n.x + d.x, y = n.y + d.y) }
             unit.id -> n.copy(fills = cur.fills, fontWeight = 500)
             cur.id -> n.copy(fills = listOf(Fill(role(if (curIsToday) M3.primary else M3.onSurface))), fontWeight = 400)
             head?.id -> n.copy(text = headText)
@@ -771,7 +772,7 @@ private fun pointDial(nodes: List<Node>, dial: Node, target: Node): List<Node> {
     val l = min(dc.x, end.x); val t = min(dc.y, end.y)
     return nodes.map { n ->
         when {
-            n.id == sel.id -> n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
+            n.id == sel.id -> if (on != null) (cc - on.box().center).let { d -> n.copy(x = n.x + d.x, y = n.y + d.y) } else n.copy(x = cc.x - n.w / 2f, y = cc.y - n.h / 2f)
             n.id == hand?.id -> n.copy(
                 x = l, y = t, w = abs(end.x - dc.x).coerceAtLeast(0.01f), h = abs(end.y - dc.y).coerceAtLeast(0.01f),
                 segs = emptyList(), points = listOf(Pt(dc.x - l, dc.y - t), Pt(end.x - l, end.y - t)), closed = false,
