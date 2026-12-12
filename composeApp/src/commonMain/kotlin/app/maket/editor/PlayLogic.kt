@@ -175,7 +175,19 @@ private fun resolveHit(nodes: List<Node>, tree: Map<String?, List<Node>>, chain:
     if (root == null) {
         // A switch drawn by hand still flips
         chain.firstOrNull { it.isSwitchLike(tree) }?.let { sw -> if (reactive == null || chain.indexOf(reactive) >= chain.indexOf(sw)) return PlayHit(null, sw, sw, emptyList()) }
-        return reactive?.let { own(it) }
+        if (reactive != null) return own(reactive)
+        // A hand-drawn selection group (chips, tabs, a bottom bar with one item highlighted): one item
+        // looks different from the rest, so a tap moves that look to the tapped one
+        for (n in chain.asReversed()) {
+            val its = itemsAround(n, tree)
+            if (its.size < 2 || n.type == NodeType.TEXT) continue
+            val looks = its.map { styleOf(subtree(nodes, it)) }
+            if (looks.distinct().size == 2 && looks.count { l -> looks.count { it == l } == 1 } == 1) {
+                val c = if (n.hasShape()) n else tree[n.id].orEmpty().filter { (it.type == NodeType.FRAME || it.type == NodeType.RECT) && it.hasShape() && it.w >= n.w * 0.5f }.maxByOrNull { it.w * it.h }
+                return PlayHit(null, n, c, its)
+            }
+        }
+        return null
     }
     val ri = chain.indexOf(root)
     // A part inside the component with its own interaction is pressed on its own
@@ -785,7 +797,7 @@ fun playKeys(list: List<Node>, anchor: (Node) -> String?): Map<String, String> {
 fun tapComponent(nodes: List<Node>, hit: PlayHit, w: Offset, fit: (List<Node>) -> List<Node>): TapOutcome {
     val tree = buildTree(nodes)
     if (hit.unit.isSwitchLike(tree) && hit.root?.libKey != "p-switch") return tapStatic(nodes, hit)
-    val root = hit.root ?: return TapOutcome(nodes)
+    val root = hit.root ?: return tapStatic(nodes, hit)
     val comp = componentFor(root.libKey) ?: return tapStatic(nodes, hit)
     val p = comp.defaults + root.libProps
     fun set(vararg kv: Pair<String, String>) = TapOutcome(nodes.withComponentProps(root.id, p + kv, fit), consumed = true)

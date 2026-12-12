@@ -49,6 +49,34 @@ class PlayScreenShotTest {
         }
     }
 
+    /** Every part of the example's frames that reacts to a tap, and whether the tap changes something. */
+    @Test
+    fun examplePressReport() {
+        I18n.language = AppLanguage.EN
+        val doc = Example.document(1L)
+        val nodes = doc.pages.first().nodes
+        val sb = StringBuilder()
+        for (f in nodes.filter { it.parentId == null && it.type == app.maket.model.NodeType.FRAME }) {
+            val seen = LinkedHashMap<String, Pair<app.maket.editor.PlayHit, androidx.compose.ui.geometry.Offset>>()
+            var y = f.y + 2f
+            while (y < f.y + f.h) {
+                var x = f.x + 2f
+                while (x < f.x + f.w) {
+                    val w = androidx.compose.ui.geometry.Offset(x, y)
+                    app.maket.editor.playHit(nodes, f.id, w)?.let { h -> if (h.feedback) seen.getOrPut(h.unit.id) { h to w } }
+                    x += 6f
+                }
+                y += 6f
+            }
+            sb.appendLine("== ${f.name}")
+            for ((h, w) in seen.values) {
+                val o = app.maket.editor.tapComponent(nodes, h, w) { it }
+                sb.appendLine("  ${h.unit.name} (${h.root?.libKey ?: "hand-made"}) items=${h.items.size} changes=${o.nodes !== nodes} reaction=${h.reaction?.action}")
+            }
+        }
+        File(out, "play_example_report.txt").writeText(sb.toString())
+    }
+
     @Test fun playPhone() = shot("playscreen_phone", 412 * 2, 900 * 2, 2f, ru = true)
     @Test fun playNarrow() = shot("playscreen_narrow", 360 * 2, 740 * 2, 2f, ru = true)
     @Test fun playDesktop() = shot("playscreen_desktop", 1440, 900, 1f, ru = false)
