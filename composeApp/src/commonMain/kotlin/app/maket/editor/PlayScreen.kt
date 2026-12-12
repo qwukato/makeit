@@ -183,10 +183,15 @@ private fun blend(
         toKeySet += k
         toIdByKey[k] = n.id
         val o = fromByKey[k]
+        // Shown / hidden layers (a dismissed dialog, a FAB menu's items) fade instead of blinking
+        val op0 = if (o != null && !o.visible) 0f else o?.opacity ?: 0f
+        val op1 = if (!n.visible) 0f else n.opacity
         out += if (o == null) n.copy(opacity = n.opacity * t) else n.copy(
             x = lerp(o.x + shift.x, n.x, t), y = lerp(o.y + shift.y, n.y, t),
             w = lerp(o.w, n.w, t), h = lerp(o.h, n.h, t),
-            rotation = lerp(o.rotation, n.rotation, t), opacity = lerp(o.opacity, n.opacity, t),
+            rotation = lerp(o.rotation, n.rotation, t), opacity = lerp(op0, op1, t),
+            visible = n.visible || o.visible,
+            cornerRadii = if (o.cornerRadii.size == 4 && n.cornerRadii.size == 4) n.cornerRadii.mapIndexed { i, r -> lerp(o.cornerRadii[i], r, t) } else n.cornerRadii,
             cornerRadius = lerp(o.cornerRadius, n.cornerRadius, t),
             fills = lerpFills(o.fills, n.fills, t),
             strokes = if (o.strokes.size == n.strokes.size) n.strokes.mapIndexed { i, s ->

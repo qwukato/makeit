@@ -241,7 +241,8 @@ class StateLayer(val shape: Path, val color: Long)
 fun stateLayer(nodes: List<Node>, hit: PlayHit): StateLayer? {
     if (!hit.feedback) return null
     val key = hit.root?.libKey
-    if (key == "p-slider") return null
+    // Sliders show the handle narrowing; text fields show focus — neither gets a press layer
+    if (key == "p-slider" || key == "p-text-field" || key == "tf-error") return null
     val byId = nodes.associateBy { it.id }
     val tree = buildTree(nodes)
     val u = byId[hit.unit.id] ?: hit.unit
@@ -536,6 +537,16 @@ fun tapStatic(nodes: List<Node>, hit: PlayHit): TapOutcome {
 
 private fun dist(a: Offset, b: Offset) = (a - b).getDistance()
 
+/** Puts [id] right before [beforeId] in drawing order (a selection circle goes under its label). */
+private fun List<Node>.moveBefore(id: String, beforeId: String): List<Node> {
+    val n = firstOrNull { it.id == id } ?: return this
+    val rest = filter { it.id != id }.toMutableList()
+    val i = rest.indexOfFirst { it.id == beforeId }
+    if (i < 0) return this
+    rest.add(i, n)
+    return rest
+}
+
 /** Rail: the indicator pill glides to the tapped destination, icon colours swap. */
 private fun tapRail(nodes: List<Node>, root: Node, unit: Node): List<Node> {
     val icons = railIcons(nodes, root)
@@ -576,7 +587,7 @@ private fun tapDate(nodes: List<Node>, root: Node, unit: Node): List<Node> {
             head?.id -> n.copy(text = headText)
             else -> n
         }
-    }
+    }.moveBefore(dot.id, unit.id)
 }
 
 /** Time picker: the selector and the hand turn to the tapped hour; the hours box shows it. */
@@ -605,7 +616,7 @@ private fun tapHour(nodes: List<Node>, root: Node, unit: Node): List<Node> {
             value?.id -> n.copy(text = unit.text.trim().padStart(2, '0'))
             else -> n
         }
-    }
+    }.moveBefore(sel.id, unit.id)
 }
 
 // ------------------------------------------------------------------ configurable components
